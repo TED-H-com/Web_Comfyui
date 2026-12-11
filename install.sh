@@ -149,12 +149,12 @@ while read -r name url pin _; do
   fi
 
   if [ -n "${pin:-}" ]; then
-    if [ -n "$(git -C "$dest" status --porcelain)" ]; then
+    if [ -n "$(git -C "$dest" status --porcelain --untracked-files=no)" ]; then
       echo "[WARN] pinned custom node is dirty; leaving it untouched: $name"
       continue
     fi
     git -C "$dest" fetch --depth 1 origin "$pin" && \
-      git -C "$dest" checkout --detach "$pin" || {
+      git -C "$dest" checkout --no-overwrite-ignore --detach "$pin" || {
         echo "[WARN] could not checkout pinned commit for $name: $pin"
         continue
       }
