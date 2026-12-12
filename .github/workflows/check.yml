@@ -107,6 +107,7 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check webui/static/app.js
+          node scripts/test_terminal_task_rows.cjs
           node --check webui/static/workflow-library.js
           node --check webui/static/colab.js
           node --check webui/static/compute-parity.js
