@@ -44,14 +44,24 @@ Confirm that **http://127.0.0.1:8188** opens the node editor. Keep this process 
 
 **2. Install Web_Comfyui in a separate terminal and environment.**
 
+If you used the [main source ZIP](https://github.com/TED-H-com/Web_Comfyui/archive/refs/heads/main.zip), extract it and open a terminal in the extracted folder. You do not need to clone it. On WSL2, extract into your Linux home directory, not under `/mnt/c`.
+
+If you prefer Git:
+
 ```bash
 git clone https://github.com/TED-H-com/Web_Comfyui.git
 cd Web_Comfyui
+```
+
+Then run these commands in either source folder. They leave an existing `.env` in place.
+
+```bash
 python3 --version
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-webui.txt
-cp .env.example .env
-chmod 600 .env
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077; set -C; cat .env.example > .env)
+fi
 ```
 
 `python3 --version` must report 3.11 or newer. Edit `COMFY_HOME` in `.env` to match your ComfyUI directory; the default is `~/comfyui`. Then:

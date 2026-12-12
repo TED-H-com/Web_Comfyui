@@ -22,17 +22,18 @@ Adapt the Python executable to your actual installation. Confirm that its node e
 
 ## Install the Web UI
 
-From the Web_Comfyui checkout:
+Open a terminal in the extracted source ZIP or in your Git checkout. If you are using WSL2, keep the source under your Linux home directory rather than under `/mnt/c`:
 
 ```bash
 python3 --version
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-webui.txt
-cp .env.example .env
-chmod 600 .env
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077; set -C; cat .env.example > .env)
+fi
 ```
 
-The version check must report Python 3.11 or newer. If `venv` or `ensurepip` is unavailable, install the matching Python venv package for your Linux distribution before continuing. Run the `cp` command only for initial setup; do not overwrite an existing `.env` during an update.
+The version check must report Python 3.11 or newer. If `venv` or `ensurepip` is unavailable, install the matching Python venv package for your Linux distribution before continuing. The configuration block creates a private `.env` only if one is absent; an existing file is left unchanged.
 
 The backend uses the standard library plus Pillow, which is required at server import and provides image validation, thumbnails, and profile previews. The small requirements file installs Pillow. It does not install Torch, CUDA, voice models, or ComfyUI custom nodes.
 

@@ -55,21 +55,29 @@ python main.py --listen 127.0.0.1 --port 8188
 
 ### 2. 安裝 Web_Comfyui
 
-另開一個 Linux／WSL2 終端機：
+另開一個 Linux／WSL2 終端機。若已下載 [main 原始碼 ZIP](https://github.com/TED-H-com/Web_Comfyui/archive/refs/heads/main.zip)，請解壓縮後進入該資料夾，不必再 clone。WSL2 請解壓到 Linux 家目錄，不要放在 `/mnt/c`。
+
+若使用 Git：
 
 ```bash
 git clone https://github.com/TED-H-com/Web_Comfyui.git
 cd Web_Comfyui
+```
+
+兩種方式都從原始碼資料夾執行以下指令。已有的 `.env` 會原封保留。
+
+```bash
 python3 --version
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-webui.txt
-cp .env.example .env
-chmod 600 .env
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077; set -C; cat .env.example > .env)
+fi
 ```
 
 `python3 --version` 必須顯示 3.11 或更新版本。若建立 venv 時缺少 `venv`／`ensurepip`，先安裝該 Linux 發行版對應的 Python venv 套件。
 
-用文字編輯器打開剛建立的 `.env`，調整這三項：
+用文字編輯器打開 `.env`，調整這三項：
 
 ```dotenv
 COMFY_HOME=~/comfyui
