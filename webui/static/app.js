@@ -14254,16 +14254,20 @@ async function refreshHistory(options = {}) {
     queueRecentErrors = Array.from(errors.values()).filter((item) => item && item.promptId);
     historySnapshotLoaded = true;
     snapshotCompleted = true;
+    const nextFingerprint = historyFingerprint(nextItems);
+    const unchanged = options.auto && nextFingerprint === lastHistoryFingerprint;
+    if (!unchanged) {
+      historyItems = nextItems;
+      lastHistoryFingerprint = nextFingerprint;
+    }
+    // Completed task controls depend on the matching image in this snapshot.
     renderTaskChip();
     refreshOpenTaskTray();
-    const nextFingerprint = historyFingerprint(nextItems);
-    if (options.auto && nextFingerprint === lastHistoryFingerprint) {
+    if (unchanged) {
       if (!hadHistorySnapshot) paintHistory();
       syncTrackedGenerationFromServer();
       return;
     }
-    historyItems = nextItems;
-    lastHistoryFingerprint = nextFingerprint;
     await reconcileChainedJobs();
     assertSessionContext(session);
     reconcileActiveJobs();
