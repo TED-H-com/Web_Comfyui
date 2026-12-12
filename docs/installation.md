@@ -1,8 +1,10 @@
 # Installation and configuration
 
-Start with [the quick start](../README.md) or [繁體中文逐步安裝](../README.zh-TW.md). This page explains environment settings, optional components and troubleshooting. After installation, follow [your first workflow](getting-started.md). The [project homepage](https://ted-h-com.github.io/Web_Comfyui/) introduces installation choices. The separate [interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) is not a live service and shares the actual app interface: two help buttons open the source-backed guide and node view, while the existing generation button shows a recorded result when GPU execution evidence exists, or an explicit unavailable state. Local file selection or dropping provides browser-only previews, with no upload or generation. Use the top-right **繁中 / English** control on the website or in the installed app. Install locally to perform real work.
+Start with [the quick start](../README.md) or [繁體中文逐步安裝](../README.zh-TW.md). This page explains environment settings, optional components and troubleshooting. After installation, follow [your first workflow](getting-started.md). The [project homepage](https://ted-h-com.github.io/Web_Comfyui/) introduces installation choices.
 
-The site's 23 feature guides distinguish ComfyUI node graphs from explanatory service-process diagrams. Recorded results require evidence of actual GPU execution; features without verified results explicitly remain unavailable. Reference illustrations are input assets, not proof that a workflow ran. [Provenance](../webui/docs/examples/provenance.json) and [publication rules](site.md) keep reviewed documentation assets separate from user media. The workflow library contains 248 entries and 46 downloadable graphs.
+The separate [interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) uses the app interface with prepared examples. The upload controls open the Demo Disk, not your system file picker. The demo refuses dropped files, does not upload media, and never generates new output. Use the **繁中 / English** control to switch languages. Install locally to generate with your own inputs.
+
+The site's 23 feature guides distinguish ComfyUI node graphs from explanatory service-process diagrams. Some demo cases show recorded GPU runs; others show clearly labeled prepared examples, which are not proof that the displayed workflow ran. [Provenance](../webui/docs/examples/provenance.json) and [publication rules](site.md) keep reviewed documentation assets separate from user media. The workflow library contains 248 entries and 46 downloadable graphs.
 
 The demo hardware selector uses planning estimates for no NVIDIA GPU, 8/12/16/24/32 GB VRAM, and two 24 GB cards. It does not detect hardware, benchmark workflows or configure the installed application. Two 24 GB cards are treated as separate devices, not pooled 48 GB. Selecting no GPU does not disable your local app settings; actual readiness comes from your own backend and dependencies. The AutoIP option opens all 23 demo forms, not all real cloud APIs. See [cloud capabilities, current integration boundaries and referral disclosure](autoip-cloud-demo.md) before choosing a provider.
 
@@ -65,6 +67,8 @@ Open `http://127.0.0.1:8190`, set a local administrator password of at least eig
 | Exit `2` | Invalid configuration, such as a non-loopback API URL or unsuitable temporary directory. |
 | `comfy_directory_exists: false` | Review `COMFY_HOME`; this field does not determine the exit code. |
 | Optional dependency or integration is `false` | Only the corresponding feature may be unavailable; it is not a reason to install every optional tool. |
+
+A reachable API does not verify where ComfyUI saves your results. If ComfyUI finishes a job but Web_Comfyui cannot find the output, make sure `COMFY_HOME` points to the ComfyUI instance you started. If that instance uses a custom output folder, set `COMFYUI_OUTPUT_DIR` to that folder and restart Web_Comfyui.
 
 The report checks whether API environment variables are present, not whether a provider accepts the credentials. It does not print their values. `comfy_gpu_reported: true` is device detection, not proof that a particular model fits or renders correctly.
 

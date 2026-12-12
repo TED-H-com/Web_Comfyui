@@ -98,6 +98,8 @@ COMFYUI_BROWSER_URL=http://127.0.0.1:8188
 
 `ffmpeg`、`ffprobe`、`yt_dlp` 或 API 設定為 `false`，表示相關選用功能尚未備妥，不必為了瀏覽工作庫一次裝齊所有工具。`--check` 不安裝套件、不下載模型、不執行生成；通過檢查也不代表所有工作流已就緒。
 
+**連線通過，但找不到成果？** 確認 `COMFY_HOME` 指向目前執行的 ComfyUI。若 ComfyUI 使用自訂輸出資料夾，請讓 `COMFYUI_OUTPUT_DIR` 指向同一個資料夾，再重啟 Web_Comfyui。
+
 接著啟動：
 
 ```bash
