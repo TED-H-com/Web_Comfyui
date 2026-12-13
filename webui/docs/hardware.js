@@ -50,6 +50,16 @@
       measurements.replaceChildren(...reports.map(item => label(document.createElement('p'), item.summary, item.summary_en)));
     }
     measurements.hidden = reports.length === 0;
+    let simulationHint = host.querySelector('.hardware-simulation-hint');
+    if (!simulationHint) {
+      simulationHint = document.createElement('p');
+      simulationHint.className = 'hardware-simulation-hint';
+      host.append(simulationHint);
+    }
+    simulationHint.hidden = result.allowed || !result.requirement;
+    label(simulationHint,
+      '只想看預先準備的成果？在本頁硬體選單選「AutoIP · 雲端示範」，不用註冊或扣點。',
+      'Just want to see a prepared result? Choose “AutoIP · cloud demo” in this page’s hardware menu. No signup or credits needed.');
     let cloudLink = host.querySelector('.hardware-cloud-option');
     if (!cloudLink) {
       cloudLink = document.createElement('p');cloudLink.className='hardware-cloud-option';
