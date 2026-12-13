@@ -16546,6 +16546,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "private, no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             self.wfile.write(raw)
         except ConnectionError:
@@ -16600,6 +16601,7 @@ class Handler(BaseHTTPRequestHandler):
         cache_control: str | None = None,
         *,
         trusted: bool = False,
+        deny_framing: bool = False,
     ) -> None:
         try:
             size = path.stat().st_size
@@ -16628,6 +16630,8 @@ class Handler(BaseHTTPRequestHandler):
         length = max(0, end - start + 1)
         self.send_response(206 if byte_range else 200)
         self.send_header("Content-Type", content_type)
+        if deny_framing:
+            self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
@@ -17915,7 +17919,10 @@ class Handler(BaseHTTPRequestHandler):
         if not path.is_relative_to(STATIC_ROOT) or not path.is_file():
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
-        self.send_local_file(path, cache_control="no-cache", trusted=True)
+        self.send_local_file(
+            path, cache_control="no-cache", trusted=True,
+            deny_framing=path == STATIC_ROOT / "index.html",
+        )
 
     def proxy_json(self, path: str) -> None:
         try:
