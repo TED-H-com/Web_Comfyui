@@ -27,17 +27,24 @@ class SyntheticServer(tuple):
 @pytest.fixture(scope="module")
 def test_server(tmp_path_factory, request):
     tmp_path = tmp_path_factory.mktemp("test_server")
+    registry_fixture = getattr(request, 'param', None) == 'local_registry_unavailable'
+
     class Comfy(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
         def do_GET(self):
             payload = {'system': {'comfyui_version': 'test'}, 'devices': []} if self.path == '/system_stats' else {}
             if self.path == '/queue': payload = {'queue_running': [], 'queue_pending': []}
             if self.path == '/object_info':
+                if registry_fixture and not (tmp_path / 'object-info-available').exists():
+                    self.send_error(503)
+                    return
                 payload = {}
             raw = json.dumps(payload).encode()
             self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
         def do_POST(self):
             if self.path == '/prompt':
+                if registry_fixture:
+                    (tmp_path / 'received-prompt').touch()
                 self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', '25'); self.end_headers(); self.wfile.write(b'{"prompt_id": "test-123"}')
                 return
             self.send_error(405)
