@@ -145,6 +145,14 @@ jobs:
           else
             python -m playwright install --with-deps chromium
           fi
+      - name: First local image from the studio
+        shell: bash
+        run: |
+          mkdir -p "$HOME/agent-work/tmp/pytest"
+          first_run_tmp="$(mktemp -d "$HOME/agent-work/tmp/pytest/first-image-ci-XXXXXX")"
+          trap 'rm -rf "$first_run_tmp"' EXIT
+          export TMPDIR="$first_run_tmp"
+          python -m pytest -q --basetemp="$first_run_tmp/bt" tests/test_first_generation_browser.py
       - name: Interactive guide at real mobile, tablet and desktop viewports
         shell: bash
         run: |
