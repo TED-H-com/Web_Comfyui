@@ -5,7 +5,9 @@ from pathlib import Path
 import time
 
 from PIL import Image
+import pytest
 
+from fixtures.local_first_image import MODEL_OPTIONS, write_fixture_asset
 from test_compute_browser import compute_page, fake_router
 
 
@@ -73,4 +75,67 @@ def test_first_local_image_without_a_character_can_be_downloaded(compute_page, t
     assert download.suggested_filename == filename
     assert Path(download.path()).read_bytes() == expected
     assert len(submissions) == 1
+    assert errors == []
+
+
+@pytest.mark.parametrize('test_server', ['local_first_image'], indirect=True)
+def test_first_image_uses_real_webui_http_then_loopback_comfy(compute_page, test_server):
+    page, errors = compute_page
+    page.set_viewport_size({'width': 390, 'height': 900})
+    base, _, _ = test_server
+    upstream = test_server.first_image_comfy
+    feature_path = base + '/api/features'
+    with page.expect_response(lambda r: r.url == feature_path) as status:
+        page.goto(base + '/#/studio/text2img')
+    zimage = next(x for x in status.value.json()['features'] if x['id'] == 'text2img')
+    assert zimage['ready'] is False
+    assert zimage['missingModels'] == ['ae.safetensors']
+    assert upstream.prompts == []
+
+    write_fixture_asset(upstream.root, MODEL_OPTIONS['VAELoader'][1])
+    with page.expect_response(lambda r: r.url == feature_path) as status:
+        page.reload()
+    zimage = next(x for x in status.value.json()['features'] if x['id'] == 'text2img')
+    assert zimage['ready'] is True
+
+    form = page.locator('form.gen-form:has(.compute-placement)')
+    prompt = 'A blue paper kite over a meadow.'
+    form.locator('textarea[data-field-id=positive]').fill(prompt)
+    form.get_by_label('執行位置', exact=True).select_option('local')
+    page.wait_for_function('window.ComputePlacement.getState(document.querySelector("form.gen-form")).eligible')
+    with page.expect_response(lambda r: r.url == base + '/api/compute/jobs' and
+                              r.request.method == 'POST') as submitted:
+        form.locator('button[type=submit]').click()
+    receipt = submitted.value.json()
+    assert submitted.value.ok, receipt
+    assert receipt['lane'] == 'local'
+    [(prompt_id, upstream_payload)] = upstream.prompts
+    assert receipt['downstream_id'] == prompt_id
+    assert upstream_payload['prompt']['4']['inputs']['text'] == prompt
+    assert upstream_payload['extra_data']['extra_pnginfo']['workflow']['id'] == 'castle-text2img-web'
+    def completed_history(response):
+        if not response.ok or not response.url.startswith(base + '/api/history?'):
+            return False
+        return any(job['promptId'] == prompt_id and job['state'] == 'completed'
+                   for job in response.json()['jobs'])
+
+    with page.expect_response(completed_history, timeout=20000) as history:
+        upstream.finish(prompt_id)
+    assert any(image['promptId'] == prompt_id and image['filename'] == upstream.filename
+               for image in history.value.json()['images'])
+    page.wait_for_function('(id) => historyItems.some(item => item.promptId === id)',
+                           arg=prompt_id, timeout=20000)
+    page.locator('#statusPill').click()
+    row = page.locator('.task-sheet .consumer-task-row').filter(has_text='工具 · 文生圖')
+    row.get_by_role('button', name='工具 · 文生圖').click()
+    result = page.get_by_role('dialog', name=upstream.filename)
+    preview = result.locator('.result-detail-preview img')
+    page.wait_for_function('(img) => img.complete && img.naturalWidth === 2',
+                           arg=preview.element_handle())
+    with page.expect_download() as requested:
+        result.get_by_role('link', name='下載', exact=True).click()
+    download = requested.value
+    assert download.suggested_filename == upstream.filename
+    assert Path(download.path()).read_bytes() == upstream.image_bytes
+    assert len(upstream.prompts) == 1
     assert errors == []
