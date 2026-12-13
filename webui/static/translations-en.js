@@ -690,6 +690,8 @@ Cloudflare Access 已確認你的信箱，請輸入 Castle 平台密碼。|Cloud
 ✨ 隨機提示詞|✨ Random prompt
 說明資料載入失敗，請重新整理頁面。|Guide data could not load. Reload the page.
 目前沒有可用的創作工具。|No creation tools are currently available.
+創作工具暫時無法載入|Creation tools unavailable
+創作工具暫時無法載入。確認本機 ComfyUI 已啟動後，重新檢查。|Creation tools could not load. Check that local ComfyUI is running, then try again.
 查看一般創作工具|Browse creation tools
 已切換到一般創作工具。|Switched to creation tools.
 目前角色：|Current character:\u0020
