@@ -1255,3 +1255,51 @@ def test_f1_hardware_profile_blocks_case_generate(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_no_gpu_demo_explains_free_in_page_path(tmp_path):
+    playwright, browser_path, server, origin, _guide, _cases = _launch_site(tmp_path)
+    try:
+        with playwright.sync_playwright() as driver:
+            with driver.chromium.launch(executable_path=browser_path, args=['--no-sandbox', '--disable-dev-shm-usage']) as instance:
+                page, errors, external, filechoosers = _new_monitored_page(
+                    instance, origin, viewport={'width': 390, 'height': 900},
+                )
+                requests = []
+                page.on('request', lambda request: requests.append((request.method, request.url)))
+                page.emulate_media(reduced_motion='reduce')
+                url = f'{origin}/Web_Comfyui/demo/#/studio/text2img'
+                page.goto(url, wait_until='domcontentloaded')
+                from playwright.sync_api import expect
+
+                form = page.locator('form[data-demo-id="text2img"][data-demo-case]')
+                hardware = page.locator('#hardwareSelect')
+                hardware.select_option('none')
+                expect(form.locator('.generate-btn')).to_be_disabled()
+                notice = form.locator('.hardware-simulation-hint')
+                referrals = form.locator('.hardware-cloud-option')
+                expect(notice).to_contain_text('AutoIP · 雲端示範')
+                expect(notice).to_contain_text('不用註冊或扣點')
+                expect(referrals).to_be_visible()
+                assert notice.evaluate("p => !!(p.compareDocumentPosition(p.parentNode.querySelector('.hardware-cloud-option')) & Node.DOCUMENT_POSITION_FOLLOWING)")
+                assert referrals.locator('a[rel~="sponsored"]').count() == 2
+
+                page.locator('#languageSelect').select_option('en')
+                expect(notice).to_contain_text('AutoIP · cloud demo')
+                expect(notice).to_contain_text('No signup or credits needed.')
+                assert hardware.locator('option[value="autoip"]').text_content() == 'AutoIP · cloud demo'
+                hardware.select_option('autoip')
+                expect(notice).to_be_hidden()
+                expect(referrals).to_be_hidden()
+                expect(form.locator('.generate-btn')).to_be_enabled()
+                _f1_generate(page, 'text2img')
+                output = form.locator('.demo-output img').first
+                expect(output).to_be_visible()
+                expect(output).to_have_js_property('complete', True)
+                assert output.evaluate('img => img.naturalWidth') > 0
+                assert page.url == url
+                assert all(method == 'GET' and '/api/' not in request for method, request in requests)
+                _assert_clean_page(page, errors, external, filechoosers)
+    finally:
+        server.shutdown()
+        server.server_close()
