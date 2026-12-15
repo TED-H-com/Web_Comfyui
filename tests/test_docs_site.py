@@ -516,3 +516,21 @@ def test_demo_set_is_embedded_and_validated_during_build(source, tmp_path, capsy
     with pytest.raises(ValueError, match='Invalid demo set'):
         build_docs.build(source, tmp_path / 'bad-site')
 
+
+
+def test_landing_has_reviewed_lightweight_phone_hero():
+    html = build_docs.landing_html(ROOT).decode('utf-8')
+    mobile = 'mountain-teahouse-mobile.webp'
+    original = 'mountain-teahouse.webp'
+    assert f'<picture><source media="(max-width: 767px)" srcset="./assets/examples/{mobile}">' in html
+    assert f'<img src="./assets/examples/{original}" width="768" height="512"' in html
+    provenance = read_json(ROOT / 'webui/docs/examples/provenance.json')
+    records = {entry['file']: entry for entry in provenance['assets']}
+    record = records[mobile]
+    mobile_path = f'webui/docs/examples/{mobile}'
+    assert build_docs.ASSETS[mobile_path] == f'assets/examples/{mobile}'
+    data = (ROOT / mobile_path).read_bytes()
+    assert record['bytes'] == len(data) <= 110_000
+    assert (record['width'], record['height']) == (768, 512)
+    assert record['sha256'] == hashlib.sha256(data).hexdigest() == build_docs.PUBLIC_DEMO_ASSETS[mobile]
+    assert record['derived_from'] == {'file': original, 'sha256': records[original]['sha256']}

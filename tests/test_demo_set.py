@@ -452,10 +452,10 @@ def test_old_set_removal_counts():
     recorded_runs = {case['run_id'] for case in data['cases'] if case['kind'] == 'recorded'}
     assert {row['id'] for row in prov['runs']} == recorded_runs | {'stadium-ground-v2', 'cheer-subject-blend-v4'}
     assert len(prov['runs']) == 71
-    assert len(prov['assets']) == 203
+    assert len(prov['assets']) == 204
     published = set(public_demo_assets.PUBLIC_DEMO_ASSETS)
     entries = {path.name for path in (ROOT / 'webui/docs/examples').iterdir()}
-    assert len(entries) == 204
+    assert len(entries) == 205
     assert entries == published | {'provenance.json'}
     assert {row['file'] for row in prov['assets']} == published
 
