@@ -43,6 +43,7 @@
       "file": "mountain-teahouse-mobile.webp",
       "kind": "image",
       "source": "Mobile encoding of the prepared synthetic landing illustration; not a ComfyUI run.",
+      "tool": "FFmpeg (libwebp)",
       "derived_from": {
         "file": "mountain-teahouse.webp",
         "sha256": "5741fb366449ee02243d2a46989702e79c6113dbeb581e39b526c9a002449d14"
