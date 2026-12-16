@@ -13951,6 +13951,8 @@ def persist_output_history_detail(
             atomic_write_json(sidecar_path, data, 0o600)
         except OSError:
             return False
+    if view_type == "output":
+        library_service.schedule_output_index(path, prompt_id, owner_email)
     return True
 
 
