@@ -55,21 +55,29 @@ python main.py --listen 127.0.0.1 --port 8188
 
 ### 2. 安裝 Web_Comfyui
 
-另開一個 Linux／WSL2 終端機：
+另開一個 Linux／WSL2 終端機。若已下載 [main 原始碼 ZIP](https://github.com/TED-H-com/Web_Comfyui/archive/refs/heads/main.zip)，請解壓縮後進入該資料夾，不必再 clone。WSL2 請解壓到 Linux 家目錄，不要放在 `/mnt/c`。
+
+若使用 Git：
 
 ```bash
 git clone https://github.com/TED-H-com/Web_Comfyui.git
 cd Web_Comfyui
+```
+
+兩種方式都從原始碼資料夾執行以下指令。已有的 `.env` 會原封保留。
+
+```bash
 python3 --version
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-webui.txt
-cp .env.example .env
-chmod 600 .env
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077; set -C; cat .env.example > .env)
+fi
 ```
 
 `python3 --version` 必須顯示 3.11 或更新版本。若建立 venv 時缺少 `venv`／`ensurepip`，先安裝該 Linux 發行版對應的 Python venv 套件。
 
-用文字編輯器打開剛建立的 `.env`，調整這三項：
+用文字編輯器打開 `.env`，調整這三項：
 
 ```dotenv
 COMFY_HOME=~/comfyui
@@ -153,5 +161,11 @@ COMFYUI_BROWSER_URL=http://127.0.0.1:8188
 升級或搬移前，保留 `.env` 並備份自己的資料目錄與 ComfyUI 素材。這些內容不要提交到公開儲存庫。
 
 平常只要先啟動 ComfyUI，再從 Web_Comfyui 目錄執行 `.venv/bin/python run.py`；不用每次重新建立 venv 或複製 `.env`。修改 `.env` 後重啟 WebUI。關閉 WebUI 終端機的 Ctrl+C 不會停止另一個 ComfyUI 服務。
+
+### ZIP 安裝版怎麼更新
+
+先關閉 WebUI，保留舊的解壓目錄，並另外備份 `.env`、WebUI 資料目錄和要保留的 ComfyUI 輸入／輸出。把新版解壓到新目錄，不要蓋過舊版。若新目錄還沒有 `.env`，就複製舊設定並保留私有權限（`600`）；確認指向舊解壓目錄的路徑仍是你要用的路徑。在新目錄重新建立 `.venv` 和安裝依賴，不要搬舊的虛擬環境。
+
+啟動前先跑 `.venv/bin/python run.py --check`。啟動後用原密碼登入、開一個舊成果；若顯示要建立新密碼，先停下來檢查是否指到了錯的資料目錄。需要回退時，先關閉新版並保留更新後新增的檔案，再從舊目錄用原本的設定啟動。若舊版無法讀取新版改過的資料，再用更新前備份復原，不要覆寫唯一一份新資料。
 
 遇到問題先看 [安裝與疑難排解](docs/installation.md#troubleshooting)。進階主題集中在 [互動指南](https://ted-h-com.github.io/Web_Comfyui/demo/)、[KohakuMoss LoRA](docs/moss-training.md) 與 [H3／RTX／本機 LLM](docs/rtx-video-research.md)。

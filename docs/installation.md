@@ -22,17 +22,18 @@ Adapt the Python executable to your actual installation. Confirm that its node e
 
 ## Install the Web UI
 
-From the Web_Comfyui checkout:
+Open a terminal in the extracted source ZIP or in your Git checkout. If you are using WSL2, keep the source under your Linux home directory rather than under `/mnt/c`:
 
 ```bash
 python3 --version
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-webui.txt
-cp .env.example .env
-chmod 600 .env
+if [ ! -e .env ] && [ ! -L .env ]; then
+  (umask 077; set -C; cat .env.example > .env)
+fi
 ```
 
-The version check must report Python 3.11 or newer. If `venv` or `ensurepip` is unavailable, install the matching Python venv package for your Linux distribution before continuing. Run the `cp` command only for initial setup; do not overwrite an existing `.env` during an update.
+The version check must report Python 3.11 or newer. If `venv` or `ensurepip` is unavailable, install the matching Python venv package for your Linux distribution before continuing. The configuration block creates a private `.env` only if one is absent; an existing file is left unchanged.
 
 The backend uses the standard library plus Pillow, which is required at server import and provides image validation, thumbnails, and profile previews. The small requirements file installs Pillow. It does not install Torch, CUDA, voice models, or ComfyUI custom nodes.
 
@@ -130,6 +131,14 @@ Review the script and its pinned manifests first. Use an isolated ComfyUI target
 Start ComfyUI, then run `.venv/bin/python run.py` from this checkout. Reuse the existing virtual environment and `.env`; repeat dependency installation only when the project requirements change. Restart Web_Comfyui after editing `.env`. Ctrl+C in its terminal stops the Web UI without stopping a separately running ComfyUI.
 
 Before updating, back up `.env`, your persistent application data directory, and any ComfyUI inputs/outputs you want to retain. Provider credentials entered through account management live in the private application data directory; do not treat that directory as shareable project source. Cache and disk temporary files use the separate configured cache root.
+
+### Update an installation from a source ZIP
+
+1. Stop the Web UI. Keep the old extracted directory and make a separate backup of its `.env`, your Web UI data directory, and the ComfyUI inputs and outputs you want to keep. Leave ComfyUI installed separately.
+2. Extract the new ZIP into a **different** directory. Copy the old `.env` there if the new directory does not already have one, keeping it private (mode `600`). Check any paths that pointed inside the old extraction; the data and ComfyUI paths must point to the directories you intend to keep using. Create a new `.venv` in the new directory and install `requirements-webui.txt` as above. Do not copy the old `.venv`.
+3. Run `.venv/bin/python run.py --check`, then start the Web UI. Verify your existing password still works and you can open a previous result. If the app asks you to create a password instead, stop and check that it is using the original data directory.
+
+To go back, stop the new Web UI and keep any files created since the upgrade. Start the old directory with its original `.env` and environment. If the new version changed the data and the old version cannot read it, restore from the pre-update backup without overwriting your only copy of newer data.
 
 ## Troubleshooting
 
