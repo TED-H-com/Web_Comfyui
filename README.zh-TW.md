@@ -162,4 +162,10 @@ COMFYUI_BROWSER_URL=http://127.0.0.1:8188
 
 平常只要先啟動 ComfyUI，再從 Web_Comfyui 目錄執行 `.venv/bin/python run.py`；不用每次重新建立 venv 或複製 `.env`。修改 `.env` 後重啟 WebUI。關閉 WebUI 終端機的 Ctrl+C 不會停止另一個 ComfyUI 服務。
 
+### ZIP 安裝版怎麼更新
+
+先關閉 WebUI，保留舊的解壓目錄，並另外備份 `.env`、WebUI 資料目錄和要保留的 ComfyUI 輸入／輸出。把新版解壓到新目錄，不要蓋過舊版。若新目錄還沒有 `.env`，就複製舊設定並保留私有權限（`600`）；確認指向舊解壓目錄的路徑仍是你要用的路徑。在新目錄重新建立 `.venv` 和安裝依賴，不要搬舊的虛擬環境。
+
+啟動前先跑 `.venv/bin/python run.py --check`。啟動後用原密碼登入、開一個舊成果；若顯示要建立新密碼，先停下來檢查是否指到了錯的資料目錄。需要回退時，先關閉新版並保留更新後新增的檔案，再從舊目錄用原本的設定啟動。若舊版無法讀取新版改過的資料，再用更新前備份復原，不要覆寫唯一一份新資料。
+
 遇到問題先看 [安裝與疑難排解](docs/installation.md#troubleshooting)。進階主題集中在 [互動指南](https://ted-h-com.github.io/Web_Comfyui/demo/)、[KohakuMoss LoRA](docs/moss-training.md) 與 [H3／RTX／本機 LLM](docs/rtx-video-research.md)。

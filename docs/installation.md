@@ -132,6 +132,14 @@ Start ComfyUI, then run `.venv/bin/python run.py` from this checkout. Reuse the 
 
 Before updating, back up `.env`, your persistent application data directory, and any ComfyUI inputs/outputs you want to retain. Provider credentials entered through account management live in the private application data directory; do not treat that directory as shareable project source. Cache and disk temporary files use the separate configured cache root.
 
+### Update an installation from a source ZIP
+
+1. Stop the Web UI. Keep the old extracted directory and make a separate backup of its `.env`, your Web UI data directory, and the ComfyUI inputs and outputs you want to keep. Leave ComfyUI installed separately.
+2. Extract the new ZIP into a **different** directory. Copy the old `.env` there if the new directory does not already have one, keeping it private (mode `600`). Check any paths that pointed inside the old extraction; the data and ComfyUI paths must point to the directories you intend to keep using. Create a new `.venv` in the new directory and install `requirements-webui.txt` as above. Do not copy the old `.venv`.
+3. Run `.venv/bin/python run.py --check`, then start the Web UI. Verify your existing password still works and you can open a previous result. If the app asks you to create a password instead, stop and check that it is using the original data directory.
+
+To go back, stop the new Web UI and keep any files created since the upgrade. Start the old directory with its original `.env` and environment. If the new version changed the data and the old version cannot read it, restore from the pre-update backup without overwriting your only copy of newer data.
+
 ## Troubleshooting
 
 - **ComfyUI is unreachable:** start ComfyUI separately, confirm its port, and check `COMFYUI_URL`. The check does not start or restart it.
