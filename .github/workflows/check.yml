@@ -153,3 +153,12 @@ jobs:
           trap 'rm -rf "$browser_test_tmp"' EXIT
           export TMPDIR="$browser_test_tmp"
           python -m pytest -q --basetemp="$browser_test_tmp/bt" scripts/test_docs_browser.py scripts/test_landing_browser.py scripts/test_tour_browser.py scripts/test_explorers_browser.py scripts/test_demo_cases_browser.py scripts/test_hardware_catalog.py scripts/test_i18n_browser.py tests/test_portrait_browser.py tests/test_colab_browser.py tests/test_workflow_review_browser.py tests/test_provider_console_browser.py
+
+      - name: Keep standalone studio input during startup
+        shell: bash
+        run: |
+          mkdir -p "$HOME/agent-work/tmp/pytest"
+          browser_test_tmp="$(mktemp -d "$HOME/agent-work/tmp/pytest/studio-ci-XXXXXX")"
+          trap 'rm -rf "$browser_test_tmp"' EXIT
+          export TMPDIR="$browser_test_tmp"
+          python -m pytest -q --basetemp="$browser_test_tmp/bt" tests/test_studio_startup_browser.py
