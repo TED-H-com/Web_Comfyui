@@ -43,6 +43,12 @@ def local(tmp_path):
         return json.loads(source.read_text()) if source.exists() else None
     def atomic(path, payload, mode):
         path.write_text(json.dumps(payload)); path.chmod(mode)
+    queued = []
+    def schedule_output_index(path, task_id, owner):
+        sidecar = load_sidecar(path)
+        assert sidecar['promptId'] == task_id
+        assert sidecar['submittedBy']['email'] == owner
+        queued.append((path.name, task_id, owner))
     # Execute the real existing history persistence function; display helpers
     # and application configuration are synthetic, no server import occurs.
     namespace = {'Path': Path, '_GALLERY_MUTATION_LOCK': threading.RLock(),
@@ -51,7 +57,8 @@ def local(tmp_path):
         'direct_sidecar_path': sidecar_path, 'load_direct_sidecar': load_sidecar,
         'submitted_by_email': lambda data: data.get('submittedBy', {}).get('email', ''),
         'verify_output_provenance_receipt': lambda *args: None,
-        'gallery_media_kind': lambda path: 'image', 'atomic_write_json': atomic}
+        'gallery_media_kind': lambda path: 'image', 'atomic_write_json': atomic,
+        'library_service': SimpleNamespace(schedule_output_index=schedule_output_index)}
     tree = ast.parse((ROOT / 'webui/server.py').read_text())
     function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'persist_output_history_detail')
     exec(compile(ast.fix_missing_locations(ast.Module(body=[function], type_ignores=[])), str(ROOT / 'webui/server.py'), 'exec'), namespace)
@@ -89,7 +96,7 @@ def local(tmp_path):
         direct_sidecar_owner_email=lambda path, data, task: data.get('submittedBy', {}).get('email', '') if data.get('promptId') == task else '',
         direct_sidecar_for_prompt=lambda task: None)
     return SimpleNamespace(web=web, output=output, index=index, histories=histories, queue=queue,
-                           item=item, files=files, persisted=persisted, calls=calls)
+                           item=item, files=files, persisted=persisted, calls=calls, queued=queued)
 
 
 def test_completed_poll_persists_all_outputs_before_return_and_recovers_offline(local):
@@ -97,6 +104,8 @@ def test_completed_poll_persists_all_outputs_before_return_and_recovers_offline(
     first = f.web.status_local(OWNER, TASK)
     assert first['state'] == 'completed' and len(first['artifacts']) == 2
     assert f.persisted == [TASK]
+    expected_queue = [(row['filename'], TASK, OWNER) for row in f.files]
+    assert f.queued == expected_queue
     path = f.web._local_receipt_path(TASK)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     receipt = json.loads(path.read_text())
@@ -106,6 +115,7 @@ def test_completed_poll_persists_all_outputs_before_return_and_recovers_offline(
     f.index.clear(); f.histories.clear()
     f.web.s.request_json = lambda *args: pytest.fail('durable completion must work with Comfy offline')
     assert f.web.status_local(OWNER, TASK) == first
+    assert f.queued == expected_queue
 
 
 @pytest.mark.parametrize('mutation', ['changed', 'removed', 'foreign_sidecar', 'malformed_receipt'])
