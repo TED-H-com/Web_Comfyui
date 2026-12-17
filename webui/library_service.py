@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
 import shutil
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ _stores = {}
 _lock = threading.Lock()
 _thumb_slots = threading.Semaphore(3)
 _worker_started = False
+_recent_outputs = queue.Queue(maxsize=128)
 
 
 def catalog_path():
@@ -209,6 +211,27 @@ def import_input(server, user, fid, slot):
             'libraryId': fid}
 
 
+def schedule_output_index(path, prompt_id, owner):
+    if not _worker_started:
+        return
+    try:
+        _recent_outputs.put_nowait((path, prompt_id, owner))
+    except queue.Full:
+        # The normal periodic reconciliation will find remaining files.
+        pass
+
+
+def index_recent_output(server, store, entry):
+    path, prompt_id, owner = entry
+    root, relative = store.locate(path)
+    if root != 'output':
+        return
+    metadata, actual_owner = source_metadata(server, root, path, relative)
+    if (actual_owner == owner
+            and str((metadata.get('history') or {}).get('promptId') or '') == prompt_id):
+        store.upsert(root, relative, metadata, owner)
+
+
 def start_indexer(server):
     global _worker_started
     with _lock:
@@ -245,5 +268,14 @@ def start_indexer(server):
                 print(f'Library index: {result}', flush=True)
             except Exception as error:
                 print(f'Library index failed: {type(error).__name__}', flush=True)
-            time.sleep(60)
+            until = time.monotonic() + 60
+            while (remaining := until - time.monotonic()) > 0:
+                try:
+                    entry = _recent_outputs.get(timeout=remaining)
+                except queue.Empty:
+                    break
+                try:
+                    index_recent_output(server, catalog(server), entry)
+                except Exception as error:
+                    print(f'Library recent index failed: {type(error).__name__}', flush=True)
     threading.Thread(target=work, name='library-index', daemon=True).start()
