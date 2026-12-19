@@ -13706,8 +13706,10 @@ function markMountedTerminalsSeen(dialog) {
 }
 
 function renderTaskTrayContent() {
-  const activeRows = queueJobs.map(annotateServerJob);
   const terminals = terminalTaskRows();
+  // History can report completion before the queue snapshot has caught up.
+  const completedIds = new Set(terminals.filter((job) => job.state === "completed").map((job) => job.promptId));
+  const activeRows = queueJobs.filter((job) => !completedIds.has(job.promptId)).map(annotateServerJob);
   const wrap = h("div", { class: "consumer-task-tray" });
   if ($("servicePill").classList.contains("error")) {
     wrap.appendChild(h("div", { class: "task-recovery" }, [
@@ -13789,9 +13791,11 @@ function refreshOpenTaskTray() {
   const current = body.firstElementChild;
   const oldRows = current ? Array.from(current.querySelectorAll(".consumer-task-row")) : [];
   const nextRows = Array.from(content.querySelectorAll(".consumer-task-row"));
-  const oldIds = oldRows.map((row) => row.dataset.promptId).join("\n");
-  const nextIds = nextRows.map((row) => row.dataset.promptId).join("\n");
-  if (current && oldIds === nextIds) {
+  const sameSections = oldRows.length === nextRows.length && oldRows.every((row, index) =>
+    row.dataset.promptId === nextRows[index].dataset.promptId
+      && row.dataset.terminal === nextRows[index].dataset.terminal
+  );
+  if (current && sameSections) {
     oldRows.forEach((row, index) => row.parentElement.replaceChild(nextRows[index], row));
     const oldScope = current.querySelector(".task-scope");
     const nextScope = content.querySelector(".task-scope");

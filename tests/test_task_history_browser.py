@@ -37,6 +37,8 @@ def test_open_task_tray_shows_result_when_history_catches_up(test_server):
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / 'decoy.png').write_bytes(png_bytes('red'))
     items = [decoy]
+    history_jobs = []
+    waiting = {**completed, "state": "running"}
 
     with pw.sync_playwright() as playwright:
         browser = playwright.chromium.launch(
@@ -47,18 +49,29 @@ def test_open_task_tray_shows_result_when_history_catches_up(test_server):
             context.add_cookies([{'name': name, 'value': value, 'url': base}])
             page = context.new_page()
             page.route('**/api/history?*', lambda route: route.fulfill(
-                json={'images': items, 'jobs': [completed]},
+                json={'images': items, 'jobs': history_jobs},
             ))
-            # Leave queue updates pending; a later redraw must not mask this regression.
-            page.route('**/api/queue?*', lambda route: None)
+            # The queue still reports the same running job after history completes.
+            page.route('**/api/queue?*', lambda route: route.fulfill(json={'jobs': [waiting]}))
             page.route('**/api/events', lambda route: None)
             page.goto(base + '/#/workflows')
             pw.expect(page.get_by_label('搜尋工作流', exact=True)).to_be_visible()
             # Trigger a single normal history refresh at a controlled time.
-            page.evaluate('() => refreshHistory()')
+            page.evaluate('() => Promise.all([refreshQueue(), refreshHistory()])')
             page.locator('#statusPill').click()
             tray = page.locator('.task-sheet')
             title = tray.get_by_role('button', name='工具 · 合成結果測試')
+            pw.expect(title).to_be_disabled()
+            row = tray.locator(".consumer-task-row")
+            pw.expect(row).to_have_attribute("data-terminal", "false")
+            scope = tray.locator(".task-scope button").first
+            scope.focus()
+            history_jobs.append(completed)
+            page.evaluate('() => refreshHistory()')
+            pw.expect(row).to_have_count(1)
+            pw.expect(row).to_have_attribute("data-terminal", "true")
+            pw.expect(row.locator("xpath=ancestor::section/h3")).to_have_text("最近 48 小時")
+            pw.expect(scope).to_be_focused()
             pw.expect(title).to_be_disabled()
 
             (output_dir / matching['filename']).write_bytes(expected_image)
