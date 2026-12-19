@@ -84,6 +84,9 @@ def test_server(tmp_path_factory, request):
                         raise AssertionError((tmp_path / 'server.log').read_text())
                     time.sleep(0.05)
             assert not status['configured']
+            if getattr(request, 'param', None) in {'first_launch_mobile', 'first_launch_desktop'}:
+                yield SyntheticServer(base, opener, None, tmp_path)
+                return
             body = json.dumps({'password': 'synthetic-boot-password'}).encode()
             opener.open(urllib.request.Request(base + '/api/auth/setup', data=body, headers={'Content-Type': 'application/json', 'Origin': base}))
 

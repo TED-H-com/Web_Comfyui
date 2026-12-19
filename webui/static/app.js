@@ -1057,6 +1057,12 @@ function renderIdentityChip() {
   chip.setAttribute("aria-label", `帳號選單：${currentUser.displayName || currentUser.email || "使用者"}`);
 }
 
+function syncAppInert() {
+  const authVisible = !$("authGate").classList.contains("hidden");
+  const sheetVisible = document.body.classList.contains("sheet-open");
+  document.querySelector(".app")?.toggleAttribute("inert", authVisible || sheetVisible);
+}
+
 function showAuth(mode) {
   authMode = mode;
   const lane = authStatus.lane || "local";
@@ -1064,6 +1070,7 @@ function showAuth(mode) {
   const setupPassword = mode === "setup-password";
   const localSetup = mode === "setup";
   $("authGate").classList.remove("hidden");
+  syncAppInert();
   $("authPassword").value = "";
   $("authPasswordConfirm").value = "";
   $("authPassword").removeAttribute("aria-invalid");
@@ -1094,6 +1101,7 @@ function showAuth(mode) {
 
 function hideAuth() {
   $("authGate").classList.add("hidden");
+  syncAppInert();
   $("authMessage").textContent = "";
 }
 
@@ -1328,16 +1336,14 @@ function lockBodyScroll() {
   bodyScrollY = window.scrollY;
   document.body.style.top = `-${bodyScrollY}px`;
   document.body.classList.add("sheet-open");
-  const app = document.querySelector(".app");
-  if (app && "inert" in app) app.inert = true;
+  syncAppInert();
 }
 
 function unlockBodyScroll() {
   if (!document.body.classList.contains("sheet-open")) return;
   document.body.classList.remove("sheet-open");
   document.body.style.top = "";
-  const app = document.querySelector(".app");
-  if (app && "inert" in app) app.inert = false;
+  syncAppInert();
   window.scrollTo(0, bodyScrollY);
 }
 
@@ -14447,6 +14453,7 @@ function setupChromeMeasurements() {
 }
 
 function boot() {
+  syncAppInert();
   const callbackUrl = new URL(window.location.href);
   if (callbackUrl.searchParams.has("google_drive")) {
     const result = callbackUrl.searchParams.get("google_drive");
