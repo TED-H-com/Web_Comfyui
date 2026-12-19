@@ -149,6 +149,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$HOME/agent-work/tmp/pytest"
+          (
+            history_tmp="$(mktemp -d "$HOME/agent-work/tmp/pytest/task-history-ci-XXXXXX")"
+            trap 'rm -rf "$history_tmp"' EXIT
+            TMPDIR="$history_tmp" python -m pytest -q --basetemp="$history_tmp/bt" tests/test_task_history_browser.py
+          )
           browser_test_tmp="$(mktemp -d "$HOME/agent-work/tmp/pytest/browser-ci-XXXXXX")"
           trap 'rm -rf "$browser_test_tmp"' EXIT
           export TMPDIR="$browser_test_tmp"
