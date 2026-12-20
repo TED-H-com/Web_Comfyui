@@ -24,7 +24,7 @@ def test_text2img_keeps_prompt_and_placement_during_character_load(
     # Delay just one response. The genuine studio and registry can load first.
     pending = []
     url = f"{base}/api/{endpoint}"
-    page.route(url, pending.append)
+    page.route(url, lambda route: pending.append(route))
     page.goto(base + "/#/studio/text2img")
     form = page.locator("form.gen-form:has(.compute-placement)")
     field = form.locator("textarea[data-field-id=positive]")
