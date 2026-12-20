@@ -9,6 +9,20 @@
 創作|Create
 專案|Projects
 媒體庫|Media library
+搜尋素材|Search assets
+搜尋名稱、標籤或場景|Search names, tags or scenes
+圖片預覽|Image preview
+關閉圖片預覽|Close image preview
+圖片預覽，點圖片切換原尺寸|Image preview. Press Enter or Space to toggle actual size.
+上一張圖片|Previous image
+下一張圖片|Next image
+上一張|Previous
+下一張|Next
+原尺寸|Actual size
+適合畫面|Fit to view
+分類與詳情|Details and categories
+載入大圖…|Loading full image…
+大圖載入失敗，請重新開啟或下載原檔。|Could not load the full image. Reopen the preview or download the original.
 工作庫|Workflows
 資源|Resources
 任務|Tasks

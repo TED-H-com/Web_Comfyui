@@ -7797,12 +7797,14 @@ const CHARACTER_MEDIA_TABS = [
 const CATALOGUE_FIELDS = { source: "來源", genre: "題材", scene: "場景", pose: "姿勢", level: "構圖層級", outfit: "服裝／造型", purpose: "用途", review: "審核狀態", collection: "系列" };
 const CATALOGUE_LABELS = { castle: "Castle 作品", scene: "場景產線", crawl: "影片採集", pictures: "圖片採集", approved: "已核准", staged: "待審", rejected: "已退件", retired: "已封存" };
 
+let catalogueLabelSequence = 0;
 function renderCatalogueExplorer(options = {}) {
   const session = captureSessionContext();
   const key = JSON.stringify([options.characterId || "", options.kind || "", Boolean(options.global)]);
   const state = catalogueViewState.get(key) || { filters: {}, q: "", order: "newest", character: options.characterId || "", kind: options.kind || "", data: null, offset: 0 };
   catalogueViewState.set(key, state);
   const wrap = h("section", { class: "panel catalogue-explorer" });
+  const labelScope = ++catalogueLabelSequence;
   const toolbar = h("div", { class: "catalogue-toolbar" });
   const search = h("input", { type: "search", value: state.q, placeholder: "搜尋名稱、標籤或場景", "aria-label": "搜尋素材" });
   const sort = h("select", { "aria-label": "排序" }, [["newest", "最新在前"], ["oldest", "最舊在前"], ["title", "名稱排序"]].map(([value, label]) => h("option", { value, text: label, selected: state.order === value ? "" : null })));
@@ -7851,10 +7853,12 @@ function renderCatalogueExplorer(options = {}) {
     items.forEach((item, index) => {
       const classification = item.classification || {};
       const media = item.kind === "audio" ? h("span", { class: "catalogue-audio", text: "聲音" }) : h("img", { src: item.thumbUrl || item.url, alt: "", loading: "lazy", decoding: "async", width: "480", height: "600" });
-      const card = h("button", { type: "button", class: "catalogue-card", "aria-label": `查看 ${item.title || item.filename}`, onclick: event => (itemRenderKind(item) === "image" ? openCatalogueLightbox : openCatalogueItem)(item, event.currentTarget, { items, index, onSelect: options.onSelect, onChanged: () => load() }) }, [
+      const labelId = `catalogue-title-${labelScope}-${index}`;
+      const card = h("button", { type: "button", class: "catalogue-card", "aria-labelledby": `${labelId}-action ${labelId}`, onclick: event => (itemRenderKind(item) === "image" ? openCatalogueLightbox : openCatalogueItem)(item, event.currentTarget, { items, index, onSelect: options.onSelect, onChanged: () => load() }) }, [
         h("span", { class: "catalogue-cover" }, [media, item.kind === "video" ? h("span", { class: "catalogue-media-label", text: "影片" }) : null]),
         h("span", { class: "catalogue-card-copy" }, [
-          h("strong", { text: item.title || item.filename }),
+          h("span", { id: `${labelId}-action`, class: "sr-only", text: "查看" }),
+          h("strong", { id: labelId, text: item.title || item.filename }),
           h("span", { text: [item.character && item.character.name, classification.scene, classification.pose].filter(Boolean).join(" · ") || "尚未分類" }),
           h("small", { text: [CATALOGUE_LABELS[classification.source] || classification.source, CATALOGUE_LABELS[classification.review] || classification.review, item.duplicateCount > 1 ? `${item.duplicateCount} 份相同檔案` : ""].filter(Boolean).join(" · ") }),
         ]),
