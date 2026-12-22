@@ -68,7 +68,7 @@ def _image_check(path, mime):
             if image.width < 1 or image.height < 1 or image.width * image.height > 64_000_000:
                 _reject('圖片尺寸超過允許範圍', 'image_invalid')
             image.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as error:
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
         _reject('素材不是完整可讀的圖片', 'image_invalid')
 
 

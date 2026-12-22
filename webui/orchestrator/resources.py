@@ -10,7 +10,6 @@ import json
 import os
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 
 from .config import Settings, ensure_dirs, settings_from_env
 from .db import utc_ts

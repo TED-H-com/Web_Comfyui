@@ -118,7 +118,6 @@ from provider_fabric.profile_rendition import (
     ProfileRenditionLimits,
     render_profile_rendition,
 )
-from provider_fabric.autoip_profiles import candidate_autoip_profiles
 from provider_fabric.h3_profiles import h3_character_profiles
 from provider_fabric.asset_handoff import prepare_asset_handoff
 from provider_fabric.local_history_adoption import adopt_local_history_output
@@ -5709,7 +5708,6 @@ def start_guarded_voice_job_legacy(settings: dict) -> dict:
         "updated": time.time(),
         "cancelFile": str(cancel_file),
         "output": str(output),
-        "workflow": workflow,
     }
     with _LOCAL_JOB_LOCK:
         LOCAL_JOBS[job_id] = job
@@ -6924,7 +6922,7 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         pose_strength = clamp_float(settings.get("poseStrength"), 1.0, 0.0, 10.0)
         lora_strength = clamp_float(settings.get("loraStrength"), 0.8, 0.0, 2.0)
         seed = normalize_seed(settings.get("seed"))
-        chunk2_seed = (seed + 1) % (2**64)
+        (seed + 1) % (2**64)
 
         graph: dict[str, dict] = {
             "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors", "weight_dtype": "default"}},

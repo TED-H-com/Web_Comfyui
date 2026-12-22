@@ -427,7 +427,6 @@ def _desired_state(
             )
         )
 
-    media_by_record = {item.record_id: item for item in bundle.media}
     media_groups: dict[str, list[ImportedMediaRecord]] = {}
     for item in bundle.media:
         media_groups.setdefault(item.external_ref.external_id, []).append(item)

@@ -7,7 +7,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Mapping
 
 from .contracts import RenderClaim
 from .errors import fail

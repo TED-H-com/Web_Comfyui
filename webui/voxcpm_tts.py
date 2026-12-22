@@ -1029,7 +1029,6 @@ def main() -> int:
 
     if accepted_path is None:
         cleanup_attempts(attempt_paths)
-        best_label = f"{best_similarity:.3f}" if best_similarity >= 0 else "n/a"
         from quality_rejection import QualityRejected
         rejection=QualityRejected({'stage':'speaker_gate','best_similarity':best_similarity,
                                    'threshold':args.speaker_threshold,'attempts':len(gate_attempts)})

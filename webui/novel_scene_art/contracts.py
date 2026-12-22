@@ -13,7 +13,6 @@ from .errors import SceneArtError, fail
 from .manifests import RenderRelease, canonical_json, reject_invalid_unicode
 from .protocol import (
     ADULT_EVIDENCE_POLICY_REVISION,
-    HASH,
     MAX_SAFE_INTEGER,
     OUTPUT_HEIGHT,
     OUTPUT_MIME,

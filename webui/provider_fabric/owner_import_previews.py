@@ -6,7 +6,7 @@ import hashlib
 import io
 import zipfile
 from dataclasses import dataclass, field
-from typing import Mapping, Sequence
+from typing import Sequence
 
 from .import_storage import StagedImport
 from .owner_import import OwnerImportDecisionPlan, ServerMediaIdentity

@@ -74,7 +74,7 @@ from .reel_qc_contract import (
     qc_evidence_input_hash,
     validate_quality_assessment,
 )
-from .store import adopt_artifact, artifact_abs_path
+from .store import artifact_abs_path
 
 
 REEL_M4_WORKFLOW_VERSION = "m4-v12"
@@ -7029,7 +7029,7 @@ def _reel_render_reusable_outputs(spec: dict, render_hash: str, stage: str, requ
     roles = required_roles + optional_roles
     with connect() as conn:
         rows = conn.execute(
-            f"""
+            """
             select * from artifacts
             where json_extract(metadata_json, '$.workflow') = ?
               and json_extract(metadata_json, '$.episode') = ?

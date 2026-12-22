@@ -3,7 +3,6 @@
 Credentials are immutable vault versions; SQLite contains references only. The
 preferences database is the atomic boundary for selection, order and revisions.
 """
-from contextlib import contextmanager
 import hashlib
 import json
 import math

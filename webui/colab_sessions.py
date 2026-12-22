@@ -3,14 +3,12 @@
 Allocation rounds are serialized across owners by the controller flock and SQLite.
 An ambiguous request is looked up by its original UUID, never POSTed again.
 """
-import hashlib
 import inspect
 import json
 import logging
 import math
 import sqlite3
 import time
-from pathlib import Path
 import uuid
 
 logger = logging.getLogger(__name__)
@@ -711,7 +709,6 @@ class WorkSessions:
         return self.save(state['id'],bootstrap_archive={'sha256':digest(archive),'size':len(archive)},archive_uploaded=False,archive_verified=False,uploads=uploads,upload_index=0,plan_catalog={plan_id(p):p for p in plans},prepared_plans=[],failed_plans={})
 
     def waiting(self,state):
-        from colab_service import TERMINAL
         with self.s.db() as db:
             rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM jobs WHERE owner=? ORDER BY rowid',(state['owner'],))]
         return [j for j in rows if j.get('session_id')==state['id'] and j['phase']=='queued' and not j.get('cancel_requested')]
