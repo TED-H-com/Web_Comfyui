@@ -874,7 +874,9 @@ class WorkSessions:
                 # Remote output is untrusted: enforce the same structural grammar.
                 from scripts.colab_session_diagnostics import decode_tail
                 private_write(self.s.root/'sessions'/state['id']/((pid or 'bootstrap')+'.stderr.txt'),decode_tail(tail).encode())
-            except Exception:pass
+            except Exception:
+                from colab_service import _safe_warning
+                _safe_warning("Colab bootstrap diagnostics unavailable. Continuing plan recovery.")
             self.fail_plan(self.get(state['id']) if pid else state,diagnostic,reason)
 
     def attach(self,state,job):

@@ -1168,7 +1168,8 @@ class ColabService:
                                 'max_log_bytes':max(prior.get('max_log_bytes',0),stats['log_bytes']),
                                 'previous_seen':bool(prior.get('previous_seen') or stats['previous_log_bytes'])}
                             db.execute('UPDATE work_sessions SET state=? WHERE id=?',(encoded(session),state['session_id']))
-                except Exception:pass
+                except Exception:
+                    _safe_warning("Colab private log accounting unavailable. Preserving the worker result.")
             status = report.get("status") or {}
             if status.get("job_id") != job_id or status.get("manifest_sha256") != state["manifest_sha256"]:
                 if report.get("worker_dead") or self.clock() >= state.get("launch_requested_at", state["created_at"]) + 120:
@@ -1277,7 +1278,8 @@ class ColabService:
                 if status.get('job_id')==state['id'] and status.get('manifest_sha256')==state.get('manifest_sha256'):
                     diagnostic=sanitize_diagnostics(status.get('diagnostics'))
                     if diagnostic:state=self.update(state['id'],remote_diagnostics=diagnostic,diagnostics_fetched_at=self.clock())
-            except Exception:pass  # Cleanup must still release the GPU on diagnostic read failure.
+            except Exception:
+                _safe_warning("Colab diagnostics unavailable. Continuing GPU release.")
         if not state.get("runtime_id"):
 
             runtime = self._call(state, "runtime_lookup", allocation_id=state["allocation_id"], gpu=state["gpu"])
