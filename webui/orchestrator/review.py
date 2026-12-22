@@ -112,12 +112,10 @@ def parse_reel_review_binding_query(query: str) -> dict | None:
 
 def _artifact_created_at_us(row: dict) -> int:
     try:
-        created_at = float(row.get("created_at"))
-    except (TypeError, ValueError):
+        micros = int(float(row["created_at"]) * 1_000_000)
+    except (KeyError, TypeError, ValueError, OverflowError):
         return 0
-    if not math.isfinite(created_at):
-        return 0
-    return int(created_at * 1_000_000)
+    return micros if 0 < micros <= MAX_REVIEW_BINDING_CREATED_AT_US else 0
 
 
 def reel_media_revision(run_id: str, proxy_sha256: str, cover_sha256: str) -> str:
@@ -768,7 +766,7 @@ def prepare_reel_review(
     validate_reel_review_binding(run_id, roles, expected_binding)
     settings = ensure_dirs(settings or settings_from_env())
     bundle_dir = settings.artifact_root / "review_bundles" / safe_filename(run_id, "run")
-    media = {}
+    media: dict[str, str] = {}
     transport = reel_review_transport(run_id, roles)
     for role in ("proxy", "cover"):
         if role in roles:
@@ -791,7 +789,15 @@ def prepare_reel_review(
 
 
 def finalize_reel_review(conn, run_id: str, prepared: dict, settings: Settings | None = None) -> dict:
-    roles = prepared["roles"]
+    roles = reel_review_artifacts(conn, run_id)
+    # Preparation can run before the write transaction. Never publish a page
+    # for a different set of artifacts than the ones about to be reviewed.
+    if prepared["run"]["id"] != run_id or any(
+        (prepared["roles"].get(role) or {}).get(field) != (roles.get(role) or {}).get(field)
+        for role in REVIEW_REQUIRED_ROLES
+        for field in ("id", "content_hash", "created_at", "relative_path")
+    ):
+        raise ValueError("Reel review media binding mismatch")
     for role in REVIEW_REQUIRED_ROLES:
         row = roles.get(role)
         if row and row["gate_state"] == "not_required":
