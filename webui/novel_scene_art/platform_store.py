@@ -20,7 +20,7 @@ import secrets
 import sqlite3
 import stat
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, Mapping
@@ -1512,6 +1512,7 @@ class PlatformSceneArtStore:
 
     def _connect(self) -> sqlite3.Connection:
         self._verify_private_database_file()
+        connection = None
         try:
             connection = sqlite3.connect(
                 self.database_path,
@@ -1544,12 +1545,13 @@ class PlatformSceneArtStore:
             )
             self._harden_sidecars()
             return connection
-        except (OSError, sqlite3.Error) as error:
-            try:
-                connection.close()  # type: ignore[possibly-undefined]
-            except Exception:
-                pass
-            raise StoreConfigurationError() from error
+        except BaseException as error:
+            if connection is not None:
+                with suppress(sqlite3.Error, OSError):
+                    connection.close()
+            if isinstance(error, (OSError, sqlite3.Error)):
+                raise StoreConfigurationError() from error
+            raise
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
