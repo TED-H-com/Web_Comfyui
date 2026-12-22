@@ -7,6 +7,7 @@ let authStatus = { lane: "local", user: null, accessEmail: "", needsSetup: false
 let currentUser = null;
 let studios = [];
 let features = [];
+let studioRegistryUnavailable = false;
 let currentStudio = null;
 let currentFeatureId = null;
 let studioRouteProblem = "";
@@ -1027,6 +1028,10 @@ function setServiceStatus(ok, text) {
   const pill = $("servicePill");
   if (!pill) return;
   if (window.WebComfyDocs) { pill.textContent = "互動說明"; pill.className = "service-pill shell-service-status"; return; }
+  if (ok && studioRegistryUnavailable) {
+    ok = false;
+    text = "創作工具暫時無法載入";
+  }
   pill.textContent = text || (ok ? "服務正常" : "服務連線異常");
   pill.className = `service-pill shell-service-status ${ok ? "ok" : "error"}`;
 }
@@ -1231,6 +1236,7 @@ function resetSessionUi(options = {}) {
   characterActions = [];
   studios = [];
   features = [];
+  studioRegistryUnavailable = false;
   currentStudio = null;
   currentFeatureId = null;
   studioRouteProblem = "";
@@ -1520,6 +1526,7 @@ async function loadRegistry() {
     assertSessionContext(session);
     studios = data.studios || [];
     features = data.features || [];
+    studioRegistryUnavailable = false;
     const routedFeatureId = currentRoute.view === "studio" ? currentRoute.featureId : "";
     const waitingForCharacterContext = studioCharacterContextPending(currentRoute);
     if (!waitingForCharacterContext) {
@@ -1531,8 +1538,11 @@ async function loadRegistry() {
     showAlert("");
     setServiceStatus(true, "服務正常");
   } catch (error) {
-    if (isStaleSessionError(error)) return;
-    setServiceStatus(false, "服務連線異常");
+    if (isStaleSessionError(error) || !sessionContextIsCurrent(session)) return;
+    const newlyUnavailable = !studioRegistryUnavailable && !features.length;
+    studioRegistryUnavailable = !features.length;
+    setServiceStatus(false, studioRegistryUnavailable ? "創作工具暫時無法載入" : "服務連線異常");
+    if (newlyUnavailable && currentRoute.view === "studio") renderStage();
   }
 }
 
@@ -8449,6 +8459,23 @@ function renderStage() {
   const ws = beginWorkspaceRender();
   resetGetters();
   const feature = currentFeature();
+  if (!feature && studioRegistryUnavailable) {
+    ws.appendChild(h("section", { class: "panel" }, [
+      h("div", { class: "empty", role: "status", text: "創作工具暫時無法載入。確認本機 ComfyUI 已啟動後，重新檢查。" }),
+      h("button", {
+        class: "primary",
+        type: "button",
+        text: "重新檢查",
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try { await loadRegistry(); }
+          finally { button.disabled = false; }
+        },
+      }),
+    ]));
+    return;
+  }
   if (!feature) {
     const character = activeCharacter();
     const contextualCharacterId = currentRoute.view === "studio" ? String(currentRoute.characterId || "") : "";
