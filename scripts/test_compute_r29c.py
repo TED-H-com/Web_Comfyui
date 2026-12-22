@@ -8,7 +8,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'webui')]
 import server
 from compute_parity.materials import Materials
 from compute_parity.contracts import digest, ParityError, compile_request
-from test_compute_parity_p1 import no_network
+from test_compute_parity_p1 import no_network as no_network
 
 
 

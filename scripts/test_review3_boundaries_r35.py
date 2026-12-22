@@ -7,7 +7,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from test_review2_original_r35 import CANDIDATE, ColabService, rig, uid, Crash, encoded, BridgeError
+from test_review2_original_r35 import CANDIDATE, ColabService, rig as rig, uid, Crash, encoded, BridgeError
 from scripts import colab_lease_sweeper as sw
 
 

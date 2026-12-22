@@ -8,7 +8,7 @@ from colab_service import BridgeError
 from colab_sessions import (
     FAULT_SPAN, HEARTBEAT, UNSENT_FAULT_LIMIT, UNSENT_FAULT_SPAN, UNSENT_STAGES, WorkSessions,
 )
-from review_r38_fixture import rig, session
+from review_r38_fixture import rig as rig, session
 
 
 def _fault(r, st, error, stage='heartbeat', reconciling_launch=False):

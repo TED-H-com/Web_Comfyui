@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
-from test_compute_browser import compute_page
+from test_compute_browser import compute_page as compute_page
 
 
 def test_media_catalogue_language_preserves_search_and_original(compute_page, test_server):

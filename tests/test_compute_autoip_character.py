@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 
-from test_compute_web import ROOT, web_fixture, character_request
+from test_compute_web import ROOT, web_fixture as web_fixture, character_request
 
 
 @pytest.fixture(autouse=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from test_compute_browser import compute_page, fake_router
+from test_compute_browser import compute_page as compute_page, fake_router
 
 
 def screenshot(page,name):

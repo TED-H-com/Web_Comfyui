@@ -1,6 +1,6 @@
 """N4 UUID-bound grace, legacy/pre-intent crash and terminal-row recovery."""
 import pytest
-from test_review2_original_r35 import rig, uid, Crash, ColabService, BridgeError
+from test_review2_original_r35 import rig as rig, uid, Crash, ColabService, BridgeError
 from scripts.colab_lease_sweeper import sweep
 
 

@@ -1,7 +1,7 @@
 import base64,json,os,threading,uuid,sqlite3,multiprocessing
 from pathlib import Path
 import pytest
-from review_r37_fixture import rig,reserve,submit,inputs,session
+from review_r37_fixture import rig as rig,reserve,submit,inputs,session
 from colab_service import BridgeError,ColabError,encoded
 from compute_parity.runtime import Runtime
 from compute_parity.contracts import ParityError

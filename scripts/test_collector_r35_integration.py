@@ -7,7 +7,7 @@ import threading
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 import pytest
-from test_review_r35 import rig, job, CANDIDATE
+from test_review_r35 import rig as rig, job, CANDIDATE
 from compute_collector import ReceiptCollector
 from compute_routing import ComputeAdapter, ComputeRouter, STATES
 from compute_parity.colab import ColabNative

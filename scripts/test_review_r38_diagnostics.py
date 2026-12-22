@@ -2,7 +2,7 @@ import contextlib,fcntl,json,os,subprocess,uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from review_r38_fixture import rig, session,submit
+from review_r38_fixture import rig as rig, session,submit
 from colab_service import BridgeError,Bridge
 from scripts import colab_transport_diagnostics as td
 from scripts import colab_bridge as cb

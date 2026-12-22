@@ -1,5 +1,5 @@
 import pytest
-from review_r38_fixture import rig
+from review_r38_fixture import rig as rig
 
 @pytest.mark.parametrize('stats,expected',[
  ({'log_bytes':987654321,'previous_log_bytes':876543219},True),

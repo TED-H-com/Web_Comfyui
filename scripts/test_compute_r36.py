@@ -3,7 +3,7 @@ import importlib.util,json,os,sqlite3,sys,urllib.error,subprocess,uuid
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
-from test_compute_r35 import load_worker,rig,native,ready,OWNER
+from test_compute_r35 import load_worker,rig as rig,native,ready,OWNER
 from scripts.colab_session_diagnostics import plan,plan_id,sanitize_diagnostics,telemetry,redacted_tail
 from compute_parity.provisioning import states,provisioning_only
 

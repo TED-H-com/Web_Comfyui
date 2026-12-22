@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from test_provider_console import env, write, card, legacy, SECRET
+from test_provider_console import env as env, write, card, legacy, SECRET
 from hosted_compute import HostedComputeService, PROVIDERS, _read, _write
 from provider_console_backfill import backfill, main
 from provider_fabric.config import SecretReference, SecretValue

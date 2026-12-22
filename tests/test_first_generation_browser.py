@@ -8,7 +8,7 @@ from PIL import Image
 import pytest
 
 from fixtures.local_first_image import MODEL_OPTIONS, write_fixture_asset
-from test_compute_browser import compute_page, fake_router
+from test_compute_browser import compute_page as compute_page, fake_router
 
 
 def test_first_local_image_without_a_character_can_be_downloaded(compute_page, test_server):

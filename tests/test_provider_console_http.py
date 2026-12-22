@@ -11,7 +11,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from test_provider_console import env, card, write, SECRET
+from test_provider_console import env as env, card, write, SECRET
 
 @pytest.fixture
 def http_console(env,monkeypatch):

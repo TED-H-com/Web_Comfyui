@@ -4,7 +4,7 @@ import copy
 from types import SimpleNamespace as NS
 from urllib.parse import parse_qs, urlsplit
 import pytest
-from test_compute_parity_p1 import bundle, no_network, seal, oid, schema, files, FakeTransport
+from test_compute_parity_p1 import bundle as bundle, no_network as no_network, seal, oid, schema, files, FakeTransport
 from compute_parity.contracts import compile_request, dependency_probe, ParityError
 from compute_parity.hosted_readiness import refresh, PUBLIC_MD5
 from compute_parity.readiness import dependencies_usable, entries

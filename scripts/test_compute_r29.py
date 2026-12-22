@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 import contextlib,copy,json,sys,uuid
 import pytest
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'webui')]
-from test_compute_parity_p1 import bundle,files,FakeTransport,oid,no_network
+from test_compute_parity_p1 import bundle as bundle,files,FakeTransport,oid,no_network as no_network
 from compute_parity.contracts import ParityError,digest,compile_request
 from compute_parity.journal import Journal
 from compute_parity.materials import Materials

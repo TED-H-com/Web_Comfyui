@@ -1,7 +1,7 @@
 """Recover the first studio visit after a partial ComfyUI outage."""
 import pytest
 
-from test_compute_browser import compute_page
+from test_compute_browser import compute_page as compute_page
 
 
 @pytest.mark.parametrize('test_server', ['local_registry_unavailable'], indirect=True)

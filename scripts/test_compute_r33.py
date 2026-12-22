@@ -3,7 +3,7 @@ import contextlib,hashlib,json,sqlite3,uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from test_compute_parity_p1 import bundle,files,oid,FakeTransport
+from test_compute_parity_p1 import bundle as bundle,files,oid,FakeTransport
 from compute_parity.diagnostics import attempt_diagnostics
 from compute_parity.journal import Journal
 from compute_parity.runtime import Runtime

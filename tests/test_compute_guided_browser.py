@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from test_compute_browser import compute_page, fake_router
-from test_provider_console import env
-from test_provider_console_http import http_console
+from test_compute_browser import compute_page as compute_page, fake_router
+from test_provider_console import env as env
+from test_provider_console_http import http_console as http_console
 from test_compute_management_browser import screenshot
 
 

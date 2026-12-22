@@ -2,7 +2,7 @@ import json,hashlib,subprocess
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from scripts.review_r36_support import rig,allocated,job
+from scripts.review_r36_support import rig as rig,allocated,job
 from scripts import colab_session_voice as voice
 from scripts.colab_session_diagnostics import decode_tail,ERRORS,failure_diagnostics
 

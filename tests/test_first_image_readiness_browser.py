@@ -1,7 +1,7 @@
 """Test localized prerequisites for a first local image using loopback ComfyUI."""
 import pytest
 from fixtures.local_first_image import write_fixture_asset, MODEL_OPTIONS
-from test_compute_browser import compute_page
+from test_compute_browser import compute_page as compute_page
 
 @pytest.mark.parametrize("test_server", ["local_first_image"], indirect=True)
 @pytest.mark.parametrize("language,width", [("zh-Hant",390),("en",1440)])

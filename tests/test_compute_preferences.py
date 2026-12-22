@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'webui'))
 from compute_preferences import ComputePreferences
 from compute_routing import ComputeRoutingError, ComputeAdapter, ComputeRouter
-from test_compute_web import web_fixture
+from test_compute_web import web_fixture as web_fixture
 
 
 @pytest.fixture

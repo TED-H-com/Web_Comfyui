@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 import pytest
 import colab_service
 from colab_service import ColabService,Bridge,BridgeError,TERMINAL
-from review_r38_fixture import rig,session,submit
+from review_r38_fixture import rig as rig,session,submit
 from test_review_r38_faults import running,probe_kind,running_status
 
 REAL_BRIDGE_CALL=Bridge.__call__

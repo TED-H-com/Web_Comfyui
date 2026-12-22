@@ -10,7 +10,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import pytest
-from test_review_r35 import rig, allocated, job, Crash, CANDIDATE
+from test_review_r35 import rig as rig, allocated, job, Crash, CANDIDATE
 from test_compute_r35 import load_worker
 from scripts.colab_lease_sweeper import sweep
 from colab_service import BridgeError

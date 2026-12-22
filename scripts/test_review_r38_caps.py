@@ -1,7 +1,7 @@
 import json,sys,time,subprocess,uuid
 from pathlib import Path
 import pytest
-from review_r38_fixture import rig, session
+from review_r38_fixture import rig as rig, session
 from colab_service import BridgeError
 from scripts.colab_session_watchdog import WORKER
 from test_review_r38_faults import probe_kind

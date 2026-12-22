@@ -3,7 +3,7 @@ import copy,io,json,ssl,time,uuid,urllib.error
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from test_compute_parity_p1 import bundle,files,oid,FakeTransport,no_network,seal
+from test_compute_parity_p1 import bundle as bundle,files,oid,FakeTransport,no_network as no_network,seal
 from compute_parity.adapters import RunningHubNative,AutoIPPublic
 from compute_parity.journal import Journal
 from compute_parity.contracts import ParityError,lane_description

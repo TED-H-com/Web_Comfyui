@@ -2,7 +2,7 @@
 import base64,copy,hashlib,io,json,tarfile,uuid
 from pathlib import Path
 import pytest
-from scripts.test_compute_r35 import rig,OWNER,oid,native
+from scripts.test_compute_r35 import rig as rig,OWNER,oid,native
 from colab_service import ColabError,BridgeError,encoded
 from compute_parity.colab import ColabNative
 from compute_parity.journal import Journal

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import copy
 import uuid
 import pytest
-from test_compute_web import web_fixture
+from test_compute_web import web_fixture as web_fixture
 
 
 def test_hosted_library_voice_resolves_to_an_owned_slot(web_fixture):

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from test_compute_web import web_fixture, character_request, request_id
+from test_compute_web import web_fixture as web_fixture, character_request, request_id
 
 
 @pytest.fixture(params=['comfy_cloud', 'runninghub'])

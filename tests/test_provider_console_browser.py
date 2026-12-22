@@ -5,8 +5,8 @@ import shutil
 from pathlib import Path
 
 import pytest
-from test_provider_console import env,write,SECRET
-from test_provider_console_http import http_console
+from test_provider_console import env as env,write,SECRET
+from test_provider_console_http import http_console as http_console
 
 
 def test_console_browser_sizes_and_write_only(http_console,tmp_path):

@@ -1,5 +1,5 @@
 import json,pytest
-from scripts.review_r36_support import CANDIDATE,rig,allocated,job
+from scripts.review_r36_support import CANDIDATE,rig as rig,allocated,job
 
 @pytest.mark.parametrize('historical',[False,True])
 def test_colab_job_list_still_reports_requested_gpu_as_assignment(rig,historical):

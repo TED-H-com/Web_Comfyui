@@ -10,7 +10,7 @@ import sqlite3
 import sys
 from types import SimpleNamespace
 import pytest
-from test_review2_original_r35 import CANDIDATE, rig, allocated, job, uid, Crash, BridgeError, encoded
+from test_review2_original_r35 import CANDIDATE, rig as rig, allocated, job, uid, Crash, BridgeError, encoded
 from scripts.colab_lease_sweeper import sweep
 
 

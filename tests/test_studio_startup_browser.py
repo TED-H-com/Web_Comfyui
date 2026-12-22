@@ -2,7 +2,7 @@
 
 import pytest
 
-from test_compute_browser import compute_page, fake_router
+from test_compute_browser import compute_page as compute_page, fake_router
 
 
 @pytest.mark.parametrize("width", [390, 1440])
