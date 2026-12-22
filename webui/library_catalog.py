@@ -233,7 +233,7 @@ class LibraryCatalog:
         item = self.get(fid, owner)
         if not item:
             raise FileNotFoundError('Material not found')
-        clean = {}
+        clean: dict[str, str | list[str]] = {}
         for key, value in patch.items():
             if key not in EDITABLE:
                 raise ValueError('Unsupported classification field')
@@ -368,11 +368,13 @@ class LibraryCatalog:
         """
         started = time.time()
         with self.connect() as c:
-            known = {r['id']: (r['signature'], r['present']) for r in c.execute('SELECT id,signature,present FROM files')}
+            known = {r['id']: (r['signature'], r['present'], r['root']) for r in c.execute('SELECT id,signature,present,root FROM files')}
         total = changed = 0
+        scanned = set()
         for root_key, root in self.roots.items():
             if not root.is_dir():
                 continue
+            scanned.add(root_key)
             directories = ['']
             while directories:
                 relative_dir = directories.pop()
@@ -382,6 +384,7 @@ class LibraryCatalog:
                     directory = self.path(root_key, relative_dir) if relative_dir else root
                     entries = os.scandir(directory)
                 except (OSError, ValueError):
+                    scanned.discard(root_key)
                     continue
                 with entries:
                     for entry in entries:
@@ -410,7 +413,10 @@ class LibraryCatalog:
                             if metadata_reader:
                                 metadata, owner = metadata_reader(root_key, path, relative)
                             batch.append((root_key, relative, metadata, owner))
-                        except (OSError, ValueError):
+                        except OSError:
+                            scanned.discard(root_key)
+                            continue
+                        except ValueError:
                             continue
                 if batch:
                     with self.connect() as c:
@@ -418,8 +424,12 @@ class LibraryCatalog:
                             self.upsert(*item, connection=c)
                     changed += len(batch)
         with self.connect() as c:
-            c.executemany('UPDATE files SET present=0 WHERE id=?',
-                          [(fid,) for fid, (_signature, present) in known.items() if present])
-            for key, value in {'updated': str(time.time()), 'files': str(total), 'duration': str(time.time()-started)}.items():
-                c.execute('INSERT OR REPLACE INTO state VALUES(?,?)', (key, value))
+            # A failed walk cannot establish deletion. Keep concurrent replacements.
+            c.executemany('UPDATE files SET present=0 WHERE id=? AND signature=?',
+                          ((fid, sig) for fid, (sig, present, root_name) in known.items()
+                           if present and root_name in scanned))
+            c.executemany('INSERT OR REPLACE INTO state VALUES(?,?)', (
+                ('updated', str(time.time())), ('files', str(total)),
+                ('duration', str(time.time() - started)),
+            ))
         return {'files': total, 'changed': changed, 'seconds': round(time.time()-started, 2)}
