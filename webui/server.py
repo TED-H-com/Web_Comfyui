@@ -16925,7 +16925,8 @@ class Handler(BaseHTTPRequestHandler):
             status = 400
         if isinstance(error, urllib.error.HTTPError):
             try:
-                body = error.read(64 * 1024).decode("utf-8")
+                with error:
+                    body = error.read(64 * 1024).decode("utf-8")
                 comfy_error = comfy_error_payload(body) if body else None
                 if comfy_error is not None:
                     message = str(comfy_error["message"])
@@ -16935,7 +16936,7 @@ class Handler(BaseHTTPRequestHandler):
                         "technical_detail": str(comfy_error["technical_detail"]),
                     }
             except Exception:
-                pass
+                message = f"HTTP {error.code}，無法讀取上游錯誤內容"
         print(f"ERROR {self.path}: {message}", flush=True)
         payload = {"ok": False, "error": message, **public_details}
         user = self.current_user() if hasattr(self, "headers") else None
