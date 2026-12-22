@@ -2068,7 +2068,9 @@ def read_completed_receipt(state_root: Path, spec: Mapping[str, Any]) -> Mapping
     }
     if not isinstance(payload, dict) or set(payload) != required:
         _fail("receipt_invalid", "Runner receipt schema is invalid.")
-    request = spec.get("request") if isinstance(spec.get("request"), dict) else {}
+    request = spec.get("request")
+    if not isinstance(request, dict):
+        request = {}
     orientation = request.get("orientation")
     profile = request.get("profile")
     if orientation not in ORIENTATIONS or profile not in native.DURATION_PROFILES:

@@ -1132,7 +1132,9 @@ class OrchestratorWorker:
             with connect(self.settings) as conn:
                 ensure_review_after_commit = False
                 with transaction(conn):
-                    outputs = sentinel.get("outputs") if isinstance(sentinel.get("outputs"), list) else []
+                    outputs = sentinel.get("outputs")
+                    if not isinstance(outputs, list):
+                        outputs = []
                     committed = commit_task_outputs(
                         conn,
                         run_id=task["run_id"],
@@ -1481,7 +1483,9 @@ class OrchestratorWorker:
 
     def _apply_post_adoption_gate_states(self, conn: sqlite3.Connection, task: dict, artifacts: list[dict]) -> None:
         for artifact in artifacts:
-            metadata = artifact.get("metadata") if isinstance(artifact.get("metadata"), dict) else {}
+            metadata = artifact.get("metadata")
+            if not isinstance(metadata, dict):
+                metadata = {}
             if metadata.get("workflow") != "castle.reel_qc" or metadata.get("role") != "qc":
                 continue
             verdict = str(metadata.get("verdict") or "").upper()

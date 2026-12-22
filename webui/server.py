@@ -2791,7 +2791,9 @@ def dance_library_probe_video(path: Path) -> dict:
             (item for item in (data.get("streams") or []) if isinstance(item, dict)),
             {},
         )
-        format_data = data.get("format") if isinstance(data.get("format"), dict) else {}
+        format_data = data.get("format")
+        if not isinstance(format_data, dict):
+            format_data = {}
         duration = stream.get("duration") or format_data.get("duration") or 0
         return {
             "codec": str(stream.get("codec_name") or "").lower()[:24],
@@ -5111,8 +5113,12 @@ def direct_history_parameters(data: dict) -> list[dict]:
         if parameters:
             return parameters
 
-    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+    summary = data.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
     parameters = []
     prompt_fields = (
         ("positive", "Prompt"),
@@ -5135,13 +5141,17 @@ def direct_history_parameters(data: dict) -> list[dict]:
         parameters.append({"id": key, "label": label, "value": value})
         seen_labels.add((label, value))
     if not any(parameter.get("label") == "文字" for parameter in parameters):
-        detail_nodes = data.get("detailNodes") if isinstance(data.get("detailNodes"), list) else []
+        detail_nodes = data.get("detailNodes")
+        if not isinstance(detail_nodes, list):
+            detail_nodes = []
         for node in detail_nodes:
             if not isinstance(node, dict) or str(node.get("type") or "") not in {
                 "VoxCPM2", "VoxCPMTTS", "CastleVoxCPMTTS", "GuardedBreezyVoiceTTS",
             }:
                 continue
-            inputs = node.get("inputs") if isinstance(node.get("inputs"), list) else []
+            inputs = node.get("inputs")
+            if not isinstance(inputs, list):
+                inputs = []
             text_input = next(
                 (
                     item.get("value") for item in inputs
@@ -5154,7 +5164,9 @@ def direct_history_parameters(data: dict) -> list[dict]:
                 parameters.append({"id": "text", "label": "文字", "value": text_value})
                 break
     if not any(parameter.get("label") == "文字" for parameter in parameters):
-        chunks = data.get("chunks") if isinstance(data.get("chunks"), list) else []
+        chunks = data.get("chunks")
+        if not isinstance(chunks, list):
+            chunks = []
         chunk_text = [
             str(chunk.get("text") or "")
             for chunk in chunks[:50]
@@ -5202,9 +5214,15 @@ def direct_history_detail(prompt_id: str, sidecar_data: dict | None = None) -> d
         data = sidecar_data
     workflow = str(data.get("workflow") or "").strip()
     guarded_voice = workflow == "castle-voice-speak-guarded-web"
-    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
-    chunks = data.get("chunks") if isinstance(data.get("chunks"), list) else []
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+    summary = data.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
+    chunks = data.get("chunks")
+    if not isinstance(chunks, list):
+        chunks = []
     detail_nodes = data.get("detailNodes")
     if isinstance(detail_nodes, list):
         nodes = detail_nodes
@@ -5226,8 +5244,12 @@ def direct_history_detail(prompt_id: str, sidecar_data: dict | None = None) -> d
         ]
     else:
         nodes = []
-    outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
-    provenance = data.get("provenance") if isinstance(data.get("provenance"), dict) else {}
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list):
+        outputs = []
+    provenance = data.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
     return {
         "promptId": prompt_id,
         "workflow": workflow,
@@ -5388,9 +5410,15 @@ def orchestrator_resources_snapshot() -> dict:
     reservation_data = castle_orchestrator.resource_reservations_api().get("reservations") or {}
     active_reservations = reservation_data.get("active") if isinstance(reservation_data, dict) else []
     active_reservations = active_reservations if isinstance(active_reservations, list) else []
-    gpu_queue = status.get("gpu_queue") if isinstance(status.get("gpu_queue"), dict) else {}
-    scheduler = status.get("scheduler") if isinstance(status.get("scheduler"), dict) else {}
-    active = status.get("active") if isinstance(status.get("active"), list) else []
+    gpu_queue = status.get("gpu_queue")
+    if not isinstance(gpu_queue, dict):
+        gpu_queue = {}
+    scheduler = status.get("scheduler")
+    if not isinstance(scheduler, dict):
+        scheduler = {}
+    active = status.get("active")
+    if not isinstance(active, list):
+        active = []
     gpu_tasks = [task for task in active if str(task.get("lane") or "") == "gpu"]
     cpu_tasks = [task for task in active if str(task.get("lane") or "cpu") != "gpu"]
     local_jobs = local_job_snapshot()
@@ -5535,7 +5563,9 @@ def orchestrator_job_snapshot() -> list[dict]:
         task_id = str(task.get("id") or "")
         task_status = str(task.get("status") or "pending")
         state = "running" if task_status in ("running", "cancel_requested") else "pending"
-        progress_data = task.get("progress") if isinstance(task.get("progress"), dict) else {}
+        progress_data = task.get("progress")
+        if not isinstance(progress_data, dict):
+            progress_data = {}
         label = str(progress_data.get("label") or ("取消中" if task_status == "cancel_requested" else ("等待 GPU/CPU lane" if state == "pending" else "執行中")))
         pct = int(progress_data.get("pct") or progress_data.get("value") or (10 if state == "running" else 0) or 0)
         if progress_data.get("event") == "task.gpu_queue":
@@ -5964,7 +5994,9 @@ def voiceover_strip_old(record: dict) -> dict:
 
 
 def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) -> tuple[dict, dict]:
-    redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+    redo_runs = batch.get("redo_runs")
+    if not isinstance(redo_runs, dict):
+        redo_runs = {}
     if not redo_runs:
         return batch, manifest
     changed = False
@@ -5980,11 +6012,15 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
         if not mini_path.exists():
             continue
         mini = voiceover_read_json(mini_path, {})
-        mini_segments = mini.get("segments") if isinstance(mini.get("segments"), list) else []
+        mini_segments = mini.get("segments")
+        if not isinstance(mini_segments, list):
+            mini_segments = []
         new_record = next((item for item in mini_segments if int(item.get("index") or 0) == index), None)
         if not isinstance(new_record, dict):
             continue
-        main_segments = manifest.get("segments") if isinstance(manifest.get("segments"), list) else []
+        main_segments = manifest.get("segments")
+        if not isinstance(main_segments, list):
+            main_segments = []
         old_record = next((item for item in main_segments if int(item.get("index") or 0) == index), None)
         merged = voiceover_strip_old(new_record)
         if isinstance(old_record, dict):
@@ -6013,7 +6049,9 @@ def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
         raise ValueError("沒有可還原的上一版")
     manifest_path = batch_dir / "manifest.json"
     manifest = voiceover_read_json(manifest_path, {})
-    segments = manifest.get("segments") if isinstance(manifest.get("segments"), list) else []
+    segments = manifest.get("segments")
+    if not isinstance(segments, list):
+        segments = []
     record = next((item for item in segments if int(item.get("index") or 0) == index), None)
     if not isinstance(record, dict) or not isinstance(record.get("old"), dict):
         raise ValueError("manifest 沒有上一版記錄")
@@ -7538,8 +7576,12 @@ CHARACTER_POST_LENGTHS = ("short", "medium", "long")
 def character_post_provider_id(character: dict) -> str:
     if not isinstance(character, dict) or str(character.get("kind") or "").strip().lower() != "ai_sister":
         return ""
-    source = character.get("source") if isinstance(character.get("source"), dict) else {}
-    voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+    source = character.get("source")
+    if not isinstance(source, dict):
+        source = {}
+    voice = character.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
     candidates = [
         source.get("providerId"),
         voice.get("persona"),
@@ -7927,7 +7969,9 @@ def apply_character_capability_runtime(character: dict, capability: dict, runtim
     runtime_ready = item.get("releaseReady") is not False
     runtime_reason = "" if runtime_ready else str(item.get("releaseReason") or "此角色功能正在重新驗證")
     if runtime is not None and item.get("variantId") == "voice-speak.persona.v1":
-        voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+        voice = character.get("voice")
+        if not isinstance(voice, dict):
+            voice = {}
         persona = str(voice.get("persona") or "").strip()
         online = bool(runtime.get("breezyOnline"))
         persona_ids = {
@@ -8024,7 +8068,9 @@ def legacy_character_capabilities(character: dict, runtime: dict | None = None) 
         return []
     visual_class = normalized_visual_class(character.get("visualClass"))
     kind = str(character.get("kind") or "").strip().lower()
-    voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+    voice = character.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
     persona = str(voice.get("persona") or "").strip()
     voice_allowed_options = {
         # This exact variant is the live, role-bound Breezy persona route.
@@ -8290,7 +8336,9 @@ def apply_character_capability_settings(character: dict, capability: dict, setti
         resolved["positive"] = f"{ANIME_I2V_MOTION_PROMPTS.get(motion_preset, '')}, {ANIME_I2V_STYLE_PROMPT}".strip(", ")
         resolved["negative"] = f"{WAN_DEFAULT_NEGATIVE}, {ANIME_I2V_NEGATIVE}"
     elif variant_id == "voice-speak.persona.v1":
-        voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+        voice = character.get("voice")
+        if not isinstance(voice, dict):
+            voice = {}
         persona = str(voice.get("persona") or "").strip()
         if not persona:
             raise ValueError("此角色尚未綁定 voice.persona")
@@ -8335,7 +8383,9 @@ def apply_character_capability_settings(character: dict, capability: dict, setti
     # Only fields listed in allowedOptions are variant-constrained.  Other
     # feature settings (prompt text, quality, numeric tuning, etc.) continue to
     # use the feature builder's normal validation.
-    allowed_options = capability.get("allowedOptions") if isinstance(capability.get("allowedOptions"), dict) else {}
+    allowed_options = capability.get("allowedOptions")
+    if not isinstance(allowed_options, dict):
+        allowed_options = {}
     for option_id, allowed_values in allowed_options.items():
         if option_id not in resolved or resolved.get(option_id) in (None, ""):
             continue
@@ -8362,7 +8412,9 @@ def feature_fields_for_client(
     available_models: set[str],
     available_nodes: set[str] | None = None,
 ) -> list[dict]:
-    fields = feature.get("fields") if isinstance(feature.get("fields"), list) else []
+    fields = feature.get("fields")
+    if not isinstance(fields, list):
+        fields = []
     if feature.get("id") == "text2img" and not dopsd_model_ready(available_models):
         fields = [field for field in fields if field.get("id") != "useDopsd"]
     result = []
@@ -8370,7 +8422,9 @@ def feature_fields_for_client(
     for field in fields:
         item = dict(field)
         if feature.get("id") == "voice-speak" and field.get("id") == "cloneEngine" and clone_runtime:
-            options = field.get("options") if isinstance(field.get("options"), list) else []
+            options = field.get("options")
+            if not isinstance(options, list):
+                options = []
             item["options"] = [
                 dict(option) if isinstance(option, dict) else option
                 for option in options
@@ -8411,7 +8465,9 @@ def validate_feature_option_contract(feature: dict, settings: dict) -> dict:
             continue
         if field.get("type") != "select" and field.get("display") != "cards":
             continue
-        options = field.get("options") if isinstance(field.get("options"), list) else []
+        options = field.get("options")
+        if not isinstance(options, list):
+            options = []
         allowed = {
             str(option.get("value") if isinstance(option, dict) else option)
             for option in options
@@ -8711,14 +8767,20 @@ def continuation_actions_for_item(
         item.get("provenanceTrusted") is True
         and str(item.get("characterAttribution") or "") == "server"
     )
-    character_summary = item.get("character") if isinstance(item.get("character"), dict) else {}
+    character_summary = item.get("character")
+    if not isinstance(character_summary, dict):
+        character_summary = {}
     character_id = str(character_summary.get("id") or item.get("characterId") or "").strip()
     source_variant_id = str(item.get("variantId") or "").strip()
     source_visual_class = normalized_visual_class(
         item.get("visualClass") or character_summary.get("visualClass")
     )
-    provenance = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
-    source_action = item.get("action") if isinstance(item.get("action"), dict) else {}
+    provenance = item.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
+    source_action = item.get("action")
+    if not isinstance(source_action, dict):
+        source_action = {}
     source_action_id = safe_path_segment(str(provenance.get("actionId") or source_action.get("id") or ""), "")
     trusted_character = trusted_character and all((
         str(provenance.get("schema") or "") == "castle.output-provenance.v1",
@@ -9591,7 +9653,9 @@ def issue_minimax_h3_output_provenance_receipt(
         or str(indexed.get("featureId") or "") != feature_id
     ):
         return None
-    output = worker_receipt.get("output") if isinstance(worker_receipt.get("output"), dict) else {}
+    output = worker_receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     receipt = normalize_minimax_h3_output_provenance_receipt({
         "schema": MINIMAX_H3_OUTPUT_PROVENANCE_SCHEMA,
         "authority": OUTPUT_PROVENANCE_AUTHORITY,
@@ -10008,8 +10072,12 @@ def _merge_official_character(existing: dict, seed: dict) -> dict:
 
 def _official_character_identity_matches(existing: dict, seed: dict) -> bool:
     """Only merge a seed into an entry already carrying that official identity."""
-    existing_source = existing.get("source") if isinstance(existing.get("source"), dict) else {}
-    seed_source = seed.get("source") if isinstance(seed.get("source"), dict) else {}
+    existing_source = existing.get("source")
+    if not isinstance(existing_source, dict):
+        existing_source = {}
+    seed_source = seed.get("source")
+    if not isinstance(seed_source, dict):
+        seed_source = {}
     return bool(
         existing.get("id") == seed.get("id")
         and existing.get("kind") == seed.get("kind")
@@ -10304,8 +10372,12 @@ def experimental_user_asset_path(entry: dict, filename: str) -> Path | None:
 
 
 def _character_media_public(entry: dict) -> list[dict]:
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
-    media = assets.get("characterMedia") if isinstance(assets.get("characterMedia"), list) else []
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
+    media = assets.get("characterMedia")
+    if not isinstance(media, list):
+        media = []
     cid = urllib.parse.quote(str(entry.get("id") or ""), safe="")
     result = []
     for item in media:
@@ -10323,7 +10395,9 @@ def _character_media_public(entry: dict) -> list[dict]:
 
 
 def _character_asset_source(entry: dict, kind: str):
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
     asset = assets.get(kind)
     if isinstance(asset, dict):
         return asset.get("sourcePath") or asset.get("path")
@@ -10370,10 +10444,18 @@ def character_asset_urls(entry: dict) -> dict[str, str]:
 
 
 def character_asset_readiness(entry: dict) -> dict[str, bool]:
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
-    voice = entry.get("voice") if isinstance(entry.get("voice"), dict) else {}
-    outfits = assets.get("outfits") if isinstance(assets.get("outfits"), dict) else {}
-    rig = assets.get("rig") if isinstance(assets.get("rig"), dict) else {}
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
+    voice = entry.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
+    outfits = assets.get("outfits")
+    if not isinstance(outfits, dict):
+        outfits = {}
+    rig = assets.get("rig")
+    if not isinstance(rig, dict):
+        rig = {}
     return {
         "avatar": character_asset_path(entry, "avatar") is not None,
         "card": character_asset_path(entry, "card") is not None,
@@ -10397,7 +10479,9 @@ def character_public(
         item.pop("ownerEmail", None)
         item.pop("visibility", None)
     else:
-        assets = item.get("assets") if isinstance(item.get("assets"), dict) else {}
+        assets = item.get("assets")
+        if not isinstance(assets, dict):
+            assets = {}
         assets["characterMedia"] = _character_media_public(entry)
         item["assets"] = assets
     item["workflowActions"] = [dict(CHARACTER_ACTION_BY_ID[action_id]) for action_id in item.get("actions", []) if action_id in CHARACTER_ACTION_BY_ID]
@@ -10938,8 +11022,12 @@ def character_context_for_generation(character_id: str, user: dict | None = None
 def character_post_extra(character: dict) -> str:
     if not character:
         return ""
-    style = character.get("style") if isinstance(character.get("style"), dict) else {}
-    language_model = character.get("languageModel") if isinstance(character.get("languageModel"), dict) else {}
+    style = character.get("style")
+    if not isinstance(style, dict):
+        style = {}
+    language_model = character.get("languageModel")
+    if not isinstance(language_model, dict):
+        language_model = {}
     lines = [
         f"角色名稱：{character.get('name', '')}",
         f"角色類型：{character.get('kind', '')}",
@@ -11038,14 +11126,18 @@ def submitted_by_email(value) -> str:
         extra_data = values[3] if len(values) > 3 and isinstance(values[3], dict) else {}
     if not isinstance(extra_data, dict):
         return ""
-    submitted_by = extra_data.get("submittedBy") if isinstance(extra_data.get("submittedBy"), dict) else {}
+    submitted_by = extra_data.get("submittedBy")
+    if not isinstance(submitted_by, dict):
+        submitted_by = {}
     email = normalize_email(str(submitted_by.get("email") or ""))
     if email:
         return email
     workflow = ((extra_data.get("extra_pnginfo") or {}).get("workflow") or {})
     if not isinstance(workflow, dict):
         return ""
-    submitted_by = workflow.get("submittedBy") if isinstance(workflow.get("submittedBy"), dict) else {}
+    submitted_by = workflow.get("submittedBy")
+    if not isinstance(submitted_by, dict):
+        submitted_by = {}
     return normalize_email(str(submitted_by.get("email") or ""))
 
 
@@ -11964,7 +12056,9 @@ def _minimax_h3_sidecar(
     settings: dict,
     graph: dict,
 ) -> Path:
-    output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+    output = receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     output_path = Path(str(output.get("path") or ""))
     try:
         resolved_output = output_path.resolve(strict=True)
@@ -12143,7 +12237,9 @@ def run_minimax_h3_web_job(
             settings=settings,
             graph=graph,
         )
-        output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+        output = receipt.get("output")
+        if not isinstance(output, dict):
+            output = {}
         with _LOCAL_JOB_LOCK:
             job = LOCAL_JOBS.get(job_id)
             if job:
@@ -13162,7 +13258,9 @@ def _clipmode_photoshoot_sidecar(
     variant_id: str,
     created: float,
 ) -> Path:
-    output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+    output = receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     output_path = Path(str(output.get("path") or ""))
     try:
         resolved_output = output_path.resolve(strict=True)
@@ -13199,9 +13297,15 @@ def _clipmode_photoshoot_sidecar(
             CLIPMODE_PHOTOSHOOT_MAX_ATTEMPTS if visual_class == "realistic" else 1
         ),
     }
-    quality = receipt.get("quality") if isinstance(receipt.get("quality"), dict) else {}
-    quality_metrics = quality.get("metrics") if isinstance(quality.get("metrics"), dict) else {}
-    quality_thresholds = quality.get("thresholds") if isinstance(quality.get("thresholds"), dict) else {}
+    quality = receipt.get("quality")
+    if not isinstance(quality, dict):
+        quality = {}
+    quality_metrics = quality.get("metrics")
+    if not isinstance(quality_metrics, dict):
+        quality_metrics = {}
+    quality_thresholds = quality.get("thresholds")
+    if not isinstance(quality_thresholds, dict):
+        quality_thresholds = {}
     parameters = [
         {"id": "prompt", "label": "Prompt", "value": public_settings["prompt"]},
         {
@@ -13935,7 +14039,9 @@ def durable_output_provenance(
             sidecar_version = 0
         data["version"] = max(2, sidecar_version)
         data["promptId"] = receipt["promptId"]
-        submitted_by = data.get("submittedBy") if isinstance(data.get("submittedBy"), dict) else {}
+        submitted_by = data.get("submittedBy")
+        if not isinstance(submitted_by, dict):
+            submitted_by = {}
         data["submittedBy"] = {
             **submitted_by,
             "email": receipt["ownerEmail"],
@@ -13946,7 +14052,9 @@ def durable_output_provenance(
         data["variantId"] = projection["variantId"]
         data["visualClass"] = projection["visualClass"]
         data["provenance"] = receipt
-        outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+        outputs = data.get("outputs")
+        if not isinstance(outputs, list):
+            outputs = []
         updated_outputs = []
         found = False
         for raw_output in outputs:
@@ -14042,12 +14150,16 @@ def persist_output_history_detail(
         data["workflow"] = str(workflow or "")[:240]
         data["feature"] = str(feature or FEATURE_BY_ID[clean_feature_id].get("title") or clean_feature_id)[:240]
         data["featureId"] = clean_feature_id
-        submitted_by = data.get("submittedBy") if isinstance(data.get("submittedBy"), dict) else {}
+        submitted_by = data.get("submittedBy")
+        if not isinstance(submitted_by, dict):
+            submitted_by = {}
         data["submittedBy"] = {**submitted_by, "email": owner_email}
         if clean_parameters or "detailParameters" not in data:
             data["detailParameters"] = clean_parameters
 
-        outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+        outputs = data.get("outputs")
+        if not isinstance(outputs, list):
+            outputs = []
         if not any(
             isinstance(output, dict)
             and str(output.get("filename") or "") == filename
@@ -14471,7 +14583,9 @@ def renamed_gallery_sidecar_data(
             if value not in (None, "", [], {}):
                 data[key] = _json_copy(value) if isinstance(value, (dict, list)) else value
 
-    outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list):
+        outputs = []
     updated_outputs = []
     replaced = False
     for raw in outputs:
@@ -14667,8 +14781,12 @@ def comfy_error_payload(raw: str) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    root_error = data.get("error") if isinstance(data.get("error"), dict) else {}
-    node_errors = data.get("node_errors") if isinstance(data.get("node_errors"), dict) else {}
+    root_error = data.get("error")
+    if not isinstance(root_error, dict):
+        root_error = {}
+    node_errors = data.get("node_errors")
+    if not isinstance(node_errors, dict):
+        node_errors = {}
     root_type = _comfy_safe_technical_identifier(root_error.get("type"))
     root_message = str(root_error.get("message") or "").strip()
     is_validation = (
@@ -14683,14 +14801,18 @@ def comfy_error_payload(raw: str) -> dict | None:
     for node in list(node_errors.values())[:24]:
         if not isinstance(node, dict):
             continue
-        errors = node.get("errors") if isinstance(node.get("errors"), list) else []
+        errors = node.get("errors")
+        if not isinstance(errors, list):
+            errors = []
         for item in errors[:24]:
             if not isinstance(item, dict):
                 continue
             reason_type = _comfy_safe_technical_identifier(item.get("type"))
             if reason_type in _COMFY_PUBLIC_ERROR_TYPES and reason_type not in reason_types:
                 reason_types.append(reason_type)
-            extra = item.get("extra_info") if isinstance(item.get("extra_info"), dict) else {}
+            extra = item.get("extra_info")
+            if not isinstance(extra, dict):
+                extra = {}
             input_name = _comfy_safe_technical_identifier(extra.get("input_name"))
             if not input_name:
                 # Comfy's required-input error uses the bare input name as its
@@ -14812,7 +14934,9 @@ def prompt_ui_metadata(extra_data: dict | None, indexed: dict | None = None) -> 
     workflow_meta = ((extra.get("extra_pnginfo") or {}).get("workflow") or {})
     if not isinstance(workflow_meta, dict):
         workflow_meta = {}
-    character = workflow_meta.get("character") if isinstance(workflow_meta.get("character"), dict) else {}
+    character = workflow_meta.get("character")
+    if not isinstance(character, dict):
+        character = {}
     # Once a prompt has a Castle job-index entry, that server snapshot is the
     # authority. Never let client-carried workflow metadata override it.
     if index:
@@ -15013,7 +15137,9 @@ def history_job_items(history: dict, job_index: dict[str, dict], limit: int = 20
         prompt = item.get("prompt") or []
         graph = prompt[2] if len(prompt) > 2 and isinstance(prompt[2], dict) else {}
         meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
-        status = item.get("status") if isinstance(item.get("status"), dict) else {}
+        status = item.get("status")
+        if not isinstance(status, dict):
+            status = {}
         workflow = prompt_workflow_id(meta)
         status_str = str(status.get("status_str") or "").strip().lower()
         message_types = {
@@ -15055,8 +15181,12 @@ def gallery_terminal_job_items(images: list[dict], job_index: dict[str, dict]) -
         prompt_id = str(item.get("promptId") or "")
         if not prompt_id or prompt_id == "disk" or prompt_id in jobs:
             continue
-        character = item.get("character") if isinstance(item.get("character"), dict) else {}
-        action = item.get("action") if isinstance(item.get("action"), dict) else {}
+        character = item.get("character")
+        if not isinstance(character, dict):
+            character = {}
+        action = item.get("action")
+        if not isinstance(action, dict):
+            action = {}
         indexed = job_index.get(prompt_id) if prompt_id in job_index else {}
         jobs[prompt_id] = {
             "promptId": prompt_id,
@@ -15137,7 +15267,9 @@ def _conditioning_text_source(
     node = graph.get(node_id)
     if not isinstance(node, dict):
         return None
-    inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+    inputs = node.get("inputs")
+    if not isinstance(inputs, dict):
+        inputs = {}
     if str(node.get("class_type") or "") == "CLIPTextEncode":
         text = inputs.get("text")
         if isinstance(text, str) and text:
@@ -15172,7 +15304,9 @@ def _unique_graph_values(graph: dict, class_types: set[str], input_names: tuple[
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in class_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         for name in input_names:
             value = inputs.get(name)
             if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -15212,7 +15346,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node_id, node in graph.items():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in native_h3_conditioning_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         prompt_value = inputs.get("prompt")
         if prompt_source is None and isinstance(prompt_value, str) and prompt_value:
             prompt_source = (str(node_id), _primitive_prompt_value(prompt_value))
@@ -15223,7 +15359,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in sampler_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         if prompt_source is None:
             prompt_source = _conditioning_text_source(
                 graph, _prompt_graph_reference(inputs.get("positive"), graph), "positive",
@@ -15237,7 +15375,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node_id, node in graph.items():
         if not isinstance(node, dict) or str(node.get("class_type") or "") != "CLIPTextEncode":
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         value = inputs.get("text")
         if isinstance(value, str) and value:
             clip_texts.append((str(node_id), _primitive_prompt_value(value)))
@@ -15267,7 +15407,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in dimension_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         width, height = inputs.get("width"), inputs.get("height")
         if (
             isinstance(width, int) and not isinstance(width, bool) and width > 0
@@ -15370,7 +15512,9 @@ def embedded_media_prompt_graph(path: Path) -> dict:
             continue
         node_id = str(raw_node_id)[:128]
         class_type = str(raw_node.get("class_type") or "")[:240]
-        inputs = raw_node.get("inputs") if isinstance(raw_node.get("inputs"), dict) else {}
+        inputs = raw_node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         if node_id and class_type:
             graph[node_id] = {"class_type": class_type, "inputs": inputs}
     return graph
@@ -15383,7 +15527,9 @@ def embedded_prompt_input_names(graph: dict) -> list[str]:
             "LoadImage", "LoadVideo", "VHS_LoadVideo", "LoadAudio",
         }:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         for key in ("image", "video", "audio"):
             value = inputs.get(key)
             if not isinstance(value, str) or not value.strip():
@@ -16269,7 +16415,9 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     """Return owner-scoped, allowlisted generation provenance for one asset."""
 
     asset = store.get_owned_remote_asset(owner_user_id, projection_id)
-    metadata = asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {}
+    metadata = asset.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     intent_id = str(metadata.get("intent_id") or "")
     if (
         metadata.get("source") != "autoip_generation"
@@ -16285,8 +16433,12 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     # follows only after the same owner is proven to own both asset and intent.
     status = store.get_intent_status(intent_id, owner_user_id)
     record = store.get_intent(intent_id)
-    intent = record.get("intent") if isinstance(record.get("intent"), dict) else {}
-    payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+    intent = record.get("intent")
+    if not isinstance(intent, dict):
+        intent = {}
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
     instruction = (
         payload.get("creative_instruction")
         if isinstance(payload.get("creative_instruction"), dict)
@@ -16297,7 +16449,9 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
         for key in _GENERATION_DETAIL_INSTRUCTION_KEYS
         if (text := _generation_detail_text(instruction.get(key)))
     }
-    raw_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+    raw_options = payload.get("options")
+    if not isinstance(raw_options, dict):
+        raw_options = {}
     options = {}
     for key, value in raw_options.items():
         if key not in _GENERATION_DETAIL_OPTION_KEYS:
@@ -16316,7 +16470,9 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
         display_name = _generation_detail_text(item.get("display_name"), 160)
         if character_id:
             characters.append({"id": character_id, "name": display_name or character_id})
-    grant = payload.get("capability_grant") if isinstance(payload.get("capability_grant"), dict) else {}
+    grant = payload.get("capability_grant")
+    if not isinstance(grant, dict):
+        grant = {}
     module = _generation_detail_text(grant.get("profile_key"), 240)
     return {
         "schema_version": "castle.asset-generation-detail.response.v1",
@@ -20160,7 +20316,9 @@ class Handler(BaseHTTPRequestHandler):
     def api_voiceover_extract_pptx(self) -> None:
         try:
             body = self.read_json(MAX_UPLOAD_BODY)
-            file_info = body.get("file") if isinstance(body.get("file"), dict) else {}
+            file_info = body.get("file")
+            if not isinstance(file_info, dict):
+                file_info = {}
             raw, _content_type = decode_data_url(str(file_info.get("dataUrl") or ""), VOICEOVER_MAX_PPTX_BYTES)
             self.send_json(extract_pptx_notes_segments(raw))
         except RequestTooLarge:
@@ -20236,7 +20394,9 @@ class Handler(BaseHTTPRequestHandler):
                 if status not in {"done", "cancelled"}:
                     self.send_json({"ok": False, "error": "批次還在進行中"}, 409)
                     return
-                redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+                redo_runs = batch.get("redo_runs")
+                if not isinstance(redo_runs, dict):
+                    redo_runs = {}
                 for run_id in redo_runs.values():
                     if not voiceover_terminal_status(voiceover_run_status(str(run_id or ""))):
                         self.send_json({"ok": False, "error": "已有重生正在進行中"}, 409)
@@ -20272,7 +20432,9 @@ class Handler(BaseHTTPRequestHandler):
                 if str((manifest or {}).get("status") or "") == "running":
                     self.send_json({"ok": False, "error": "批次還在進行中"}, 409)
                     return
-                redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+                redo_runs = batch.get("redo_runs")
+                if not isinstance(redo_runs, dict):
+                    redo_runs = {}
                 for run_id in redo_runs.values():
                     if not voiceover_terminal_status(voiceover_run_status(str(run_id or ""))):
                         self.send_json({"ok": False, "error": "已有重生正在進行中"}, 409)
@@ -20703,7 +20865,9 @@ class Handler(BaseHTTPRequestHandler):
         is_admin = bool(user and user.get("role") == "admin")
 
         def event_prompt_id(message: dict) -> str:
-            data = message.get("data") if isinstance(message.get("data"), dict) else {}
+            data = message.get("data")
+            if not isinstance(data, dict):
+                data = {}
             for key in ("prompt_id", "promptId"):
                 value = data.get(key)
                 if value:
@@ -21491,7 +21655,9 @@ class Handler(BaseHTTPRequestHandler):
             name = str(body.get("name") or "").strip()[:120]
             if not name:
                 raise ValueError("請輸入角色名稱")
-            photos = body.get("photos") if isinstance(body.get("photos"), list) else []
+            photos = body.get("photos")
+            if not isinstance(photos, list):
+                photos = []
             photos = photos[:6]
             if not photos:
                 raise ValueError("請至少上傳一張照片")
@@ -22665,7 +22831,9 @@ class Handler(BaseHTTPRequestHandler):
             status_runtime_reason = str((status or {}).get("runtimeReason") or "")
             if status and feature_id == "voice-speak" and str(settings.get("voiceSource") or "persona") == "library":
                 clone_engine = str(settings.get("cloneEngine") or "taiwan").strip()
-                runtime_options = status.get("runtimeOptions") if isinstance(status.get("runtimeOptions"), dict) else None
+                runtime_options = status.get("runtimeOptions")
+                if not isinstance(runtime_options, dict):
+                    runtime_options = None
                 available_clone_engines = (
                     [str(value) for value in runtime_options.get("cloneEngine", [])]
                     if runtime_options is not None
@@ -22981,7 +23149,9 @@ class Handler(BaseHTTPRequestHandler):
             if content_type == "application/json" and not raw_upload:
                 body = self.read_json(MAX_UPLOAD_BODY)
                 slot = re.sub(r"[^a-z0-9_-]+", "", str(body.get("slot") or "").lower())[:32] or "file"
-                file_info = body.get("file") if isinstance(body.get("file"), dict) else {}
+                file_info = body.get("file")
+                if not isinstance(file_info, dict):
+                    file_info = {}
                 original_name = str(file_info.get("name") or "")
                 filename = save_uploaded_file(file_info, slot)
             else:
@@ -23136,8 +23306,12 @@ class Handler(BaseHTTPRequestHandler):
             )
             character = None
             if isinstance(item, dict):
-                provenance = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
-                summary = item.get("character") if isinstance(item.get("character"), dict) else {}
+                provenance = item.get("provenance")
+                if not isinstance(provenance, dict):
+                    provenance = {}
+                summary = item.get("character")
+                if not isinstance(summary, dict):
+                    summary = {}
                 character_id = str(summary.get("id") or "").strip()
                 visual_class = normalized_visual_class(item.get("visualClass"))
                 if (

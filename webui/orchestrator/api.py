@@ -801,7 +801,9 @@ def create_run_api(body: dict) -> dict:
     workflow_type = str(body.get("workflow_type") or body.get("workflowType") or "").strip()
     if not workflow_type:
         raise ValueError("workflow_type is required")
-    payload = body.get("input") if isinstance(body.get("input"), dict) else {}
+    payload = body.get("input")
+    if not isinstance(payload, dict):
+        payload = {}
     if workflow_type == "ai_sister.reel_pipeline":
         payload = _sanitize_reel_pipeline_input(payload)
     graph = _graph_from_body(workflow_type, payload, body)
@@ -850,7 +852,9 @@ def create_run_api(body: dict) -> dict:
             for task_spec in graph["tasks"]:
                 task_id = _new_id("task")
                 task_input = _task_input_for_spec(task_spec, payload)
-                bindings = task_spec.get("bindings") if isinstance(task_spec.get("bindings"), dict) else {}
+                bindings = task_spec.get("bindings")
+                if not isinstance(bindings, dict):
+                    bindings = {}
                 thash = task_input_signature(task_spec["task_type"], task_input)
                 task_payload = dict(task_input)
                 if bindings:

@@ -2066,7 +2066,9 @@ def normalize_custom_graph(body: dict, payload: dict) -> dict:
             producer = binding["task"]
             if producer not in clean_deps:
                 clean_deps.append(producer)
-        retry = raw.get("retry") if isinstance(raw.get("retry"), dict) else {}
+        retry = raw.get("retry")
+        if not isinstance(retry, dict):
+            retry = {}
         max_attempts = _bounded_attempts(
             raw.get("max_attempts")
             or raw.get("maxAttempts")
@@ -2156,7 +2158,9 @@ def infer_title(workflow_type: str, payload: dict) -> str:
     if workflow_type == "castle.voxcpm_tts":
         return "VoxCPM 多語音色"
     if workflow_type == "castle.voxcpm_tts_batch":
-        segments = payload.get("segments") if isinstance(payload.get("segments"), list) else []
+        segments = payload.get("segments")
+        if not isinstance(segments, list):
+            segments = []
         return f"簡報配音 {len(segments)} 段"
     if workflow_type == "artifact.make_proxy":
         return "Make artifact proxy"
@@ -2959,7 +2963,9 @@ def _sanitize_reel_cover_sidecar(sidecar: dict) -> dict:
         value = _number(sidecar.get(key))
         if value is not None:
             clean[key] = value
-    usage = sidecar.get("usage") if isinstance(sidecar.get("usage"), dict) else {}
+    usage = sidecar.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
     clean_usage = {}
     for key in ("input_tokens", "output_tokens", "total_tokens", "image_count"):
         value = _number(usage.get(key))
@@ -8933,7 +8939,9 @@ def run_castle_voxcpm_tts_batch(payload: dict, work_dir: Path, cancel_file: Path
     worker = _trusted_existing_path("CASTLE_VOXCPM_SCRIPT", WEBUI_ROOT / "voxcpm_tts.py", "worker_script")
     model_path = _trusted_existing_path("CASTLE_VOXCPM_MODEL_PATH", Path.home() / ".local/share/web-comfyui/integrations/voice/voxcpm/models/VoxCPM2", "model_path", file=False)
     output_dir = _safe_output_dir(payload.get("output_dir"), "output_dir")
-    segments = payload.get("segments") if isinstance(payload.get("segments"), list) else []
+    segments = payload.get("segments")
+    if not isinstance(segments, list):
+        segments = []
     if not segments:
         raise ValueError("segments is required")
     segments_path = work_dir / "segments.json"
