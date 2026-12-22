@@ -1,6 +1,5 @@
 """Admission and transport boundaries; real locks, fake provider, no network."""
-import copy,json,threading,time,uuid
-from pathlib import Path
+import json,time,uuid
 import pytest
 from review_r38_fixture import rig as rig,session,submit
 from colab_service import BridgeError

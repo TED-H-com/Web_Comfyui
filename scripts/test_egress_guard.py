@@ -1,6 +1,5 @@
 """Synthetic loopback tests for downloader egress enforcement."""
 import http.server
-import io
 import re
 import select
 import socket

@@ -1,9 +1,7 @@
 """Lightweight launcher tests: no model downloads, production state, or GPU calls."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path

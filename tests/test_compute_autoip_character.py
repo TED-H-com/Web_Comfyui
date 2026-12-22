@@ -4,7 +4,6 @@ import copy
 from dataclasses import replace
 import hashlib
 import json
-import re
 import types
 import urllib.parse
 import uuid

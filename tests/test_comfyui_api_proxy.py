@@ -1,9 +1,7 @@
-import json
 import urllib.error
 import urllib.request
 from unittest.mock import patch, MagicMock
 
-import pytest
 
 import sys
 from pathlib import Path
@@ -142,7 +140,7 @@ def test_api_generate_submit_workflow(tmp_path):
          patch("server.character_generation_context") as mock_context, \
          patch("server.workflow_extra_data") as mock_extra_data, \
          patch("server.request_json") as mock_request_json, \
-         patch("server.record_job_attribution") as mock_attribution:
+         patch("server.record_job_attribution"):
 
         mock_context.return_value = {}
         mock_extra_data.return_value = {}

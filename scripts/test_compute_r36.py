@@ -1,7 +1,6 @@
 """P1m diagnostic regressions and r36 boundaries; disk fixtures, mocked bridge."""
-import importlib.util,json,os,sqlite3,sys,urllib.error,subprocess,uuid
+import importlib.util,json,sys,urllib.error,subprocess,uuid
 from pathlib import Path
-from types import SimpleNamespace
 import pytest
 from test_compute_r35 import load_worker,rig as rig,native,ready,OWNER
 from scripts.colab_session_diagnostics import plan,plan_id,sanitize_diagnostics,telemetry,redacted_tail
@@ -103,7 +102,6 @@ def test_shim_reports_before_native_import_or_lock(tmp_path,monkeypatch,failure)
                 text=super().__str__()
                 return '/content/castle-sessions' if text==str(root.parent) else text
         # Instead intercept the path boundary in the test copy, never product.
-        source=Path(shim.__file__).parent  # no real remote directories
         code=Path(__file__).resolve().parent/'colab_session_bootstrap.py'
         local=tmp_path/'shim.py'
         local.write_text(code.read_text().replace("'/content/castle-sessions'",repr(str(root.parent))))
@@ -203,7 +201,6 @@ def test_exemption_joins_session_by_owner_and_id(rig,cause):
 def test_gpu_truth_and_bootstrap_diagnostic_on_receipt(rig):
     from compute_parity.colab import ColabNative
     from compute_parity.journal import Journal
-    from compute_routing import _public_receipt
     s,b,clock,account,bundle=rig;ready(rig);one=native(rig)
     s.sessions.save(one['session_id'],phase='closing',assigned_gpu='G4',gpu='G4',gpu_name=None,bootstrap_diagnostics={'stage':'session_bootstrap','substage':'import','error_type':'ModuleNotFoundError','error_code':'stage_failed'})
     s.sessions.release(s.sessions.get(one['session_id']))

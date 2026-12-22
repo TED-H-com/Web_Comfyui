@@ -4,7 +4,6 @@ from email.parser import BytesParser
 from email.policy import default
 import io
 import json
-import os
 from pathlib import Path
 import sys
 import threading
@@ -17,7 +16,7 @@ import pytest
 
 from webui import hosted_compute as H
 from webui.compute_routing import ComputeRejected
-from webui.hosted_compute_http import Response, TransportError, public_url
+from webui.hosted_compute_http import Response, TransportError
 
 OWNER = 'synthetic@example.test'
 KEY = 'synthetic-provider-key'

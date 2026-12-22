@@ -1,9 +1,9 @@
 """P1m6 dependency gap, private evidence, and pre-model gate. Offline mocks only."""
-import copy,json,os,stat,subprocess
+import json,os,stat
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from scripts import colab_session_probe as p,colab_session_diagnostics as d,colab_session_voice as voice
+from scripts import colab_session_probe as p,colab_session_diagnostics as d
 from test_compute_r35 import rig as rig,load_worker,native,OWNER
 from compute_parity.adapters import public
 from compute_parity.provisioning import pre_ready_infrastructure

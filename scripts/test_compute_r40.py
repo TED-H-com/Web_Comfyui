@@ -1,11 +1,8 @@
 """Cap evidence is narrower than lane-stop evidence; no provider calls."""
-import copy,json,sqlite3,sys
+import sys
 from pathlib import Path
-import pytest
 C=Path(__file__).resolve().parents[1];sys.path[:0]=[str(C),str(C/'webui')]
-from compute_parity.provisioning import pre_ready_infrastructure,cap_exemptions,remaining_attempts,states
-from compute_parity.journal import Journal
-from compute_parity.contracts import ParityError
+from compute_parity.provisioning import pre_ready_infrastructure,cap_exemptions
 
 
 

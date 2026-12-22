@@ -1,7 +1,6 @@
 """Offline native-browser coverage for the docs graph and inline simulation."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import json
 import shutil
 import subprocess
 import threading

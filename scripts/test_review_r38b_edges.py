@@ -1,4 +1,4 @@
-import ast,json,subprocess
+import json
 from types import SimpleNamespace as NS
 import pytest
 import colab_service
@@ -128,7 +128,7 @@ def test_plain_system_close_does_not_mean_cancel(rig):
 
 def test_clock_rewind_can_extend_single_fault_budget(rig):
     r=rig;st=session(r,'uploading');sid=st['id'];r.s.sessions.freeze(st)
-    r.b.hook=fail_kind('heartbeat');cycle(r);since=r.s.sessions.get(sid)['fault_since']
+    r.b.hook=fail_kind('heartbeat');cycle(r);r.s.sessions.get(sid)['fault_since']
     r.t[0]-=120 # host wall clock steps backwards after the durable fault
     seen=[]
     def upload(op,kw):
@@ -273,7 +273,7 @@ def test_orphan_stop_requires_durable_runtime_identity(rig):
 
 
 def test_clock_fault_is_safe_in_receipt(rig):
-    r=rig;st=session(r,'uploading');rid=submit(r)['request_id']
+    r=rig;session(r,'uploading');rid=submit(r)['request_id']
     r.b.hook=fail_kind('heartbeat');cycle(r);r.t[0]-=1;r.b.hook=None;cycle(r)
     receipt=r.a.poll(r.owner,rid)
     assert receipt['state']=='failed' and receipt['diagnostics']['error_code']=='clock_inconsistent'

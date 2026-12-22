@@ -7,7 +7,7 @@ from pathlib import Path
 # Add the parent directory so we can import server.py
 sys.path.append(str(Path(__file__).parent.parent / "webui"))
 
-from server import _json_copy, _fast_json_copy
+from server import _json_copy
 
 def test_json_copy_standard():
     d = {'a': 1, 'b': [1, 2.5, "hello", True, None]}

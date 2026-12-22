@@ -1,9 +1,9 @@
 """P1m2 admission, absent-job closure, frozen archive and bounded tick faults."""
-import base64,copy,hashlib,io,json,tarfile,uuid
+import hashlib,io,json,tarfile
 from pathlib import Path
 import pytest
-from scripts.test_compute_r35 import rig as rig,OWNER,oid,native
-from colab_service import ColabError,BridgeError,encoded
+from scripts.test_compute_r35 import rig as rig,OWNER,oid,native as native
+from colab_service import ColabError,BridgeError
 from compute_parity.colab import ColabNative
 from compute_parity.journal import Journal
 from compute_parity.runtime import Runtime

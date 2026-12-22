@@ -1,5 +1,4 @@
 """Guided configuration and typed custom chains use synthetic media only."""
-import json
 from pathlib import Path
 
 import pytest

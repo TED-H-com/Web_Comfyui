@@ -1,4 +1,4 @@
-import json,hashlib,subprocess
+import json,hashlib
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest

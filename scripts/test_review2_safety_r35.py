@@ -3,7 +3,6 @@ import json
 import signal
 import sqlite3
 import time
-from contextlib import contextmanager
 import pytest
 from test_review2_original_r35 import rig as rig, allocated, job, uid, encoded, BridgeError
 from scripts import colab_lease_sweeper as sweeper

@@ -1,7 +1,7 @@
 """R29 regressions with fake actors, providers, media and clocks; no network."""
 from pathlib import Path
 from types import SimpleNamespace as NS
-import contextlib,copy,json,sys,uuid
+import contextlib,copy,json,sys
 import pytest
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'webui')]
 from test_compute_parity_p1 import bundle as bundle,files,FakeTransport,oid,no_network as no_network
@@ -12,7 +12,6 @@ from compute_parity.local import LocalBaseline
 from compute_parity.adapters import AutoIPPublic
 from compute_parity.readiness import usable,dependencies_usable
 from compute_routing import ComputeRejected
-import server
 
 
 def test_clipmode_catalog_owner_split(tmp_path):

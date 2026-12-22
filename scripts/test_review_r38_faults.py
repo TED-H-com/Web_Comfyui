@@ -1,4 +1,4 @@
-import json,uuid
+import json
 from pathlib import Path
 import pytest
 from review_r38_fixture import rig as rig, session,submit
@@ -31,7 +31,7 @@ def test_confirm_two_faults_in_one_worker_cycle_are_not_terminal(rig):
     r.b.hook=fault;r.t[0]+=10
     # The exact service._loop ordering, using both real tick implementations.
     r.s.sessions.tick_all();r.s.tick(job)
-    s=r.s.sessions.get(sid);j=r.s.job(r.owner,job['id'])
+    s=r.s.sessions.get(sid);r.s.job(r.owner,job['id'])
     assert seen==['heartbeat','job_probe'] and s['phase']=='closing'
     assert s['fault_streak']==2 and s['last_tick']==st['last_tick']
     r.b.hook=None;r.s.sessions.tick_all()
@@ -47,7 +47,7 @@ def test_confirm_alternating_faulted_worker_cycles_renew_lease(rig):
     r.b.hook=hook
     for i in range(16):
         bad[0]='heartbeat' if i%2==0 else 'job_probe';r.t[0]+=10
-        before=r.s.sessions.get(sid)['last_tick']
+        r.s.sessions.get(sid)['last_tick']
         r.s.sessions.tick_all();r.s.tick(job)
         current=r.s.sessions.get(sid)
         assert current['last_tick']==st['last_tick']
@@ -217,7 +217,6 @@ def test_cycle_finalize_rechecks_expired_budget(rig):
 
 @pytest.mark.parametrize('op',['upload','download','account_status','remote_exec'])
 def test_bridge_subprocess_obeys_remaining_budget(rig,monkeypatch,tmp_path,op):
-    from colab_service import Bridge
     from types import SimpleNamespace
     import colab_service
     def invoke(*args,**kwargs):

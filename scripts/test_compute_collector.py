@@ -12,7 +12,7 @@ import uuid
 
 import pytest
 
-from compute_collector import ENV, ReceiptCollector, HOSTED, SETTLEMENT_WINDOW, SETTLEMENT_INTERVAL, SETTLEMENT_LIMIT
+from compute_collector import ENV, ReceiptCollector, HOSTED, SETTLEMENT_WINDOW, SETTLEMENT_LIMIT
 from compute_execution import ExecutionContext
 from compute_refresh import request_lock
 from compute_routing import ComputeAdapter, ComputeRouter, TERMINAL

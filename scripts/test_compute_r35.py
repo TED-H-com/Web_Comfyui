@@ -3,13 +3,12 @@
 No SDK instance, external HTTP, allocation, CUDA, or private voice data is used.
 """
 import base64
-import hashlib
 import json
 from pathlib import Path
 import shutil
 import uuid
 import pytest
-from colab_service import ColabService, BridgeError, ColabError, encoded
+from colab_service import ColabService, BridgeError, ColabError
 from compute_parity.colab import submit_native, ColabNative
 from compute_parity.journal import Journal
 from compute_parity.runtime import Runtime
@@ -452,7 +451,7 @@ def test_controller_pending_session_allows_queue_not_duplicate_job(rig):
 
 @pytest.mark.parametrize('action',['get','open','close','settings'])
 def test_real_authenticated_session_routes_are_owner_scoped(rig,action):
-    import ast,types
+    import ast
     s,b,clock,account,bundle=rig
     tree=ast.parse((Path(__file__).resolve().parents[1]/'webui/server.py').read_text())
     method=next(node for node in ast.walk(tree) if isinstance(node,ast.FunctionDef) and node.name=='api_colab')

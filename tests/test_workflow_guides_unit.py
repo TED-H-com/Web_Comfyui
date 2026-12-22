@@ -1,4 +1,3 @@
-import pytest
 from webui.workflow_guides import _nodes, active_nodes, _parameters, _methods, _recipe_value, _recipe, enrich_entry
 
 def test_nodes_visual_format():

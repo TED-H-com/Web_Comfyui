@@ -1,14 +1,14 @@
 """Membership-native contracts, using observed shapes and real frozen video inputs."""
-import copy,io,json,traceback,urllib.error,uuid
+import io,json,traceback,urllib.error,uuid
 from pathlib import Path
 from contextlib import contextmanager
 from types import SimpleNamespace as NS
 import pytest
 from compute_parity.adapters import RunningHubNative
-from compute_parity.contracts import ParityError,compile_request
+from compute_parity.contracts import ParityError
 from compute_parity.journal import Journal
 from compute_parity.transport import Transport
-from compute_parity.runninghub_native import require_membership,no_execution_attempt,exempt_attempts
+from compute_parity.runninghub_native import no_execution_attempt,exempt_attempts
 from test_compute_parity_p1 import FakeTransport
 ROOT=Path(__file__).resolve().parents[1]
 RID='2120000000000000001'

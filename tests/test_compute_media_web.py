@@ -1,6 +1,5 @@
 """Authenticated shared routing freezes a media input before AutoIP dispatch."""
 import base64
-from pathlib import Path
 from types import SimpleNamespace
 import uuid
 
@@ -8,7 +7,6 @@ import pytest
 
 from test_compute_web import web_fixture as web_fixture
 from test_compute_autoip_media import preview_runtime
-from provider_fabric.models import MediaAsset
 from provider_fabric.owned_media_source import resolve_owned_media_source
 from provider_fabric.service import ActorContext, _parse_plan_request
 from provider_fabric.store import ProviderFabricStore

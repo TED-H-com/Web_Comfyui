@@ -33,7 +33,6 @@ from provider_fabric.autoip_contract import (  # noqa: E402
     loads_task_status,
     normalize_dance_template_catalog,
     normalize_account_response,
-    normalize_credit_balance_response,
     normalize_error_envelope,
     normalize_generation_request,
     normalize_pricing_response,

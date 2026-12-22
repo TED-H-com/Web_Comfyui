@@ -62,7 +62,7 @@ def test_api_workflows_file(test_server):
     base, opener, cookie_header = test_server
     req = urllib.request.Request(base + '/api/workflow-library/file?id=unknown', headers={'Cookie': cookie_header})
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError")
     except urllib.error.HTTPError as e:
         assert e.code == 400

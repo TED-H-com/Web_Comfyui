@@ -2,14 +2,13 @@
 import ast
 from concurrent.futures import ThreadPoolExecutor
 import json
-from pathlib import Path
 import threading
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 import pytest
 from test_review_r35 import rig as rig, job, CANDIDATE
 from compute_collector import ReceiptCollector
-from compute_routing import ComputeAdapter, ComputeRouter, STATES
+from compute_routing import ComputeAdapter, ComputeRouter
 from compute_parity.colab import ColabNative
 from compute_parity.journal import Journal
 from compute_parity.runtime import Runtime

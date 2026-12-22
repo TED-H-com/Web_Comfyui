@@ -18,7 +18,7 @@ def test_e2e_generate_unauthorized_post(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError") # We expect it to fail with 400 Unknown feature
     except urllib.error.HTTPError as e:
         assert e.code == 400
@@ -35,7 +35,7 @@ def test_e2e_api_history_import_input_bad_payload(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError")
     except urllib.error.HTTPError as e:
         assert e.code == 400
@@ -55,7 +55,7 @@ def test_e2e_generate_missing_builder(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError") # We expect it to fail with 400 Unknown feature
     except urllib.error.HTTPError as e:
         assert e.code == 400
@@ -152,7 +152,7 @@ def test_e2e_fetch_url(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError") # Expect error since fetch doesn't allow random urls
     except urllib.error.HTTPError as e:
         assert e.code == 400
@@ -170,7 +170,7 @@ def test_e2e_generate_bad_body(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError")
     except urllib.error.HTTPError as e:
         assert e.code == 400
@@ -186,7 +186,7 @@ def test_e2e_post_generate_bad_body(test_server):
     )
 
     try:
-        with opener.open(req) as response:
+        with opener.open(req):
             pytest.fail("Expected HTTPError")
     except urllib.error.HTTPError as e:
         assert e.code == 400

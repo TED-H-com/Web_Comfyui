@@ -1,9 +1,9 @@
-import contextlib,fcntl,json,os,subprocess,uuid
+import contextlib,fcntl,json,os,uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
 from review_r38_fixture import rig as rig, session,submit
-from colab_service import BridgeError,Bridge
+from colab_service import BridgeError
 from scripts import colab_transport_diagnostics as td
 from scripts import colab_bridge as cb
 from scripts.colab_session_watchdog import heartbeat
@@ -34,7 +34,7 @@ def test_actual_bridge_metadata_never_uses_exception_text(rig,name,where,capsys)
     public=caught.value.public();assert SECRET not in json.dumps(public) and TEXT not in json.dumps(public)
     assert public['diagnostics']['error_type']==(name if name in td.CLASSES else 'Exception')
     assert public['diagnostics']['http_status']==503
-    st=session(r);got=submit(r);rid=got['request_id']
+    session(r);got=submit(r);rid=got['request_id']
     def fail(op,kw):
         if probe_kind(op,kw)=='heartbeat':raise BridgeError(public['code'],public['ambiguous'],{**public['diagnostics'],'url':TEXT,'headers':{'Authorization':TEXT}})
     r.b.hook=fail
@@ -82,7 +82,7 @@ def test_local_runtime_binding_mismatch_closes_before_exec(rig):
 
 @pytest.mark.parametrize('faulted',[False,True])
 def test_cancel_and_system_fault_interleaving(rig,faulted):
-    r=rig;st=session(r);got=submit(r);rid=got['request_id'];sid=st['id']
+    r=rig;st=session(r);got=submit(r);rid=got['request_id'];st['id']
     if faulted:
         def fail(op,kw):
             if probe_kind(op,kw)=='heartbeat':raise BridgeError('execution_uncertain',True)

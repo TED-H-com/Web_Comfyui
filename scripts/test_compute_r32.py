@@ -1,5 +1,5 @@
 """Offline r32 regressions: no provider, GPU or live state writes."""
-import copy,json,sqlite3,subprocess,time
+import json,sqlite3,subprocess,time
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest

@@ -1,5 +1,5 @@
 """Offline r31 regressions: recorded boundary shapes, admission and owner closure."""
-import copy,io,json,ssl,time,uuid,urllib.error
+import copy,io,json,ssl,time,urllib.error
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
@@ -8,7 +8,6 @@ from compute_parity.adapters import RunningHubNative,AutoIPPublic
 from compute_parity.journal import Journal
 from compute_parity.contracts import ParityError,lane_description
 from compute_parity.transport import Transport
-from compute_parity.diagnostics import sanitize,attempt_diagnostics
 
 @pytest.mark.parametrize('error,kind',[(TimeoutError('PRIVATE'),'timeout'),(ConnectionError('PRIVATE'),'connection'),(ssl.SSLError('PRIVATE'),'tls'),(urllib.error.URLError(TimeoutError('PRIVATE')),'timeout')])
 def test_transport_types_are_safe(error,kind):

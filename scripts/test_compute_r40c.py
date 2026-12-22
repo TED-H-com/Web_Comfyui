@@ -1,5 +1,5 @@
 """r40 rev3: execute generated probes with real local PID/flock, no RPC/network."""
-import ast,contextlib,fcntl,io,json,os
+import contextlib,fcntl,io,json,os
 from pathlib import Path
 import pytest
 from review_r38_fixture import rig as rig,session,submit

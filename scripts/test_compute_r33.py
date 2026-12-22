@@ -1,5 +1,5 @@
 """Offline boundary and lifecycle regressions; every temp is disk-backed."""
-import contextlib,hashlib,json,sqlite3,uuid
+import hashlib,json,sqlite3
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest

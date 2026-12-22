@@ -317,7 +317,7 @@ class AutoIPWorkerTests(unittest.TestCase):
                     required_options=frozenset(options),
                     preferred_providers=("autoip",),
                 )
-                decision = RouteDecision(
+                RouteDecision(
                     selected_provider_id="autoip",
                     selected_variant_id=variant_id,
                     candidate_keys=(profile.key,),

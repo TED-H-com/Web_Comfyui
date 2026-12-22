@@ -1,5 +1,4 @@
 """Production JS/CSS and real session APIs on a disposable loopback server."""
-import json
 import os
 import shutil
 from pathlib import Path

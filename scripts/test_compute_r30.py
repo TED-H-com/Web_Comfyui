@@ -1,5 +1,5 @@
 """r30 regression: trimmed authenticated provider GET fixtures plus adversarial cases."""
-import copy,io,json,time,uuid,urllib.error
+import copy,io,json,time,urllib.error
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
@@ -194,7 +194,7 @@ def test_autoip_terminal_settlement_monotonic_and_outer_id(tmp_path):
  a=AutoIPPublic(NS(fingerprint='account',request=get),j)
  router=ComputeRouter(tmp_path/'router.db',{'autoip':ComputeAdapter(inspect=lambda *a:{'eligible':True},submit=lambda *a:Runtime.receipt(j.get('owner',rid)),status=lambda o,r:Runtime.receipt(a.poll(o,r)))})
  # Use ordinary public router submission, with only the adapter dispatch mocked.
- result=router.submit('owner',rid,{'featureId':'dance','settings':{}},placement='autoip')
+ router.submit('owner',rid,{'featureId':'dance','settings':{}},placement='autoip')
  first=router.status('owner',rid,refresh=True)
  assert first['state']=='completed'
  assert first['actual_cost']=={'unit':'credits','amount':100}
@@ -278,7 +278,6 @@ def test_colab_fetches_sanitized_status_before_cleanup(tmp_path):
  assert events==['diagnostic_get','runtime_stop'] and 'SECRET' not in str(state)
 
 def test_colab_real_old_failure_does_not_claim_a100_shortage():
- from compute_parity.colab import ColabNative
  data=fixture('colab-failure.json')
  assert data['released'] and data['remote_phase']=='failed' and data['remote_diagnostics']=={}
  assert 'allocation_unavailable' not in str(data)
