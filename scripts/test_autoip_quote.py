@@ -84,9 +84,15 @@ class AutoIPQuoteTests(unittest.TestCase):
 
     def test_live_quote_is_exact_authoritative_and_account_bound(self) -> None:
         clients = []
+
+        def create_client(config):
+            client = FakeClient(config)
+            clients.append(client)
+            return client
+
         source = AutoIPQuoteSource(
             self.store,
-            client_factory=lambda config: clients.append(FakeClient(config)) or clients[-1],
+            client_factory=create_client,
         )
         quote = source(
             self.actor, self.account, self.intent, self.decision,
