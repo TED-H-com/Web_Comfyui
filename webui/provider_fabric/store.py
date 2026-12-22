@@ -44,6 +44,8 @@ if TYPE_CHECKING:
     from .clipmode_import import ClipModeImportBundle
     from .owner_import import OwnerImportDecisionPlan
     from .owner_import_store import StoreOwnerImportPlan
+    from .owner_import_previews import OwnerAssetPreviewRendition
+    from .owner_import_renditions import OwnerProfileRendition
     from .media_materializer import MaterializedImport
 
 
