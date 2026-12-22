@@ -7,22 +7,15 @@ import hmac
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping, Protocol
+from typing import Callable, Mapping
 
 from media_projects.output_binding import bind_verified_output
 from media_projects.production_store import ProductionStateStore
 
+from .autoip import AutoIPOutputReader as ReconciliationClient
 from .autoip import AutoIPApiError, AutoIPClient, OutputDownloadReceipt
-from .models import CharacterRef, MediaKind, TaskReceipt, TaskState, VisualClass
+from .models import CharacterRef, MediaKind, TaskState, VisualClass
 from .store import InvalidTaskTransition, ProviderFabricStore, StoreConflictError
-
-
-class ReconciliationClient(Protocol):
-    def poll_task(self, task_uuid: str, *, client_request_id: str) -> TaskReceipt: ...
-
-    def download_output_to_staging(
-        self, task_uuid: str, index: int, staging_root: Path, **kwargs: object
-    ) -> OutputDownloadReceipt: ...
 
 
 ClientResolver = Callable[[str, str], ReconciliationClient]

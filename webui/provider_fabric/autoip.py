@@ -683,6 +683,14 @@ class OutputDownloadReceipt:
         }
 
 
+class AutoIPOutputReader(Protocol):
+    def poll_task(self, task_uuid: str, *, client_request_id: str) -> TaskReceipt: ...
+
+    def download_output_to_staging(
+        self, task_uuid: str, index: int, staging_root: Path
+    ) -> OutputDownloadReceipt: ...
+
+
 class AutoIPClient:
     def __init__(
         self,

@@ -960,7 +960,7 @@ class ProviderFabricHttpApi:
             if schema_version == "castle.asset-catalog-annotation.v2":
                 fields.add("media_role")
             request = _strict_body(body, frozenset(fields), "asset catalog annotation")
-            if schema_version not in {
+            if not isinstance(schema_version, str) or schema_version not in {
                 "castle.asset-catalog-annotation.v1", "castle.asset-catalog-annotation.v2",
             }:
                 raise ProviderServiceError("schema_invalid", "Asset catalog schema is invalid.")
@@ -970,13 +970,18 @@ class ProviderFabricHttpApi:
                 or len(display_name.strip()) > 160
             ):
                 raise ProviderServiceError("schema_invalid", "Asset display name is invalid.")
+            audio_role = request.get("audio_role")
+            media_role = request.get("media_role", "unclassified")
+            revision = request.get("expected_revision")
+            if not isinstance(audio_role, str) or not isinstance(media_role, str) or type(revision) is not int:
+                raise ProviderServiceError("schema_invalid", "Asset catalog roles or revision are invalid.")
             try:
                 annotation = self._store.put_owned_asset_catalog_annotation(
                     current.user_id, asset_id,
                     display_name=display_name.strip() if isinstance(display_name, str) else None,
-                    audio_role=request.get("audio_role"),
-                    expected_revision=request.get("expected_revision"),
-                    media_role=request.get("media_role", "unclassified"),
+                    audio_role=audio_role,
+                    expected_revision=revision,
+                    media_role=media_role,
                 )
             except StoreConflictError as error:
                 raise ProviderServiceError(

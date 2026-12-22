@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 from pathlib import Path
-from typing import Any, Mapping, Protocol
+from typing import Any, Mapping
 
+from .autoip import AutoIPOutputReader as HistoryClient
 from .autoip import OutputDownloadReceipt
 from .autoip_catalog_sync import AutoIPCatalogSnapshotStore
 from .models import MediaKind, TaskReceipt, TaskState
@@ -26,13 +27,6 @@ _KIND_BY_MIME = {
 
 class AutoIPHistoryAdoptionError(ValueError):
     pass
-
-
-class HistoryClient(Protocol):
-    def poll_task(self, task_uuid: str, *, client_request_id: str) -> TaskReceipt: ...
-    def download_output_to_staging(
-        self, task_uuid: str, index: int, staging_root: Path, **kwargs: object,
-    ) -> OutputDownloadReceipt: ...
 
 
 def _suffix(*parts: str) -> str:
