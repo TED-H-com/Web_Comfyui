@@ -9460,7 +9460,7 @@ def resolve_owned_provider_character_photoshoot(
             "capabilityId": CLIPMODE_CHARACTER_PHOTOSHOOT_VARIANT_ID,
             "mode": "canonical-profile-instantid-reactor",
         }
-        receipt = {
+        receipt: dict[str, str | int] = {
             "kind": "server-bound-canonical-profile",
             "capabilityId": CLIPMODE_CHARACTER_PHOTOSHOOT_VARIANT_ID,
             "identityMode": "canonical-profile-instantid-reactor",
@@ -10634,6 +10634,8 @@ def provider_fabric_canonical_resource_resolver(
             and metadata.get("source") != "autoip_history"
         ):
             return True
+        if runtime is None:
+            return False
         try:
             classification = runtime.store.get_owned_remote_asset_classification(
                 actor.user_id, projection_id,
@@ -10895,13 +10897,14 @@ def provider_fabric_capability_materializer(
         remaining = list(intent.assets)
         bindings: dict[str, object] = {}
         slots = tuple(profile.input_slots)
-        for index, slot in enumerate(slots):
+        required: dict[object, int] = {}
+        for slot in slots:
+            required[slot.media_kind] = required.get(slot.media_kind, 0) + int(slot.minimum_count or 0)
+        linked_characters: set[str] = set()
+        for slot in slots:
             same_kind = [item for item in remaining if item.kind is slot.media_kind]
-            later_minimum = sum(
-                int(other.minimum_count or 0)
-                for other in slots[index + 1:]
-                if other.media_kind is slot.media_kind
-            )
+            required[slot.media_kind] -= int(slot.minimum_count or 0)
+            later_minimum = required[slot.media_kind]
             available = max(0, len(same_kind) - later_minimum)
             take = min(slot.maximum_count, available)
             if take < int(slot.minimum_count or 0):
@@ -10911,6 +10914,9 @@ def provider_fabric_capability_materializer(
                 )
             if take:
                 selected_assets = tuple(same_kind[:take])
+                if slot.identity_bearing:
+                    for asset in selected_assets:
+                        linked_characters.update(asset.character_ids)
                 bindings[slot.slot_id] = (
                     selected_assets[0]
                     if slot.maximum_count == 1
@@ -10925,26 +10931,9 @@ def provider_fabric_capability_materializer(
                 "input_cardinality_invalid",
                 "AutoIP received inputs outside the selected profile.",
             )
-        identity_assets = [
-            asset
-            for slot in slots if slot.identity_bearing and slot.slot_id in bindings
-            for asset in (
-                bindings[slot.slot_id]
-                if isinstance(bindings[slot.slot_id], tuple)
-                else (bindings[slot.slot_id],)
-            )
-        ]
-        # Text-only AutoIP operations intentionally have no identity-bearing
-        # input slot.  Require linked reference media only when this exact
-        # profile declares such a slot; otherwise T2I/T2V could never pass the
-        # production materializer despite a current compatibility receipt.
-        identity_slots = tuple(slot for slot in slots if slot.identity_bearing)
-        if identity_slots and any(
-            not any(
-                character.character_id in asset.character_ids
-                for asset in identity_assets
-            )
-            for character in intent.characters
+        # Text-only profiles do not require linked reference images.
+        if any(slot.identity_bearing for slot in slots) and any(
+            character.character_id not in linked_characters for character in intent.characters
         ):
             raise VariantProfileError(
                 "asset_identity_mismatch",
@@ -13359,8 +13348,8 @@ def _clipmode_photoshoot_sidecar(
             or ""
         )[:4_000],
         "aspect_ratio": str(settings.get("aspect_ratio") or ""),
-        "seed": int(receipt.get("accepted_seed")),
-        "quality_attempt": int(receipt.get("accepted_attempt")),
+        "seed": receipt["accepted_seed"],
+        "quality_attempt": receipt["accepted_attempt"],
         "quality_attempt_max": (
             CLIPMODE_PHOTOSHOOT_MAX_ATTEMPTS if visual_class == "realistic" else 1
         ),
@@ -16514,7 +16503,7 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     if not isinstance(payload, dict):
         payload = {}
     instruction = (
-        payload.get("creative_instruction")
+        payload["creative_instruction"]
         if isinstance(payload.get("creative_instruction"), dict)
         else {}
     )
@@ -16526,18 +16515,20 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     raw_options = payload.get("options")
     if not isinstance(raw_options, dict):
         raw_options = {}
-    options = {}
+    options: dict[str, bool | int | float | str] = {}
     for key, value in raw_options.items():
         if key not in _GENERATION_DETAIL_OPTION_KEYS:
             continue
         if isinstance(value, bool) or (
-            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            isinstance(value, int) and abs(value) <= 2**53 - 1
+        ) or (
+            isinstance(value, float) and math.isfinite(value)
         ):
             options[key] = value
         elif isinstance(value, str) and 0 < len(value) <= 100 and "\x00" not in value:
             options[key] = value
     characters: list[dict] = []
-    for item in intent.get("characters") if isinstance(intent.get("characters"), list) else []:
+    for item in intent["characters"] if isinstance(intent.get("characters"), list) else []:
         if not isinstance(item, dict) or len(characters) >= 16:
             continue
         character_id = _generation_detail_text(item.get("character_id"), 160)
