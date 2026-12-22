@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import copy
 import base64
 from contextlib import contextmanager, nullcontext
@@ -18230,7 +18231,7 @@ class Handler(BaseHTTPRequestHandler):
         except ProductionStoreConflict:
             self.send_production_error(409, "production_conflict", "Production list integrity validation failed.")
         except Exception:
-            LOG.exception("production list failed")
+            logging.getLogger(__name__).exception("production list failed")
             self.send_production_error(500, "production_unavailable", "Production list is temporarily unavailable.")
 
     def api_production_resume(self, path: str) -> None:

@@ -127,3 +127,14 @@ def test_character_cache_reloads_seeds_and_rejects_conflicts(monkeypatch, tmp_pa
         path.write_text('[{"id":"speaker","kind":"custom","ownerEmail":"user@example.invalid"}]')
         with pytest.raises(RuntimeError):
             server.load_character_index()
+
+
+def test_production_list_failure_returns_private_safe_error(monkeypatch, caplog):
+    handler = object.__new__(server.Handler)
+    handler.send_production_error = Mock()
+    monkeypatch.setattr(server, "production_state_store", Mock(side_effect=OSError("unavailable")))
+    handler.api_production_list()
+    handler.send_production_error.assert_called_once_with(
+        500, "production_unavailable", "Production list is temporarily unavailable."
+    )
+    assert "production list failed" in caplog.text
