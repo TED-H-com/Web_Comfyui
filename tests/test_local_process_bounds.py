@@ -48,3 +48,24 @@ def test_scope_timeout_is_cached_and_falls_back(monkeypatch):
     assert instance._systemd_run_scope_available() is False
     assert instance._systemd_run_scope_available() is False
     assert calls == [5]
+
+
+def test_h3_probe_failure_does_not_escape_qualification(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from scripts.minimax_h3 import audit_tutorial_stack as audit
+    from scripts.minimax_h3 import run_servasyy_article_qualification as article
+
+    def fail(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    assert audit.git_value(tmp_path, "status") is None
+    with pytest.raises(article.QualificationError, match="ffprobe_failed"):
+        article._probe_output(tmp_path / "video.mp4", width=10, height=10, frames=1)
+
+    def malformed(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, b'{"streams":[null]}')
+
+    monkeypatch.setattr(subprocess, "run", malformed)
+    with pytest.raises(article.QualificationError, match="ffprobe_streams_invalid"):
+        article._probe_output(tmp_path / "video.mp4", width=10, height=10, frames=1)

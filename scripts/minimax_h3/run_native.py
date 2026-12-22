@@ -1634,7 +1634,6 @@ def require_gpu_headroom(snapshot: GpuSnapshot) -> None:
 
 
 def _is_cancelled(cancel_file: str | None) -> bool:
-    global _INTERRUPTED
     if _INTERRUPTED:
         return True
     if not cancel_file:

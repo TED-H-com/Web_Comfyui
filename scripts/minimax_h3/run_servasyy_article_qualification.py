@@ -1685,14 +1685,17 @@ def _probe_output(path: Path, *, width: int, height: int, frames: int) -> dict[s
         "json",
         str(path),
     ]
-    completed = subprocess.run(
-        command, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    if completed.returncode != 0:
-        raise QualificationError("ffprobe_failed")
-    parsed = json.loads(completed.stdout)
-    streams = parsed.get("streams")
-    if not isinstance(streams, list):
+    try:
+        completed = subprocess.run(
+            command, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+        )
+        if completed.returncode:
+            raise QualificationError("ffprobe_failed")
+        parsed = json.loads(completed.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError) as error:
+        raise QualificationError("ffprobe_failed") from error
+    streams = parsed.get("streams") if isinstance(parsed, dict) else None
+    if not isinstance(streams, list) or not all(isinstance(item, dict) for item in streams):
         raise QualificationError("ffprobe_streams_invalid")
     video_streams = [stream for stream in streams if stream.get("codec_type") == "video"]
     audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
@@ -1721,6 +1724,12 @@ def _probe_output(path: Path, *, width: int, height: int, frames: int) -> dict[s
             f"output_frame_count_mismatch:{observed_frames_int}:{frames}"
         )
     format_info = parsed.get("format", {})
+    try:
+        duration = float(format_info.get("duration", 0.0)) if isinstance(format_info, dict) else -1.0
+    except (TypeError, ValueError, OverflowError) as error:
+        raise QualificationError("output_duration_invalid") from error
+    if not math.isfinite(duration) or duration < 0:
+        raise QualificationError("output_duration_invalid")
     return {
         "width": video["width"],
         "height": video["height"],
@@ -1729,7 +1738,7 @@ def _probe_output(path: Path, *, width: int, height: int, frames: int) -> dict[s
         "audio_codec": audio_streams[0].get("codec_name"),
         "audio_streams": len(audio_streams),
         "fps": float(frame_rate),
-        "duration_seconds": float(format_info.get("duration", 0.0)),
+        "duration_seconds": duration,
     }
 
 
@@ -1747,7 +1756,7 @@ def _decode_audit(path: Path, *, frames: int) -> dict[str, Any]:
             "framemd5",
             "-",
         ],
-        check=False,
+        check=False, timeout=300,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -1779,7 +1788,7 @@ def _decode_audit(path: Path, *, frames: int) -> dict[str, Any]:
             "null",
             "-",
         ],
-        check=False,
+        check=False, timeout=300,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -1968,7 +1977,10 @@ def execute_qualification(
         height = summary["controller_resolution"]["resolved_height"]
         frames = summary["controller_duration"]["resolved_frames"]
         probe = _probe_output(output_path, width=width, height=height, frames=frames)
-        decode = _decode_audit(output_path, frames=frames)
+        try:
+            decode = _decode_audit(output_path, frames=frames)
+        except subprocess.TimeoutExpired as error:
+            raise QualificationError("full_decode_timeout") from error
         size, digest = _sha256_file(output_path)
         if _bound_execution_inputs(
             graph,
