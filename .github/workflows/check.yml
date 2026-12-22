@@ -152,6 +152,6 @@ jobs:
           mkdir -p "$HOME/agent-work/tmp/pytest"
           browser_test_tmp="$(mktemp -d "$HOME/agent-work/tmp/pytest/browser-ci-XXXXXX")"
           trap 'rm -rf "$browser_test_tmp"' EXIT
-          TMPDIR="$browser_test_tmp" python -m pytest -q --basetemp="$browser_test_tmp/studio" tests/test_studio_registry_browser.py tests/test_studio_startup_browser.py tests/test_media_catalogue_browser.py tests/test_first_launch_browser.py tests/test_task_history_browser.py
+          TMPDIR="$browser_test_tmp" python -m pytest -q --basetemp="$browser_test_tmp/studio" tests/test_studio_registry_browser.py tests/test_studio_startup_browser.py tests/test_media_catalogue_browser.py tests/test_first_launch_browser.py tests/test_task_history_browser.py tests/test_first_generation_browser.py tests/test_first_image_readiness_browser.py
           export TMPDIR="$browser_test_tmp"
           python -m pytest -q --basetemp="$browser_test_tmp/bt" scripts/test_docs_browser.py scripts/test_landing_browser.py scripts/test_tour_browser.py scripts/test_explorers_browser.py scripts/test_demo_cases_browser.py scripts/test_hardware_catalog.py scripts/test_i18n_browser.py tests/test_portrait_browser.py tests/test_colab_browser.py tests/test_workflow_review_browser.py tests/test_provider_console_browser.py
