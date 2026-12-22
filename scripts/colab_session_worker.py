@@ -20,9 +20,9 @@ import subprocess
 import time
 
 from native_runner import (
-    assemble_private_model, assemble_shipped_model, atomic, bootstrap,
+    assemble_private_model, atomic, bootstrap,
     compile_request, dependency_probe, file_hash, local_request, output_check,
-    shipped_models, valid_file,
+    valid_file,
 )
 try:from colab_session_inputs import validate_native_manifest, bindings
 except ImportError:from scripts.colab_session_inputs import validate_native_manifest, bindings

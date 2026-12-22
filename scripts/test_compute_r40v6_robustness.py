@@ -832,3 +832,22 @@ def test_native_input_check_proves_containment_before_reading(tmp_path, monkeypa
         inputs.validate_native_manifest(manifest('input/a.png', data[:-1] + b'1'), job)
     with pytest.raises(FileNotFoundError):
         inputs.validate_native_manifest(manifest('input/missing.png'), job)
+
+
+def test_session_worker_imports_with_its_own_runner(tmp_path):
+    import shutil
+
+    scripts = Path(__file__).resolve().parent
+    for module in scripts.glob('colab_session_*.py'):
+        shutil.copyfile(module, tmp_path / module.name)
+    runner = tmp_path / 'runner'
+    runner.mkdir()
+    for module in (scripts / 'colab_remote').glob('*.py'):
+        shutil.copyfile(module, runner / module.name)
+    result = subprocess.run(
+        [sys.executable, '-ISB', '-c',
+         "import sys; sys.path.insert(0, '.'); import colab_session_worker as worker; "
+         "assert callable(worker.bootstrap_session) and callable(worker.compile_request)"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stderr
