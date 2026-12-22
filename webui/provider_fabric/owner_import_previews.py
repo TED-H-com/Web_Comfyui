@@ -162,6 +162,8 @@ def build_owner_asset_previews(
                 result.append(_from_profile(exact, profile))
                 continue
             for identity in candidates:
+                if identity.content_sha256 is None:
+                    continue
                 try:
                     rendered = render_profile_rendition(
                         _read_source(archive, identity), identity.mime_type

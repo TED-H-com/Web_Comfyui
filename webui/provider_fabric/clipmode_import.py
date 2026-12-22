@@ -942,7 +942,11 @@ def _build_bundle(
             _required_text(item["version"], maximum=200, code="character.version", reject_uri=True),
         )
         profile = None if item["profileMedia"] is None else _reference(item["profileMedia"], code="character.profile")
-        normalized = {
+        created = _timestamp(item["createdAt"], code="character.created_at", optional=True)
+        updated = _timestamp(item["updatedAt"], code="character.updated_at", optional=True)
+        if created and updated and datetime.fromisoformat(updated[:-1]) < datetime.fromisoformat(created[:-1]):
+            _error(ManifestValidationError, "character.timestamp_order", "character updatedAt precedes createdAt")
+        normalized: dict[str, object] = {
             "externalRef": ref.to_dict(),
             "externalModelId": _optional_text(
                 item["externalModelId"], maximum=300, code="character.external_model_id", reject_uri=True
@@ -950,11 +954,9 @@ def _build_bundle(
             "displayName": _required_text(item["displayName"], maximum=200, code="character.display_name"),
             "visualClass": _visual_class(item["visualClass"]).value,
             "profileMedia": profile.to_dict() if profile else None,
-            "createdAt": _timestamp(item["createdAt"], code="character.created_at", optional=True),
-            "updatedAt": _timestamp(item["updatedAt"], code="character.updated_at", optional=True),
+            "createdAt": created,
+            "updatedAt": updated,
         }
-        if normalized["createdAt"] and normalized["updatedAt"] and normalized["updatedAt"] < normalized["createdAt"]:
-            _error(ManifestValidationError, "character.timestamp_order", "character updatedAt precedes createdAt")
         parsed_characters.append((ref, normalized))
 
     parsed_media: list[tuple[ExternalVersionRef, Mapping[str, Any]]] = []
@@ -1083,11 +1085,11 @@ def _build_bundle(
                     "reference.profile_missing",
                     "character profile references missing media",
                 )
-            profile = media_record_map[profile_record_id]
-            if profile.kind is not MediaKind.IMAGE:
+            profile_media = media_record_map[profile_record_id]
+            if profile_media.kind is not MediaKind.IMAGE:
                 _error(ManifestValidationError, "reference.profile_kind", "character profile media must be an image")
             character_id = character_record_ids[ref]
-            if character_id not in profile.character_record_ids:
+            if character_id not in profile_media.character_record_ids:
                 _error(
                     ManifestValidationError,
                     "reference.profile_owner",
