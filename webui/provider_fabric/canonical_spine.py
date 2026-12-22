@@ -585,12 +585,12 @@ def build_canonical_spine(
                     or receipt_digest != digest
                 ):
                     _fail("provenance_hash_mismatch", "verified provenance hash does not match")
-                character = characters.get(receipt_character_id)
-                if character is None:
+                verified = characters.get(receipt_character_id)
+                if verified is None:
                     _fail("provenance_character_missing", "verified character was not found")
                 if (
                     receipt_class != visual_class
-                    or character["visual_class"] != visual_class
+                    or verified["visual_class"] != visual_class
                 ):
                     _fail(
                         "provenance_visual_class_mismatch",
@@ -647,7 +647,7 @@ def build_canonical_spine(
         ]
         if len(normalized_provider_ids) != len(set(normalized_provider_ids)):
             _fail("asset_conflict", "provider character links must be unique")
-        character_ids: list[str] = []
+        linked_ids: list[str] = []
         for provider_character_id in normalized_provider_ids:
             provider_key = (provider_id, provider_character_id)
             canonical_id = provider_to_canonical.get(provider_key)
@@ -661,7 +661,7 @@ def build_canonical_spine(
                     "asset_visual_class_mismatch",
                     "provider asset and character visual classes do not match",
                 )
-            character_ids.append(canonical_id)
+            linked_ids.append(canonical_id)
         assets[asset_id] = {
             "asset_id": asset_id,
             "kind": _kind(row["kind"]),
@@ -669,8 +669,8 @@ def build_canonical_spine(
             "visual_class": visual_class,
             "origin": provider_id,
             "state": _state(row.get("state"), default="remote_only"),
-            "character_ids": sorted(character_ids),
-            "attribution": "provider_link" if character_ids else "none",
+            "character_ids": sorted(linked_ids),
+            "attribution": "provider_link" if linked_ids else "none",
             "url": None,
             "preview_url": _same_origin_api_url(row.get("preview_url")),
             "provider_id": provider_id,
@@ -689,15 +689,15 @@ def build_canonical_spine(
         asset_id = _identifier(row["asset_id"], "asset_id")
         if character_id in selected_profiles:
             _fail("profile_conflict", "character has multiple explicit profiles")
-        character = characters.get(character_id)
+        profile_owner = characters.get(character_id)
         asset = assets.get(asset_id)
-        if character is None or asset is None:
+        if profile_owner is None or asset is None:
             _fail("profile_target_missing", "profile character or asset was not found")
         if asset["kind"] != "image":
             _fail("profile_kind_invalid", "profile asset must be an image")
         if character_id not in asset["character_ids"]:
             _fail("profile_attribution_mismatch", "profile asset is not linked to its character")
-        if character["visual_class"] != asset["visual_class"]:
+        if profile_owner["visual_class"] != asset["visual_class"]:
             _fail("profile_visual_class_mismatch", "profile visual classes do not match")
         selected_profiles[character_id] = asset_id
 
