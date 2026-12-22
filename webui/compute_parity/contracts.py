@@ -2,7 +2,13 @@
 
 Local/Colab/AutoIP delegate to the shared compiler; r30 repins its runner sources.
 """
-from scripts.colab_remote.native_contracts import *
+import copy
+
+from scripts.colab_remote.native_contracts import (
+    FEATURES, MODEL_FIELDS, MODES, UNITS, ParityError, canonical, digest, fail,
+    lane_description, missing_required, number, safe_relative, schema_fields,
+    validate_bundle, validate_graph, voice_gate,
+)
 from scripts.colab_remote.native_contracts import compile_request as _native_compile, dependency_probe as _native_probe
 
 def dependency_probe(graph, object_info, *, model_inventory=None):

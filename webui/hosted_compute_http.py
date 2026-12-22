@@ -16,9 +16,11 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .egress_guard import address_allowed
-except ImportError:
+else:
     from egress_guard import address_allowed
 
 

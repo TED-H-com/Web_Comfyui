@@ -25,12 +25,14 @@ import time
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 import uuid
 
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .hosted_compute_http import HTTPS, TransportError, public_url
     from .colab_service import validate_media
     from . import minimax_h3_product as H3
     from .qwen_image21 import compile_character_prompt
-except ImportError:
+else:
     from hosted_compute_http import HTTPS, TransportError, public_url
     from colab_service import validate_media
     import minimax_h3_product as H3
