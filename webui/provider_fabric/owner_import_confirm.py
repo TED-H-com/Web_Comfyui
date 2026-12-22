@@ -397,25 +397,25 @@ def confirm_owned_provider_import_in_connection(
                ) VALUES (?, ?, ?)""",
             (item.character_id, owner_user_id, now),
         )
-    for item in plan.character_links:
-        if item.disposition == "created":
+    for character_link in plan.character_links:
+        if character_link.disposition == "created":
             connection.execute(
                 """INSERT INTO provider_character_links(
                        link_id, account_id, external_character_id, character_id,
                        visual_class, metadata_json, linked_at
                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    item.link_id,
-                    item.account_id,
-                    item.external_character_id,
-                    item.character_id,
-                    item.visual_class,
-                    _metadata(item.metadata),
+                    character_link.link_id,
+                    character_link.account_id,
+                    character_link.external_character_id,
+                    character_link.character_id,
+                    character_link.visual_class,
+                    _metadata(character_link.metadata),
                     now,
                 ),
             )
-    for item in plan.projections:
-        if item.disposition != "created":
+    for projection_row in plan.projections:
+        if projection_row.disposition != "created":
             continue
         connection.execute(
             """INSERT INTO remote_asset_projections(
@@ -424,13 +424,13 @@ def confirm_owned_provider_import_in_connection(
                    first_seen_at, last_seen_at
                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
-                item.projection_id,
-                item.account_id,
-                item.external_asset_id,
-                item.media_kind,
-                item.visual_class,
-                _metadata(item.metadata),
-                item.remote_created_at,
+                projection_row.projection_id,
+                projection_row.account_id,
+                projection_row.external_asset_id,
+                projection_row.media_kind,
+                projection_row.visual_class,
+                _metadata(projection_row.metadata),
+                projection_row.remote_created_at,
                 now,
                 now,
             ),
@@ -439,10 +439,10 @@ def confirm_owned_provider_import_in_connection(
             """INSERT INTO remote_asset_owners(
                    projection_id, owner_user_id, bound_at
                ) VALUES (?, ?, ?)""",
-            (item.projection_id, owner_user_id, now),
+            (projection_row.projection_id, owner_user_id, now),
         )
-    for item in plan.versions:
-        if item.disposition == "created":
+    for version_row in plan.versions:
+        if version_row.disposition == "created":
             connection.execute(
                 """INSERT INTO remote_asset_versions(
                        version_id, projection_id, version_number,
@@ -450,37 +450,37 @@ def confirm_owned_provider_import_in_connection(
                        byte_size, sha256, duration_seconds, metadata_json, observed_at
                    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?)""",
                 (
-                    item.version_id,
-                    item.projection_id,
-                    item.version_number,
-                    item.provider_version_id,
-                    item.source_uri,
-                    item.mime_type,
-                    item.byte_size,
-                    item.sha256,
-                    _metadata(item.metadata),
+                    version_row.version_id,
+                    version_row.projection_id,
+                    version_row.version_number,
+                    version_row.provider_version_id,
+                    version_row.source_uri,
+                    version_row.mime_type,
+                    version_row.byte_size,
+                    version_row.sha256,
+                    _metadata(version_row.metadata),
                     now,
                 ),
             )
-    for item in plan.asset_character_links:
-        if item.disposition == "created":
+    for asset_link in plan.asset_character_links:
+        if asset_link.disposition == "created":
             connection.execute(
                 """INSERT INTO asset_character_links(
                        projection_id, character_id, linked_at
                    ) VALUES (?, ?, ?)""",
-                (item.projection_id, item.character_id, now),
+                (asset_link.projection_id, asset_link.character_id, now),
             )
-    for item in plan.lineage:
-        if item.disposition == "created":
+    for edge in plan.lineage:
+        if edge.disposition == "created":
             connection.execute(
                 """INSERT INTO asset_lineage(
                        parent_projection_id, child_projection_id, relation,
                        intent_id, created_at
                    ) VALUES (?, ?, ?, NULL, ?)""",
                 (
-                    item.parent_projection_id,
-                    item.child_projection_id,
-                    item.relationship,
+                    edge.parent_projection_id,
+                    edge.child_projection_id,
+                    edge.relationship,
                     now,
                 ),
             )
@@ -531,7 +531,7 @@ def confirm_owned_provider_import_in_connection(
         ("provider_import_version_memberships", "version_id", plan.versions),
     )
     for table, identifier_column, rows in memberships:
-        for item in rows:
+        for member in rows:
             connection.execute(
                 f"""INSERT INTO {table}(
                        receipt_id, owner_user_id, {identifier_column},
@@ -540,12 +540,12 @@ def confirm_owned_provider_import_in_connection(
                 (
                     receipt_id,
                     owner_user_id,
-                    getattr(item, identifier_column),
-                    item.disposition,
+                    getattr(member, identifier_column),
+                    member.disposition,
                     now,
                 ),
             )
-    for item in plan.lineage:
+    for edge in plan.lineage:
         connection.execute(
             """INSERT INTO provider_import_lineage_memberships(
                    receipt_id, owner_user_id, parent_projection_id,
@@ -554,20 +554,22 @@ def confirm_owned_provider_import_in_connection(
             (
                 receipt_id,
                 owner_user_id,
-                item.parent_projection_id,
-                item.child_projection_id,
-                item.relationship,
-                item.disposition,
+                edge.parent_projection_id,
+                edge.child_projection_id,
+                edge.relationship,
+                edge.disposition,
                 now,
             ),
         )
     blobs: dict[str, tuple[int, str]] = {}
+
+    def record_blob(digest: str, size: int, family: str, message: str) -> None:
+        evidence = (size, family)
+        if blobs.setdefault(digest, evidence) != evidence:
+            _fail("materialization_mismatch", message)
+
     for _version_id, digest, byte_size, signature_family, _mime in materialized_bindings:
-        previous = blobs.get(digest)
-        evidence = (byte_size, signature_family)
-        if previous is not None and previous != evidence:
-            _fail("materialization_mismatch", "Materialized media evidence is unavailable.")
-        blobs[digest] = evidence
+        record_blob(digest, byte_size, signature_family, "Materialized media evidence is unavailable.")
     for (
         _character_id,
         _projection_id,
@@ -577,20 +579,12 @@ def confirm_owned_provider_import_in_connection(
         signature_family,
         _mime,
     ) in materialized_profiles:
-        previous = blobs.get(digest)
-        evidence = (byte_size, signature_family)
-        if previous is not None and previous != evidence:
-            _fail("materialization_mismatch", "Profile rendition evidence is unavailable.")
-        blobs[digest] = evidence
+        record_blob(digest, byte_size, signature_family, "Profile rendition evidence is unavailable.")
     for (
         _projection_id, _version_id, _record_id, _source_sha256,
         digest, byte_size, signature_family, _mime, _selection_source,
     ) in materialized_previews:
-        previous = blobs.get(digest)
-        evidence = (byte_size, signature_family)
-        if previous is not None and previous != evidence:
-            _fail("materialization_mismatch", "Asset preview evidence is unavailable.")
-        blobs[digest] = evidence
+        record_blob(digest, byte_size, signature_family, "Asset preview evidence is unavailable.")
     for digest, (byte_size, signature_family) in sorted(blobs.items()):
         existing_blob = connection.execute(
             """SELECT byte_size, signature_family FROM provider_media_blobs

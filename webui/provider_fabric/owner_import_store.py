@@ -358,7 +358,7 @@ class StoreLineageRow:
     disposition: str
     prior_receipt_proof_sha256: str | None = field(default=None, repr=False)
 
-    def hash_dict(self) -> dict[str, str]:
+    def hash_dict(self) -> dict[str, str | None]:
         return {
             "child_projection_id": self.child_projection_id,
             "disposition": self.disposition,
@@ -863,13 +863,13 @@ def _validate_active_receipt_graph(
         valid = len(rows) == len(expected)
         for row in rows:
             identifier = str(row["identifier"])
-            allowed = expected.get(identifier)
+            dispositions = expected.get(identifier)
             valid = (
                 valid
                 and row["owner_user_id"] == owner_user_id
                 and identifier not in observed
-                and allowed is not None
-                and row["disposition"] in allowed
+                and dispositions is not None
+                and row["disposition"] in dispositions
             )
             observed.add(identifier)
         if not valid or observed != set(expected):
@@ -945,27 +945,27 @@ def _validate_active_receipt_graph(
     valid_profiles = len(profile_rows) == len(expected_profiles)
     for row in profile_rows:
         character_id = str(row["character_id"])
-        expected = expected_profiles.get(character_id)
+        profile_match = expected_profiles.get(character_id)
         valid_profiles = (
             valid_profiles
-            and expected is not None
+            and profile_match is not None
             and character_id not in observed_profiles
             and row["owner_user_id"] == owner_user_id
-            and row["projection_id"] == expected.projection_id
-            and row["version_id"] == expected.version_id
-            and row["rendition_sha256"] == expected.rendition_sha256
+            and row["projection_id"] == profile_match.projection_id
+            and row["version_id"] == profile_match.version_id
+            and row["rendition_sha256"] == profile_match.rendition_sha256
             and row["selection_source"] == "explicit"
-            and row["profile_projection_id"] == expected.projection_id
+            and row["profile_projection_id"] == profile_match.projection_id
             and row["profile_selection_source"] == "explicit"
-            and row["preview_version_id"] == expected.version_id
-            and row["preview_sha256"] == expected.rendition_sha256
+            and row["preview_version_id"] == profile_match.version_id
+            and row["preview_sha256"] == profile_match.rendition_sha256
             and row["preview_selection_source"] == "explicit"
             and row["preview_receipt_id"] == receipt_id
-            and row["binding_sha256"] == expected.rendition_sha256
-            and row["declared_mime"] == expected.mime_type
+            and row["binding_sha256"] == profile_match.rendition_sha256
+            and row["declared_mime"] == profile_match.mime_type
             and row["binding_receipt_id"] == receipt_id
-            and row["byte_size"] == expected.byte_size
-            and row["signature_family"] == expected.signature_family
+            and row["byte_size"] == profile_match.byte_size
+            and row["signature_family"] == profile_match.signature_family
         )
         observed_profiles.add(character_id)
     if not valid_profiles or observed_profiles != set(expected_profiles):
@@ -995,19 +995,19 @@ def _validate_active_receipt_graph(
     valid_previews = len(preview_rows) == len(expected_previews)
     for row in preview_rows:
         projection_id = str(row["projection_id"])
-        expected = expected_previews.get(projection_id)
+        preview_match = expected_previews.get(projection_id)
         valid_previews = (
-            valid_previews and expected is not None
+            valid_previews and preview_match is not None
             and projection_id not in observed_previews
             and row["owner_user_id"] == owner_user_id
-            and row["version_id"] == expected.version_id
-            and row["rendition_sha256"] == expected.rendition_sha256
+            and row["version_id"] == preview_match.version_id
+            and row["rendition_sha256"] == preview_match.rendition_sha256
             and row["selection_source"] == "explicit"
-            and row["binding_sha256"] == expected.rendition_sha256
-            and row["declared_mime"] == expected.mime_type
+            and row["binding_sha256"] == preview_match.rendition_sha256
+            and row["declared_mime"] == preview_match.mime_type
             and row["binding_receipt_id"] == receipt_id
-            and row["byte_size"] == expected.byte_size
-            and row["signature_family"] == expected.signature_family
+            and row["byte_size"] == preview_match.byte_size
+            and row["signature_family"] == preview_match.signature_family
         )
         observed_previews.add(projection_id)
     if not valid_previews or observed_previews != set(expected_previews):
@@ -1629,7 +1629,7 @@ def plan_owned_provider_import_in_connection(
         if preview.projection_id in preview_projections:
             _fail("asset_preview_duplicate", "Asset preview is duplicated.")
         preview_projections.add(preview.projection_id)
-        profile = profiles_by_projection.get(preview.projection_id)
+        matched_profile = profiles_by_projection.get(preview.projection_id)
         if (
             identity is None
             or identity.source_media_record_id != preview.source_media_record_id
@@ -1650,13 +1650,13 @@ def plan_owned_provider_import_in_connection(
             not in {"explicit_import", "explicit_profile"}
             or hashlib.sha256(preview.content).hexdigest()
             != preview.rendition_sha256
-            or (profile is None)
+            or (matched_profile is None)
             != (preview.selection_source == "explicit_import")
             or (
-                profile is not None
+                matched_profile is not None
                 and (
-                    profile.version_id != preview.version_id
-                    or profile.rendition_sha256 != preview.rendition_sha256
+                    matched_profile.version_id != preview.version_id
+                    or matched_profile.rendition_sha256 != preview.rendition_sha256
                 )
             )
         ):
@@ -1962,10 +1962,10 @@ def plan_owned_provider_import_in_connection(
     lineage_rows: list[StoreLineageRow] = []
     for key in sorted(desired_lineage):
         item = desired_lineage[key]
-        existing = existing_lineage.get(key)
-        proof: str | None = None
-        if existing is not None:
-            proof = _prior_lineage_receipt_proof(
+        prior_lineage = existing_lineage.get(key)
+        lineage_proof: str | None = None
+        if prior_lineage is not None:
+            lineage_proof = _prior_lineage_receipt_proof(
                 connection,
                 parent_projection_id=item.parent_projection_id,
                 child_projection_id=item.child_projection_id,
@@ -1981,8 +1981,8 @@ def plan_owned_provider_import_in_connection(
                 parent_projection_id=item.parent_projection_id,
                 child_projection_id=item.child_projection_id,
                 relationship=item.relationship,
-                disposition="reused" if existing is not None else "created",
-                prior_receipt_proof_sha256=proof,
+                disposition="reused" if prior_lineage is not None else "created",
+                prior_receipt_proof_sha256=lineage_proof,
             )
         )
 
