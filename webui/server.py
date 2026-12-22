@@ -11240,34 +11240,27 @@ def prompt_id_hint_valid(prompt_id: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", pid))
 
 
-def history_output_members(outputs) -> set[tuple[str, str, str]]:
-    members: set[tuple[str, str, str]] = set()
-
-    def add_output(out) -> None:
-        if not isinstance(out, dict):
-            return
-        filename = str(out.get("filename") or "")
-        if not filename:
-            return
-        members.add((filename, str(out.get("subfolder") or ""), str(out.get("type") or "output")))
-
-    if isinstance(outputs, dict):
-        nodes = outputs.values()
-    elif isinstance(outputs, list):
-        nodes = outputs
-    else:
-        nodes = []
-    for node in nodes:
+def _history_outputs(outputs):
+    if not isinstance(outputs, (dict, list)):
+        return
+    for node in outputs.values() if isinstance(outputs, dict) else outputs:
         if not isinstance(node, dict):
             continue
-        if "filename" in node:
-            add_output(node)
-        for key in ("images", "gifs", "audio", "video"):
-            values = node.get(key)
-            if isinstance(values, list):
-                for out in values:
-                    add_output(out)
-    return members
+        if node.get("filename"):
+            yield None, node
+        for kind, key in (("image", "images"), ("audio", "audio"), ("video", "gifs"), ("video", "video")):
+            rows = node.get(key)
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict) and row.get("filename"):
+                        yield kind, row
+
+
+def history_output_members(outputs) -> set[tuple[str, str, str]]:
+    return {
+        (str(row["filename"]), str(row.get("subfolder") or ""), str(row.get("type") or "output"))
+        for _, row in _history_outputs(outputs)
+    }
 
 
 def prompt_output_members(prompt_id: str, job_index: dict[str, dict] | None = None) -> tuple[set[tuple[str, str, str]], str]:
@@ -11278,7 +11271,7 @@ def prompt_output_members(prompt_id: str, job_index: dict[str, dict] | None = No
     with _PROMPT_OUTPUTS_CACHE_LOCK:
         cached = _PROMPT_OUTPUTS_CACHE.get(pid)
         if cached and now - float(cached.get("ts") or 0) <= _PROMPT_OUTPUTS_CACHE_TTL:
-            members = cached.get("members") if isinstance(cached.get("members"), set) else set()
+            members = cached["members"] if isinstance(cached.get("members"), set) else set()
             return set(members), str(cached.get("owner") or "")
     item = None
     if pid.startswith("local-"):
@@ -11389,7 +11382,7 @@ def record_job_attribution(
     email = normalize_email(str(submitted_by.get("email") or ""))
     if not email:
         return
-    entry = {
+    entry: dict = {
         "email": email,
         "displayName": str(submitted_by.get("displayName") or email),
         "ts": time.time(),
@@ -11456,7 +11449,12 @@ def record_job_attribution(
             if any(str(existing.get(key) or "") != str(entry.get(key) or "") for key in immutable_keys):
                 print(f"WARNING refusing conflicting attribution for prompt {pid}")
                 return
-            entry["ts"] = float(existing.get("ts") or entry["ts"])
+            try:
+                saved_at = float(existing.get("ts") or entry["ts"])
+            except (ValueError, TypeError, OverflowError):
+                saved_at = entry["ts"]
+            if math.isfinite(saved_at):
+                entry["ts"] = saved_at
         jobs[pid] = entry
         save_job_index(jobs)
 
@@ -13887,7 +13885,7 @@ BUILDERS = {
 def gallery_limit(query: str, default: int = 200, cap: int = 500) -> int:
     params = urllib.parse.parse_qs(query, keep_blank_values=True)
     try:
-        raw = int((params.get("max_items") or [default])[0])
+        raw = int((params.get("max_items") or [str(default)])[0])
     except (TypeError, ValueError):
         raw = default
     return max(1, min(raw, cap))
@@ -14625,7 +14623,7 @@ def renamed_gallery_sidecar_data(
     else:
         data.pop("promptId", None)
 
-    submitted_by = dict(data.get("submittedBy")) if isinstance(data.get("submittedBy"), dict) else {}
+    submitted_by = dict(data["submittedBy"]) if isinstance(data.get("submittedBy"), dict) else {}
     clean_owner = normalize_email(owner_email)
     if clean_owner:
         submitted_by["email"] = clean_owner
@@ -15605,10 +15603,12 @@ def embedded_prompt_input_names(graph: dict) -> list[str]:
 
 def history_prompt_detail(prompt_id: str, history_item: dict) -> dict:
     prompt = history_item.get("prompt") or []
+    if not isinstance(prompt, (list, tuple)):
+        prompt = []
     graph = prompt[2] if len(prompt) > 2 and isinstance(prompt[2], dict) else {}
     meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
     workflow = (((meta.get("extra_pnginfo") or {}).get("workflow") or {}).get("id") or "")
-    nodes = []
+    nodes: list[dict] = []
     for node_id, node in graph.items():
         if not isinstance(node, dict):
             continue
@@ -15629,20 +15629,21 @@ def history_prompt_detail(prompt_id: str, history_item: dict) -> dict:
                 "inputs": inputs,
             }
         )
-    nodes.sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else item["id"]))
-    outputs = []
-    for node in (history_item.get("outputs") or {}).values():
-        for kind, key in (("image", "images"), ("audio", "audio"), ("video", "gifs"), ("video", "video")):
-            for out in node.get(key, []):
-                outputs.append(
-                    {
-                        "kind": kind,
-                        "filename": out.get("filename", ""),
-                        "subfolder": out.get("subfolder", ""),
-                        "type": out.get("type", "output"),
-                    }
-                )
-    status = history_item.get("status") or {}
+    def node_order(node: dict) -> tuple:
+        key = node["id"]
+        if key.isdecimal():
+            number = key.lstrip("0") or "0"
+            return (0, len(number), number)
+        return (1, key)
+
+    nodes.sort(key=node_order)
+    outputs = [
+        {"kind": kind, "filename": out["filename"], "subfolder": out.get("subfolder", ""),
+         "type": out.get("type", "output")}
+        for kind, out in _history_outputs(history_item.get("outputs")) if kind
+    ]
+    status = history_item.get("status")
+    status = status if isinstance(status, dict) else {}
     feature_id = workflow_feature_id(workflow)
     parameters = history_generation_parameters(graph, workflow)
     if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID:
