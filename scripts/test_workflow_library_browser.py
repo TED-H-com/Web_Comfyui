@@ -74,7 +74,7 @@ def test_workflow_library_browser(tmp_path):
     threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         for width in (1440,768,390):
-            run=subprocess.run([browser,'--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',f'--user-data-dir={tmp_path / str(width)}',f'--window-size={width},900','--virtual-time-budget=12000','--dump-dom',f'http://127.0.0.1:{server.server_port}/#/workflows'],capture_output=True,text=True,timeout=45)
+            run=subprocess.run([browser,'--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',f'--user-data-dir={tmp_path / str(width)}',f'--window-size={width},900','--virtual-time-budget=12000','--dump-dom',f'http://127.0.0.1:{server.server_port}/#/workflows'], check=False,capture_output=True,text=True,timeout=45)
             marker=run.stdout.split('id="workflow-test-result"')[-1].split('</pre>')[0]
             assert '>PASS' in marker, (width,marker[-1000:],run.stderr[-500:])
     finally:

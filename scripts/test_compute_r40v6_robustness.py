@@ -191,7 +191,7 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
         env['PYTHONDONTWRITEBYTECODE'] = '1'
         env['CASTLE_COLAB_DB_NESTING'] = 'strict'
         result = subprocess.run(
-            [sys.executable, '-B', str(script), str(dest)],
+            [sys.executable, '-B', str(script), str(dest)], check=False,
             cwd=tmp_path, env=env, text=True, capture_output=True, timeout=180,
         )
         assert result.returncode == 0, result.stderr[-500:]

@@ -519,7 +519,7 @@ for (const [value,expected] of [
 }
 '''
     app_js = Path(__file__).resolve().parents[1] / 'webui' / 'static' / 'app.js'
-    proc = subprocess.run(['node', '-e', js, str(app_js)], capture_output=True, text=True, timeout=10)
+    proc = subprocess.run(['node', '-e', js, str(app_js)], check=False, capture_output=True, text=True, timeout=10)
     assert proc.returncode == 0, proc.stderr
 
 

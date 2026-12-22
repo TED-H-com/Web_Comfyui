@@ -98,6 +98,6 @@ def test_package_import_needs_only_the_repository_root():
     root = Path(__file__).resolve().parents[1]
     code = ("import sys; sys.path.insert(0, sys.argv[1]); "
             "import webui.hosted_compute_http, webui.hosted_compute")
-    result = subprocess.run([sys.executable, '-I', '-c', code, str(root)],
+    result = subprocess.run([sys.executable, '-I', '-c', code, str(root)], check=False,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-400:]

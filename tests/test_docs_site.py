@@ -422,7 +422,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), context);
   assert.equal(prevented, true);
 })().catch(error => {console.error(error); process.exitCode = 1;});
 '''
-    result = subprocess.run(['node', '-e', script, str(source / 'webui/docs/docs.js')],
+    result = subprocess.run(['node', '-e', script, str(source / 'webui/docs/docs.js')], check=False,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
 

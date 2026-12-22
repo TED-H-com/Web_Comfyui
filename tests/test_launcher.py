@@ -107,7 +107,7 @@ class LauncherTests(unittest.TestCase):
             listener.listen()
             port = listener.getsockname()[1]
             result = subprocess.run(
-                [sys.executable, str(ROOT / "run.py"), "--no-env", "--port", str(port)],
+                [sys.executable, str(ROOT / "run.py"), "--no-env", "--port", str(port)], check=False,
                 capture_output=True, text=True, timeout=15,
             )
             self.assertEqual(result.returncode, 1)
