@@ -1020,10 +1020,10 @@ class OrchestratorWorker:
                 ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", "/bin/true"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                check=False,
+                check=False, timeout=5,
             )
             available = probe.returncode == 0
-        except Exception:
+        except (OSError, subprocess.TimeoutExpired):
             available = False
         if not available:
             print("Castle orchestrator worker: systemd-run scope probe failed; using plain detached task spawn", flush=True)
