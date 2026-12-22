@@ -145,6 +145,7 @@ def test_actual_form_retains_original_binding_and_materialized_provider_grant(ch
 @pytest.mark.parametrize('style', ['anime', 'realistic'])
 @pytest.mark.parametrize('feature', ['character-photoshoot', 'h3-image-video', 'h3-reference-video'])
 def test_real_ui_decoration_and_preview_marker_recompute_canonical_avatar(character_web, style, feature):
+    from compute_routing import ComputeRejected
     f = character_web
     f.character['visualClass'] = style
     body = request(style, feature)
@@ -157,7 +158,7 @@ def test_real_ui_decoration_and_preview_marker_recompute_canonical_avatar(charac
     assert body == before
     assert f.plans[-1].intent.assets[0].sha256 == hashlib.sha256(f.media).hexdigest()
     # A preview marker cannot be replayed as an actual replacement upload.
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_autoip(f.web.owner, str(uuid.uuid4()), body, {'max_credits': 40})
     assert error.value.code == 'input_slots_unsupported' and not f.accepted
     body['files'] = {}
@@ -196,6 +197,7 @@ def test_preview_rejects_noncanonical_markers_and_extra_inputs(character_web, fi
 @pytest.mark.parametrize('attack', ['foreign-owner','wrong-action','wrong-variant','forged-internal','replacement',
                                   'disabled','style-conflict','raw-style-conflict','extra-input','unsupported-feature'])
 def test_invalid_character_never_reaches_provider_planning(character_web, attack):
+    from compute_routing import ComputeRejected
     f = character_web
     body = request()
     if attack == 'foreign-owner': f.character['ownerEmail'] = 'foreign@example.invalid'
@@ -209,7 +211,7 @@ def test_invalid_character_never_reaches_provider_planning(character_web, attack
     elif attack == 'extra-input': body['files'] = {'image2':{}}
     else: body['featureId'] = 'img2video'
     assert not f.web.inspect_autoip(f.web.owner, body, {'max_credits':40})['eligible']
-    with pytest.raises(Exception):
+    with pytest.raises(ComputeRejected):
         f.web.submit_autoip(f.web.owner, str(uuid.uuid4()), body, {'max_credits':40})
     assert not f.plans and not f.accepted and not f.stages
 
@@ -246,6 +248,7 @@ def test_h3_requires_explicit_compatible_output_and_full_prose(character_web, ch
 
 
 def test_realistic_rights_and_fresh_price_are_still_authoritative(character_web):
+    from compute_routing import ComputeRejected
     f = character_web
     f.character['visualClass'] = 'realistic'
     body = request('realistic')
@@ -255,7 +258,7 @@ def test_realistic_rights_and_fresh_price_are_still_authoritative(character_web)
     assert f.web.inspect_autoip(f.web.owner, body, {'max_credits':40})['eligible']
     f.cost = 41
     assert f.web.inspect_autoip(f.web.owner, body, {'max_credits':40})['reasons'] == ['budget_exceeded']
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_autoip(f.web.owner, str(uuid.uuid4()), body, {'max_credits':40})
     assert error.value.code == 'budget_exceeded' and not f.accepted
 
@@ -286,6 +289,7 @@ def test_origin_change_changes_signed_shot_binding(character_web):
 
 
 def test_router_keeps_original_tuple_and_replay_never_resubmits(character_web):
+    from compute_routing import ComputeRoutingError
     f = character_web
     body, rid = request(), str(uuid.uuid4())
     first = f.web.router.submit(f.web.owner, rid, body, 'autoip', {'max_credits':40})
@@ -297,7 +301,7 @@ def test_router_keeps_original_tuple_and_replay_never_resubmits(character_web):
         key: body[key] for key in ('characterId','action','featureId','variantId')}
     assert f.accepted[0]['plan']['feature_id'] != stored['featureId']
     changed = {**body, 'variantId':'other-variant'}
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRoutingError) as error:
         f.web.router.submit(f.web.owner, rid, changed, 'autoip', {'max_credits':40})
     assert error.value.code == 'request_conflict' and len(f.accepted) == 1
 
@@ -315,6 +319,7 @@ def test_changed_source_during_preview_is_not_reported_eligible(character_web):
 
 
 def test_changed_source_at_submission_rejects_without_acceptance(character_web):
+    from compute_routing import ComputeRejected
     from PIL import Image
     f = character_web
     original = f.runtime.service.submit_generation
@@ -322,7 +327,7 @@ def test_changed_source_at_submission_rejects_without_acceptance(character_web):
         Image.new('RGB',(8,8),'red').save(f.avatar)
         return original(actor, body, **kwargs)
     f.runtime.service.submit_generation = changed
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_autoip(f.web.owner, str(uuid.uuid4()), request(), {'max_credits':40})
     assert error.value.code == 'source_changed' and not f.accepted
 
@@ -364,6 +369,7 @@ def test_real_service_source_guard_is_before_confirm_and_replay_is_before_resolu
 @pytest.mark.parametrize('style,kind', [('anime','ai_sister'), ('anime','bestie'), ('realistic','human')])
 @pytest.mark.parametrize('feature', ['character-photoshoot','h3-image-video','h3-reference-video'])
 def test_deployment_capability_builder_and_avatar_binding_exactly(character_web, style, kind, feature):
+    from compute_routing import ComputeRejected
     """Also runnable in a disk harness linked to the private source checkout.
 
     This runs the actual deployment capability constructors and binding helper,
@@ -396,7 +402,7 @@ def test_deployment_capability_builder_and_avatar_binding_exactly(character_web,
     if kind=='human':
         # The private source additionally requires operator authority for a
         # human character, even when the synthetic account owns its avatar.
-        with pytest.raises(Exception):
+        with pytest.raises(ComputeRejected):
             f.web._autoip_character_plan(f.runtime,f.actor,body,{'max_credits':40},str(uuid.uuid4()))
         f.user['role']='admin'
         f.actor=replace(f.actor,role='admin')

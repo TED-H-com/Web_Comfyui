@@ -118,25 +118,27 @@ def test_history_http_keeps_cursor_query(test_server):
 
 @pytest.mark.parametrize('feature_id', ['character-angles', 'lipsync'])
 def test_explicit_anime_real_face_tools_rejected_before_preview_or_dispatch(web_fixture, feature_id):
+    from compute_routing import ComputeRejected
     f = web_fixture
     f.server.FEATURE_BY_ID[feature_id] = {'id': feature_id, 'builder': 'synthetic'}
     body = {'featureId': feature_id, 'settings': {}, 'files': {}, 'computeVisualClass': 'anime'}
     preview = f.web.router.preview(f.web.owner, body, 'local', {})
     assert all(not candidate['eligible'] and 'visual_class_unsupported' in candidate['reasons'] for candidate in preview['candidates'])
     f.handler._generate_result = lambda *args, **kwargs: pytest.fail('Rejected declared anime must not dispatch')
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_local(f.web.owner, str(uuid.uuid4()), body, {})
     assert error.value.code == 'visual_class_unsupported' and not f.stages
 
 
 @pytest.mark.parametrize('feature_id', ['character-angles', 'lipsync'])
 def test_real_face_guard_keeps_undeclared_inputs_and_canonical_bound_visual(web_fixture, feature_id):
+    from compute_routing import ComputeRejected
     f = web_fixture
     f.server.FEATURE_BY_ID[feature_id] = {'id': feature_id, 'builder': 'synthetic'}
     body = {'featureId': feature_id, 'settings': {}, 'files': {'image': {'name': 'anime-looking-filename.png'}}}
     assert f.web._feature(body)['id'] == feature_id  # No filename/content inference.
     body.update(characterId=f.character['id'], computeVisualClass='realistic')
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web._feature(body)
     assert error.value.code == 'visual_class_unsupported'  # Canonical character is anime.
     f.character['visualClass'] = 'realistic'
@@ -307,10 +309,11 @@ def character_request():
 
 
 def test_fresh_balance_rejects_stale_affordable_snapshot_without_allocation(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     assert f.web.inspect_colab(f.web.owner, f.request, f.limits)["eligible"]
     f.bridge.balance = 0
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_colab(f.web.owner, request_id(), f.request, f.limits)
     assert getattr(error.value, "code", "") == "colab_admission_rejected"
     assert f.bridge.calls.count("account_status") >= 2
@@ -319,9 +322,10 @@ def test_fresh_balance_rejects_stale_affordable_snapshot_without_allocation(web_
 
 
 def test_denied_character_checked_before_staging_or_admission(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     f.character["ownerEmail"] = "someone-else@example.invalid"
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_colab(f.web.owner, request_id(), character_request(), f.limits)
     assert getattr(error.value, "code", "") == "input_validation_failed"
     assert f.permissions == ["owned-character"]
@@ -348,10 +352,11 @@ def test_owned_character_uses_server_avatar_and_does_not_forward_private_metadat
 
 
 def test_unknown_slot_and_nonempty_negative_do_not_submit(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     for request in ({**f.request, "files": {"unlisted": {"dataUrl": "bad"}}},
                     {**f.request, "settings": {**f.request["settings"], "negative": "custom instruction"}}):
-        with pytest.raises(Exception):
+        with pytest.raises(ComputeRejected):
             f.web.submit_colab(f.web.owner, request_id(), request, f.limits)
     assert f.submits == [] and f.stages == []
     assert "runtime_allocate" not in f.bridge.calls
@@ -396,32 +401,35 @@ def test_ambiguous_submit_preserves_original_identity_and_never_retries(web_fixt
 
 
 def test_client_internal_asset_path_is_rejected_before_staging(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     foreign = f.avatar.parent / "another-users-photo.png"
     foreign.write_bytes(f.media)
     body = {"featureId": "qwen21-edit", "settings": {"instruction": "Modify image"}, "files": {"image": {
         "_characterAssetPath": str(foreign), "_characterAssetHash": hashlib.sha256(f.media).hexdigest()}}}
-    with pytest.raises(Exception):
+    with pytest.raises(ComputeRejected):
         f.web.submit_colab(f.web.owner, request_id(), body, f.limits)
     assert f.submits == [] and list(f.input_root.iterdir()) == []
 
 
 def test_unowned_server_file_is_not_forwarded_to_cloud(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     (f.input_root / "other-user.png").write_bytes(f.media)
     body = {"featureId": "qwen21-edit", "settings": {"instruction": "Modify image"},
             "files": {"image": {"serverFile": "other-user.png"}}}
-    with pytest.raises(Exception):
+    with pytest.raises(ComputeRejected):
         f.web.submit_colab(f.web.owner, request_id(), body, f.limits)
     assert f.submits == []
 
 
 def test_owned_server_file_and_traversal_are_checked_against_input_root(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     (f.input_root / "owned-upload-existing.png").write_bytes(f.media)
     body = {"featureId": "qwen21-edit", "settings": {"instruction": "Modify image"},
             "files": {"image": {"serverFile": "../owned-avatar.png"}}}
-    with pytest.raises(Exception):
+    with pytest.raises(ComputeRejected):
         f.web.submit_colab(f.web.owner, request_id(), body, f.limits)
     assert f.submits == []
     body["files"]["image"]["serverFile"] = "owned-upload-existing.png"
@@ -430,10 +438,11 @@ def test_owned_server_file_and_traversal_are_checked_against_input_root(web_fixt
 
 
 def test_incompatible_creative_option_rejected_before_any_upload_staging(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     body = {"featureId": "qwen21-edit", "settings": {"instruction": "Modify image", "negative": "custom restriction"},
             "files": {"image": {"name": "source.png", "dataUrl": "data:image/png;base64," + base64.b64encode(f.media).decode()}}}
-    with pytest.raises(Exception) as error:
+    with pytest.raises(ComputeRejected) as error:
         f.web.submit_colab(f.web.owner, request_id(), body, f.limits)
     assert getattr(error.value, "code", "") == "negative_unsupported"
     assert f.submits == [] and f.stages == [] and list(f.input_root.iterdir()) == []
@@ -479,10 +488,11 @@ def test_member_upload_receipt_is_owned_content_bound_and_private(web_fixture):
 
 
 def test_character_release_policy_applies_to_preview_and_colab_submit(web_fixture):
+    from compute_routing import ComputeRejected
     f = web_fixture
     f.character["releaseReady"] = False
     assert not f.web.inspect_colab(f.web.owner, character_request(), f.limits)["eligible"]
-    with pytest.raises(Exception):
+    with pytest.raises(ComputeRejected):
         f.web.submit_colab(f.web.owner, request_id(), character_request(), f.limits)
     assert f.submits == [] and f.stages == [] and list(f.input_root.iterdir()) == []
 

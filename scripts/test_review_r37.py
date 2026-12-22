@@ -4,7 +4,7 @@ from review_r37_fixture import rig as rig,reserve,submit,inputs as inputs,sessio
 from colab_service import BridgeError,ColabError
 from compute_parity.runtime import Runtime
 from compute_parity.contracts import ParityError
-from compute_routing import ComputeRouter,ComputeAdapter
+from compute_routing import ComputeRouter,ComputeAdapter,ComputeRoutingError
 
 
 def router(r,submitter):
@@ -19,7 +19,9 @@ def test_exact_live_shape_owner_get_close_capacity_and_fresh_id(rig):
     receipt={'state':'submission_uncertain','downstream_id':rid,'cancel_supported':True,'retry_submission_allowed':False}
     with rt._db() as db:db.execute('INSERT INTO compute_requests VALUES(?,?,?,?,?,?,?,?,?,?,?)',(r.owner,rid,'hash','colab','colab','submission_uncertain','{}','{}',json.dumps(receipt),r.t[0],r.t[0]))
     before=r.j.get(r.owner,rid)
-    with pytest.raises(Exception):rt.status('other-owner',rid,refresh=True)
+    with pytest.raises(ComputeRoutingError) as denied:
+        rt.status('other-owner',rid,refresh=True)
+    assert (denied.value.status,denied.value.code)==(404,'not_found')
     assert r.j.get(r.owner,rid)==before
     assert r.s.find_job(r.owner,rid) is None and not (r.s.root/'jobs'/rid).exists()
     got=rt.status(r.owner,rid,refresh=True);assert got['state']=='closed_no_execution_evidence' and got['actual_cost']['amount']==0
