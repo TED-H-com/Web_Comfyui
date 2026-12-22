@@ -8,7 +8,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,8 +67,8 @@ def media(
 
 def request(
     operation: str,
-    visual_class: str,
-    fields: dict[str, object],
+    visual_class: object,
+    fields: Mapping[str, object],
     inputs: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     return {
@@ -569,8 +569,10 @@ class ResponseNormalizationTests(unittest.TestCase):
 
     def test_official_account_schema_is_exact_and_unknown_tiers_fail_closed(self) -> None:
         invalid: list[dict[str, Any]] = []
+        value: Any
         for tier in ("free", "inactive", "unknown", "PRO", ""):
             invalid.append(official_account(tier))
+        plan: object
         for plan in (True, None, {}, []):
             malformed_plan = official_account()
             malformed_plan["plan"] = plan
