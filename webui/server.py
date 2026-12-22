@@ -10924,10 +10924,15 @@ def workflow_extra_data(
     return extra_data
 
 
+def _index_version(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def load_job_index() -> dict[str, dict]:
     with _JOB_INDEX_LOCK:
         try:
-            mtime = JOB_INDEX_PATH.stat().st_mtime_ns
+            mtime = _index_version(JOB_INDEX_PATH)
         except FileNotFoundError:
             _JOB_INDEX_CACHE["mtime"] = None
             _JOB_INDEX_CACHE["jobs"] = {}
@@ -10936,17 +10941,17 @@ def load_job_index() -> dict[str, dict]:
             return {}
         cached_jobs = _JOB_INDEX_CACHE.get("jobs")
         if _JOB_INDEX_CACHE.get("mtime") == mtime and isinstance(cached_jobs, dict):
-            return dict(cached_jobs)
+            return copy.deepcopy(cached_jobs)
         try:
             data = json.loads(JOB_INDEX_PATH.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            jobs = {}
+            return {}
         else:
             raw = data.get("jobs") if isinstance(data, dict) else data
             jobs = raw if isinstance(raw, dict) else {}
         _JOB_INDEX_CACHE["mtime"] = mtime
-        _JOB_INDEX_CACHE["jobs"] = dict(jobs)
-        return dict(jobs)
+        _JOB_INDEX_CACHE["jobs"] = copy.deepcopy(jobs)
+        return jobs
 
 
 def submitted_by_email(value) -> str:
@@ -11140,11 +11145,11 @@ def save_job_index(jobs: dict[str, dict]) -> None:
         clean = dict(ordered)
         atomic_write_json(JOB_INDEX_PATH, {"version": 1, "updated": time.time(), "jobs": clean}, 0o600)
         try:
-            mtime = JOB_INDEX_PATH.stat().st_mtime_ns
+            mtime = _index_version(JOB_INDEX_PATH)
         except OSError:
             mtime = None
         _JOB_INDEX_CACHE["mtime"] = mtime
-        _JOB_INDEX_CACHE["jobs"] = dict(clean)
+        _JOB_INDEX_CACHE["jobs"] = copy.deepcopy(clean)
 
 
 def record_job_attribution(
@@ -15572,26 +15577,27 @@ def save_users(users: dict[str, dict]) -> None:
         for email, record in users.items()
         if normalize_email(email) and isinstance(record, dict)
     }
-    atomic_write_json(USERS_PATH, {"version": 1, "updated": time.time(), "users": clean}, 0o600)
-    try:
-        mtime = USERS_PATH.stat().st_mtime_ns
-    except OSError:
-        mtime = None
-    _USERS_CACHE["mtime"] = mtime
-    _USERS_CACHE["users"] = clean
+    with _USERS_LOCK:
+        atomic_write_json(USERS_PATH, {"version": 1, "updated": time.time(), "users": clean}, 0o600)
+        try:
+            mtime = _index_version(USERS_PATH)
+        except OSError:
+            mtime = None
+        _USERS_CACHE["mtime"] = mtime
+        _USERS_CACHE["users"] = copy.deepcopy(clean)
 
 
 def load_users() -> dict[str, dict]:
     with _USERS_LOCK:
         try:
-            mtime = USERS_PATH.stat().st_mtime_ns
+            mtime = _index_version(USERS_PATH)
         except FileNotFoundError:
             users = seed_users()
             save_users(users)
             return dict(users)
         cached_users = _USERS_CACHE.get("users")
         if _USERS_CACHE.get("mtime") == mtime and isinstance(cached_users, dict):
-            return dict(cached_users)
+            return copy.deepcopy(cached_users)
         try:
             data = json.loads(USERS_PATH.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
@@ -15603,8 +15609,8 @@ def load_users() -> dict[str, dict]:
             if normalize_email(email) and isinstance(record, dict)
         }
         _USERS_CACHE["mtime"] = mtime
-        _USERS_CACHE["users"] = users
-        return dict(users)
+        _USERS_CACHE["users"] = copy.deepcopy(users)
+        return users
 
 
 def user_for_email(email: str) -> dict | None:

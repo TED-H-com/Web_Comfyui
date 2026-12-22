@@ -54,3 +54,31 @@ def test_binary_image_resolves_generic_type(monkeypatch):
     handler.send_json = Mock()
     handler.api_upload_input_file()
     save.assert_called_once_with(png(), "test.PNG", "image/png", "file")
+
+
+@pytest.mark.parametrize("kind", ["jobs", "users"])
+def test_index_snapshots_isolate_writes_reads_and_replacements(tmp_path, monkeypatch, kind):
+    import os
+
+    key = "person@example.invalid"
+    path = tmp_path / "index.json"
+    if kind == "jobs":
+        load, save = server.load_job_index, server.save_job_index
+        monkeypatch.setattr(server, "JOB_INDEX_PATH", path)
+        monkeypatch.setattr(server, "_JOB_INDEX_CACHE", {})
+    else:
+        load, save = server.load_users, server.save_users
+        monkeypatch.setattr(server, "USERS_PATH", path)
+        monkeypatch.setattr(server, "_USERS_CACHE", {})
+    value = {key: {"passwordHash": {"hash": "one"}}}
+    save(value)
+    value[key]["passwordHash"]["hash"] = "two"
+    assert load()[key]["passwordHash"]["hash"] == "one"
+    read = load()
+    read[key]["passwordHash"]["hash"] = "bad"
+    assert load()[key]["passwordHash"]["hash"] == "one"
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(path.read_bytes().replace(b'"one"', b'"new"'))
+    os.utime(replacement, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns))
+    replacement.replace(path)
+    assert load()[key]["passwordHash"]["hash"] == "new"
