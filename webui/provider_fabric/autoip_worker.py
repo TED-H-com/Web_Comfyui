@@ -21,6 +21,7 @@ from .autoip import (
     AutoIPJob,
     AutoIPOperation,
     AutoIPPreflightError,
+    Scalar,
 )
 from .autoip_profiles import AUTOIP_PROFILE_BY_KEY
 from .models import CostQuote, MediaAsset, MediaKind, RouteDecision, RouteIntent, TaskReceipt
@@ -311,14 +312,19 @@ class AutoIPSubmissionProcessor:
                 or not option_keys.issubset(profile.option_values)
             ):
                 raise DefiniteLocalFailure("selected AutoIP options changed")
+            fields: dict[str, Scalar | tuple[Scalar, ...]] = {}
             for key, value in options.items():
-                if value not in profile.option_values[key]:
+                if not isinstance(value, (str, int, float)) or not any(
+                    type(value) is type(candidate) and value == candidate
+                    for candidate in profile.option_values[key]
+                ):
                     raise DefiniteLocalFailure("selected AutoIP option is no longer allowed")
+                fields[key] = value
             operation = AutoIPOperation(intent.capability.value)
             instruction = _mapping(
                 payload.get("creative_instruction"), "creative instruction"
             )
-            fields = {**options, "prompt": _prompt(instruction, operation)}
+            fields["prompt"] = _prompt(instruction, operation)
             if fields.get("seed") == "random":
                 fields.pop("seed")
             fields.pop("native_audio", None)
@@ -384,6 +390,7 @@ class AutoIPSubmissionProcessor:
             if (
                 set(spend_guard) != {"max_credits", "quoted_credits", "currency"}
                 or spend_guard.get("currency") != "provider_credits"
+                or type(spend_guard.get("quoted_credits")) is not int
                 or spend_guard.get("quoted_credits") != quote.credits
                 or quote.credits is None
             ):

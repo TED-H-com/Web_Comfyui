@@ -319,6 +319,7 @@ def run_once(
         if (
             receipt.provider_id != task["provider_id"]
             or receipt.client_request_id != task["client_request_id"]
+            or not receipt.external_task_id
             or receipt.external_task_id != task["external_task_id"]
         ):
             raise ValueError("provider reconciliation receipt does not match the durable task")

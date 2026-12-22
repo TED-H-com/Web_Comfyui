@@ -15,7 +15,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Callable, Mapping
+from types import FrameType
+from typing import Any, Callable, Mapping
 
 from .h3_worker import H3QueueRequest
 from .models import TaskReceipt, TaskState
@@ -139,7 +140,7 @@ def _run_process_group(
     command: list[str],
     *,
     cancel_path: Path,
-    **kwargs: object,
+    **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """Run the queue wrapper without unlocking over uncertain GPU work.
 
@@ -151,7 +152,7 @@ def _run_process_group(
     kwargs.pop("timeout", None)
     check = bool(kwargs.pop("check", False))
     interrupted_signal: int | None = None
-    previous_handlers: dict[int, object] = {}
+    previous_handlers: dict[int, Callable[[int, FrameType | None], object] | int] = {}
 
     def relay_interrupt(signum: int, _frame: object) -> None:
         nonlocal interrupted_signal
@@ -163,20 +164,27 @@ def _run_process_group(
             # signed generation deadline remains the safe fallback.
             pass
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        try:
-            previous_handlers[signum] = signal.getsignal(signum)
-            signal.signal(signum, relay_interrupt)
-        except ValueError:
-            for installed, handler in previous_handlers.items():
-                try:
-                    signal.signal(installed, handler)
-                except ValueError:
-                    pass
-            previous_handlers.clear()
-            break
+    def restore_handlers() -> None:
+        for installed, handler in previous_handlers.items():
+            try:
+                signal.signal(installed, handler)
+            except ValueError:
+                pass
+
     process: subprocess.Popen[str] | None = None
     try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            original = signal.getsignal(signum)
+            if original is None:
+                continue
+            try:
+                signal.signal(signum, relay_interrupt)
+            except ValueError:
+                # A worker thread cannot own process-wide signal handlers.
+                restore_handlers()
+                previous_handlers.clear()
+                break
+            previous_handlers[signum] = original
         process = subprocess.Popen(
             command,
             start_new_session=True,
@@ -197,11 +205,7 @@ def _run_process_group(
                 # while its worker cancels, proves queue idle, and recycles.
                 continue
     finally:
-        for signum, handler in previous_handlers.items():
-            try:
-                signal.signal(signum, handler)
-            except ValueError:
-                pass
+        restore_handlers()
     if process is None:
         raise RuntimeError("provider queue process did not start")
     completed = subprocess.CompletedProcess(
