@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import logging
 import copy
 import base64
@@ -23650,7 +23651,14 @@ def main() -> None:
             print(f"角色身份寫真 worker 失敗：{error}", file=sys.stderr, flush=True)
             raise SystemExit(1) from error
         return
-    server = CastleThreadingHTTPServer((args.host, args.port), Handler)
+    try:
+        server = CastleThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        print(f"Cannot start the Web UI: {args.host}:{args.port} is already in use. "
+              "Choose an unused port with --port or stop the other application.", file=sys.stderr)
+        raise SystemExit(1) from None
     colab_root = Path(os.environ.get("CASTLE_COLAB_ROOT", _CASTLE_DATA_HOME / "web-comfyui/colab"))
     from comfy_checkpoint_context import write_checkpoint_context
     write_checkpoint_context(globals(), colab_root)
