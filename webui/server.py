@@ -1197,7 +1197,7 @@ def _seed_field():
 # `fields` drives generic frontend form rendering; `requiredModels`/`requiredNodes`
 # drive readiness gating. Features with builder=None are visible but gated until
 # their models/nodes land on the box.
-FEATURES = [
+FEATURES: list[dict] = [
     {
         "id": "text2img",
         "studio": "image",
@@ -4253,8 +4253,8 @@ def reject_voice_hallucination_risks(text: str, label: str) -> None:
 
 def fallback_breath_groups(text: str, max_len: int) -> list[str]:
     text = normalize_voice_script(text)
+    chunks: list[str] = []
     if not _CJK_RE.search(text):
-        chunks: list[str] = []
         for part in re.split(r"(?<=[。？！.!?])\s*", text):
             part = part.strip()
             if not part:
@@ -4262,7 +4262,6 @@ def fallback_breath_groups(text: str, max_len: int) -> list[str]:
             chunks.extend(split_english_breath_group(part, VOICE_TTS_CHUNK_MAX_WORDS))
         return [c for c in chunks if c]
     parts = re.split(r"(?<=[。？！.!?])\s*", text)
-    chunks: list[str] = []
     for part in parts:
         part = part.strip()
         if not part:
@@ -4602,7 +4601,7 @@ def output_prefix(settings: dict, feature_id: str) -> str:
     return FEATURE_OUTPUT_PREFIXES.get(feature_id, f"Castle/{feature_id}")
 
 
-FEATURE_PRESETS = {
+FEATURE_PRESETS: dict[str, dict[str, dict[str, dict]]] = {
     "text2img": {
         "quality": {
             "fast": {"steps": 5},
@@ -6594,6 +6593,13 @@ def provider_fabric_h3_audit_source() -> dict[str, object]:
         return closed
 
 
+def ready_h3_contracts(audit: object) -> set[str]:
+    states = audit.get("contracts") if isinstance(audit, dict) else None
+    if not isinstance(states, dict):
+        return set()
+    return {key for key, ready in states.items() if isinstance(key, str) and ready is True}
+
+
 def minimax_h3_contract_ready(contract_id: str, *, force: bool = False, object_info: dict | None = None) -> bool:
     if contract_id not in H3_CONTRACTS:
         return False
@@ -6869,7 +6875,7 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         seed = normalize_seed(settings.get("seed"))
         chunk2_seed = (seed + 1) % (2**64)
 
-        graph = {
+        graph: dict[str, dict] = {
             "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors", "weight_dtype": "default"}},
             "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": "Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors", "strength_model": lora_strength}},
             "3": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": shift}},
@@ -7625,7 +7631,7 @@ AI_SISTER_PROFILE_SEEDS: dict[str, dict] = {}
 
 BESTIE_PROFILE_SEEDS: dict[str, dict] = {}
 
-CHARACTER_ACTION_CATALOG = [
+CHARACTER_ACTION_CATALOG: list[dict] = [
     {"id": "dance", "label": "跳舞", "group": "video", "intent": "用角色參考圖套到一段動作參考影片。", "needs": ["角色參考圖", "動作影片"]},
     {"id": "photoshoot", "label": "場景寫真", "group": "image", "intent": "使用該角色已驗證的寫真模組。", "needs": ["角色適用的造型與場景"]},
     {"id": "group-photo", "label": "合照 / 圖片混合", "group": "image", "intent": "使用該角色已驗證的合照模組。", "needs": ["角色圖", "其他參考圖"]},
@@ -7650,7 +7656,7 @@ CHARACTER_ACTION_BY_ID = {item["id"]: item for item in CHARACTER_ACTION_CATALOG}
 # Explicit result-detail entry points. A feature merely being installed never creates
 # a continuation button: it must be named here, survive current readiness checks, and
 # (for role actions) match trusted immutable output provenance plus a live capability.
-RESULT_CONTINUATION_RULES = [
+RESULT_CONTINUATION_RULES: list[dict] = [
     {
         "id": "generic.video-loop",
         "label": "影片循環",
@@ -9343,7 +9349,7 @@ def resolve_owned_provider_character_photoshoot(
         "_characterBaseModelSha256": CLIPMODE_SDXL_BASE_MODEL_SHA256,
         "_characterVisualClass": visual_class,
     }
-    context = {
+    context: dict[str, object] = {
         "id": character_id,
         "name": str(character.get("display_name") or character_id)[:160],
         "kind": "provider_character",
@@ -9482,7 +9488,7 @@ def normalize_output_provenance_receipt(receipt, require_signature: bool = True)
         issued_at = int(receipt.get("issuedAt") or 0)
     except (TypeError, ValueError):
         return None
-    normalized = {
+    normalized: dict = {
         "schema": str(receipt.get("schema") or ""),
         "authority": str(receipt.get("authority") or ""),
         "promptId": str(receipt.get("promptId") or "").strip(),
@@ -9548,7 +9554,7 @@ def normalize_minimax_h3_output_provenance_receipt(
         "revision": str(manifest.get("revision") or "").strip(),
         "sha256": str(manifest.get("sha256") or "").strip().lower(),
     }
-    normalized = {
+    normalized: dict = {
         "schema": str(receipt.get("schema") or ""),
         "authority": str(receipt.get("authority") or ""),
         "scope": str(receipt.get("scope") or ""),
@@ -11058,10 +11064,10 @@ def workflow_extra_data(
     action_id: str = "",
     variant_id: str = "",
 ) -> dict:
-    workflow = {"id": workflow_id}
+    workflow: dict[str, object] = {"id": workflow_id}
     if character:
         workflow["character"] = character
-    extra_data = {"extra_pnginfo": {"workflow": workflow}}
+    extra_data: dict[str, object] = {"extra_pnginfo": {"workflow": workflow}}
     if submitted_by:
         extra_data["submittedBy"] = {
             "email": normalize_email(str(submitted_by.get("email") or "")),
@@ -13279,7 +13285,7 @@ def _clipmode_photoshoot_sidecar(
     if not character_id or not submitted_email:
         raise ValueError("角色身份寫真作品歸屬資料無效")
     workflow = f"castle-{CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID}-web"
-    public_settings = {
+    public_settings: dict = {
         "prompt": str(settings.get("prompt") or "")[:4_000],
         "negative_prompt": str(settings.get("negative_prompt") or "")[:4_000],
         "effective_prompt": str(
@@ -14278,8 +14284,12 @@ def gallery_file_item(
         base_params["promptId"] = prompt_hint
     params = urllib.parse.urlencode(base_params)
     dl_params = urllib.parse.urlencode({**base_params, "dl": "1"})
-    sidecar_settings = (sidecar or {}).get("settings") if isinstance((sidecar or {}).get("settings"), dict) else {}
-    sidecar_raw_character = (sidecar or {}).get("character") if isinstance((sidecar or {}).get("character"), dict) else {}
+    sidecar_settings = (sidecar or {}).get("settings")
+    if not isinstance(sidecar_settings, dict):
+        sidecar_settings = {}
+    sidecar_raw_character = (sidecar or {}).get("character")
+    if not isinstance(sidecar_raw_character, dict):
+        sidecar_raw_character = {}
     sidecar_character = gallery_character_summary(sidecar_raw_character) or gallery_character_summary(sidecar_settings)
     sidecar_variant_id = str(
         (sidecar or {}).get("variantId")
@@ -14318,7 +14328,9 @@ def gallery_file_item(
     )
     folder_character = gallery_folder_character(subfolder)
     folder_action = gallery_folder_action(subfolder, filename)
-    raw_sidecar_action = (sidecar or {}).get("action") if isinstance((sidecar or {}).get("action"), dict) else {}
+    raw_sidecar_action = (sidecar or {}).get("action")
+    if not isinstance(raw_sidecar_action, dict):
+        raw_sidecar_action = {}
     sidecar_action = None
     if raw_sidecar_action.get("id") or raw_sidecar_action.get("label"):
         sidecar_action = {
@@ -18578,11 +18590,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("production preparation route is invalid")
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             profile_catalog = {profile.key: profile for profile in profiles}
             body = self.read_provider_json(128 * 1024)
@@ -18620,11 +18628,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("production preparation options route is invalid")
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             result = production_shot_preparation_options(
                 production_state_store(), actor.user_id, match.group(1), match.group(2),
                 profiles=runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts),
@@ -19006,11 +19010,7 @@ class Handler(BaseHTTPRequestHandler):
             canonical = bind_canonical_brief_characters(body, canonical_characters)
             draft = compile_brief_request(canonical)
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             runtime, actor = self._provider_runtime_actor()
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             rights_by_character = {}
@@ -19101,10 +19101,7 @@ class Handler(BaseHTTPRequestHandler):
             canonical = bind_canonical_brief_characters(brief, canonical_characters)
             draft = compile_brief_request(canonical)
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items() if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             runtime, actor = self._provider_runtime_actor()
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             rights_by_character = {}
@@ -19365,11 +19362,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_provider_json(8 * 1024)
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contracts = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contracts or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             result = prepare_asset_handoff(
                 runtime.store, actor.user_id, match.group(1), body,
                 runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts),
