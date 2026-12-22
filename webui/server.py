@@ -20931,29 +20931,36 @@ class Handler(BaseHTTPRequestHandler):
         user = self.current_user()
         is_admin = bool(user and user.get("role") == "admin")
 
-        def event_prompt_id(message: dict) -> str:
-            data = message.get("data")
-            if not isinstance(data, dict):
-                data = {}
-            for key in ("prompt_id", "promptId"):
-                value = data.get(key)
-                if value:
-                    return str(value)
-            return ""
-
-        def event_visible(raw: dict | str) -> bool:
-            if is_admin:
-                return True
+        def visible_event(raw):
             try:
                 message = json.loads(raw) if isinstance(raw, str) else raw
-            except json.JSONDecodeError:
-                return True
+            except (ValueError, RecursionError):
+                return None
             if not isinstance(message, dict):
-                return True
-            prompt_id = event_prompt_id(message)
-            if not prompt_id:
-                return True
-            return user_can_access_job(user, prompt_id, message, load_job_index())
+                return None
+            kind = message.get("type")
+            if not isinstance(kind, str) or kind.startswith("castle_"):
+                return None
+            if is_admin:
+                return message
+            data = message.get("data")
+            if not isinstance(data, dict):
+                return None
+            prompt_id = data.get("prompt_id", data.get("promptId"))
+            if prompt_id is None and kind == "status":
+                # Only the global queue count is public, never the upstream session id.
+                status = data.get("status")
+                info = status.get("exec_info") if isinstance(status, dict) else None
+                count = info.get("queue_remaining") if isinstance(info, dict) else None
+                if type(count) is int and count >= 0:
+                    return {"type": "status", "data": {"status": {"exec_info": {"queue_remaining": count}}}}
+                return None
+            if (not isinstance(prompt_id, str) or not prompt_id.strip()
+                    or data.get("promptId", prompt_id) != prompt_id):
+                return None
+            if user_can_access_job(user, prompt_id, None, load_job_index()):
+                return message
+            return None
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -20976,15 +20983,17 @@ class Handler(BaseHTTPRequestHandler):
                     preview = _preview_event(message, user)
                     if preview:
                         emit(preview)
-                elif event_visible(message):
-                    emit(message)
+                else:
+                    event = visible_event(message)
+                    if event is not None:
+                        emit(event)
         except (BrokenPipeError, ConnectionResetError):
             return
-        except Exception as error:
+        except Exception:
             try:
-                emit({"type": "castle_error", "data": {"error": str(error)}})
-            except Exception:
-                pass
+                emit({"type": "castle_error", "data": {"error": "工作監控連線中斷，請重新連線"}})
+            except (OSError, ValueError):
+                return
         finally:
             with _MONITOR_LOCK:
                 _MONITORS.pop(client_id, None)
