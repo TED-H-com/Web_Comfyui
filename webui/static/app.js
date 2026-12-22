@@ -13607,22 +13607,29 @@ function annotateServerJob(job) {
   };
 }
 
-function terminalTaskRows() {
-  const cutoff = Date.now() - ACTIVE_JOB_ERROR_TTL_MS;
+function selectTerminalTaskRows(history, queue, errors, annotate, cutoff) {
   const rows = new Map();
-  for (const job of [...terminalJobs, ...queueTerminalJobs]) {
-    const row = annotateServerJob(job);
+  function remember(candidate) {
+    const row = annotate(candidate);
     const timestamp = taskTimestampMs(row);
-    if (!job.promptId || !timestamp || timestamp < cutoff) continue;
-    rows.set(job.promptId, row);
+    if (candidate.promptId && timestamp && timestamp >= cutoff) {
+      rows.set(candidate.promptId, { row, timestamp });
+    }
   }
-  for (const error of queueRecentErrors) {
-    const row = annotateServerJob({ ...rows.get(error.promptId), ...error, state: "error" });
-    const timestamp = taskTimestampMs(row);
-    if (!error.promptId || !timestamp || timestamp < cutoff) continue;
-    rows.set(error.promptId, row);
+  for (const job of history) remember(job);
+  for (const job of queue) remember(job);
+  for (const error of errors) {
+    remember({ ...rows.get(error.promptId)?.row, ...error, state: "error" });
   }
-  return Array.from(rows.values()).sort((a, b) => taskTimestampMs(b) - taskTimestampMs(a)).slice(0, 20);
+  return Array.from(rows.values())
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 20)
+    .map((entry) => entry.row);
+}
+
+function terminalTaskRows() {
+  return selectTerminalTaskRows(terminalJobs, queueTerminalJobs, queueRecentErrors,
+    annotateServerJob, Date.now() - ACTIVE_JOB_ERROR_TTL_MS);
 }
 
 function taskTitle(job) {
