@@ -1,5 +1,4 @@
 """Test localized prerequisites for a first local image using loopback ComfyUI."""
-from playwright.sync_api import expect
 import pytest
 from fixtures.local_first_image import write_fixture_asset, MODEL_OPTIONS
 from test_compute_browser import compute_page
@@ -7,6 +6,8 @@ from test_compute_browser import compute_page
 @pytest.mark.parametrize("test_server", ["local_first_image"], indirect=True)
 @pytest.mark.parametrize("language,width", [("zh-Hant",390),("en",1440)])
 def test_local_requirements(compute_page, test_server, language, width):
+    from playwright.sync_api import expect
+
     page, errors=compute_page
     base,_,_=test_server
     upstream=test_server.first_image_comfy
