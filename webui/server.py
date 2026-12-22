@@ -7732,28 +7732,34 @@ def _clean_character_visual_class(raw: dict, kind: str) -> str:
 
 
 def _fast_json_copy(value):
-    t = type(value)
-    if t is dict:
-        res = {}
-        for k, v in value.items():
-            if type(k) is not str:
-                raise TypeError("strict")
-            res[k] = _fast_json_copy(v)
-        return res
-    if t is list:
-        return [_fast_json_copy(v) for v in value]
-    if t is str or t is int or t is float or t is bool or value is None:
+    kind = type(value)
+    if kind is dict:
+        result = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError
+            result[key] = _fast_json_copy(item)
+        return result
+    if kind is list:
+        return [_fast_json_copy(item) for item in value]
+    if kind is str or kind is float or kind is bool or value is None:
         return value
-    raise TypeError("strict")
+    if kind is int and value.bit_length() < 2100:
+        return value
+    raise TypeError
 
-def _json_copy(value):
+
+def _json_copy(value, *, strict=False):
     try:
         return _fast_json_copy(value)
     except (TypeError, RecursionError):
         pass
+    # Let the encoder decide on subclasses, key coercion, integer limits and cycles.
     try:
         return json.loads(json.dumps(value, ensure_ascii=False))
     except (TypeError, ValueError):
+        if strict:
+            raise
         return None
 
 
@@ -12678,7 +12684,7 @@ def _clipmode_photoshoot_attempt_graph(
     seed = _clipmode_photoshoot_attempt_seed(base_seed, attempt_index)
     # JSON round-tripping is also the canonical graph hashing representation;
     # it avoids sharing mutable nested input dictionaries between attempts.
-    attempt_graph = json.loads(json.dumps(graph, ensure_ascii=False))
+    attempt_graph = _json_copy(graph, strict=True)
     attempt_graph[sampler_id]["inputs"]["seed"] = seed
     attempt_graph[save_id]["inputs"]["filename_prefix"] = (
         f"Castle/{CLIPMODE_PHOTOSHOOT_STAGING_FOLDER}/"
@@ -12968,7 +12974,7 @@ def run_clipmode_photoshoot_worker(spec_path_value: str) -> dict:
                 attempt_graph = graph
                 attempt_seed = accepted_seed
                 active_prompt_id = job_id
-            attempt_extra_data = json.loads(json.dumps(extra_data, ensure_ascii=False))
+            attempt_extra_data = _json_copy(extra_data, strict=True)
             public = attempt_extra_data.get("castlePublicSettings")
             if isinstance(public, dict):
                 public["seed"] = attempt_seed
