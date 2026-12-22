@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import hashlib
+from itertools import groupby
 import json
 import math
 import os
@@ -238,16 +239,37 @@ class ComputePipeline:
                 'limits': json.loads(row['limits_json']) if row['limits_json'] is not None else spec['limits']}
 
     @staticmethod
+    def _step_state(row, spec, latest):
+        state = row['state']
+        if state == 'dispatching':
+            state = 'submission_uncertain'
+        if state == 'pending' and any(latest[dep]['state'] in {'closed_no_execution_evidence', 'closed_execution_outcome_unknown', 'quality_rejected', 'failed', 'rejected', 'cancelled'} for dep in spec['depends_on']):
+            state = 'blocked'
+        return state
+
+    @staticmethod
+    def _pipeline_state(parent, states):
+        if states == {'completed'}:
+            state = 'completed'
+        elif parent['cancel_requested']:
+            state = 'cancelled' if states <= TERMINAL | {'blocked'} else 'cancelling'
+        elif 'submission_uncertain' in states:
+            state = 'submission_uncertain'
+        elif states & {'preparing', 'queued', 'running', 'collecting', 'cancelling'}:
+            state = 'running'
+        elif states & {'closed_no_execution_evidence', 'closed_execution_outcome_unknown', 'quality_rejected', 'failed', 'rejected', 'cancelled', 'blocked'}:
+            state = 'blocked'
+        else:
+            state = 'queued'
+        return state
+
+    @staticmethod
     def _view(parent, latest, attempts):
         plan = json.loads(parent['plan_json'])
         rows, artifacts = [], []
         for index, spec in enumerate(plan['steps']):
             row = latest[spec['id']]
-            state = row['state']
-            if state == 'dispatching':
-                state = 'submission_uncertain'
-            if state == 'pending' and any(latest[dep]['state'] in {'closed_no_execution_evidence', 'closed_execution_outcome_unknown', 'quality_rejected', 'failed', 'rejected', 'cancelled'} for dep in spec['depends_on']):
-                state = 'blocked'
+            state = ComputePipeline._step_state(row, spec, latest)
             receipt = json.loads(row['receipt_json'])
             dependencies = json.loads(row['dependencies_json'])
             item = {'id': spec['id'], 'index': index, 'attempt': row['attempt'], 'request_id': row['request_id'],
@@ -266,19 +288,7 @@ class ComputePipeline:
             rows.append(item)
             if state == 'completed':
                 artifacts.extend({'step_id': spec['id'], **artifact} for artifact in item['artifacts'])
-        states = {row['state'] for row in rows}
-        if states == {'completed'}:
-            state = 'completed'
-        elif parent['cancel_requested']:
-            state = 'cancelled' if states <= TERMINAL | {'blocked'} else 'cancelling'
-        elif 'submission_uncertain' in states:
-            state = 'submission_uncertain'
-        elif states & {'preparing', 'queued', 'running', 'collecting', 'cancelling'}:
-            state = 'running'
-        elif states & {'closed_no_execution_evidence', 'closed_execution_outcome_unknown', 'quality_rejected', 'failed', 'rejected', 'cancelled', 'blocked'}:
-            state = 'blocked'
-        else:
-            state = 'queued'
+        state = ComputePipeline._pipeline_state(parent, {row['state'] for row in rows})
         return {'pipeline_id': parent['pipeline_id'], 'plan_hash': parent['plan_hash'], 'state': state,
                 'created_at': parent['created'], 'updated_at': parent['updated'],
                 'cancel_requested': bool(parent['cancel_requested']), 'steps': rows, 'artifacts': artifacts}
@@ -300,15 +310,25 @@ class ComputePipeline:
         """Internal worker inventory; do not expose owner IDs as a public API."""
         if type(limit) is not int or not 1 <= limit <= 100:
             _fail('工作清單筆數需為 1–100')
-        with self._db() as db:
-            rows = db.execute('SELECT owner,pipeline_id FROM compute_pipelines WHERE lease_token IS NULL OR lease_until<=? ORDER BY last_reconciled ASC,created ASC,owner,pipeline_id', (self.clock(),)).fetchall()
         result = []
-        for row in rows:
-            status = self.status(row['owner'], row['pipeline_id'])
-            if status['state'] not in {'completed', 'cancelled', 'blocked'}:
-                result.append(dict(row))
-                if len(result) >= limit:
-                    break
+        with self._db() as db:
+            # Ordered by attempt so a retry supersedes earlier terminal states.
+            rows = db.execute("""
+                SELECT p.owner, p.pipeline_id, p.cancel_requested, p.plan_json, a.step_id, a.state
+                  FROM compute_pipelines AS p JOIN compute_pipeline_attempts AS a
+                    ON a.owner=p.owner AND a.pipeline_id=p.pipeline_id
+                 WHERE p.lease_token IS NULL OR p.lease_until<=?
+                 ORDER BY p.last_reconciled, p.created, p.owner, p.pipeline_id, a.attempt
+            """, (self.clock(),))
+            for (owner, ident), attempts in groupby(rows, lambda r: (r['owner'], r['pipeline_id'])):
+                latest = {row['step_id']: row for row in attempts}
+                parent = next(iter(latest.values()))
+                steps = json.loads(parent['plan_json'])['steps']
+                states = {self._step_state(latest[step['id']], step, latest) for step in steps}
+                if self._pipeline_state(parent, states) not in {'completed', 'cancelled', 'blocked'}:
+                    result.append({'owner': owner, 'pipeline_id': ident})
+                    if len(result) == limit:
+                        break
         return result
 
     def _lease(self, owner, ident):
