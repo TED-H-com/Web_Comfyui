@@ -507,7 +507,7 @@ class Runner:
                 self.command(['git', '-C', str(dest), 'remote', 'add', 'origin', source['url']])
                 self.command(['git', '-C', str(dest), 'fetch', '--depth', '1', 'origin', source['revision']])
                 self.command(['git', '-C', str(dest), 'checkout', '--detach', source['revision']])
-            rev = subprocess.check_output(['git', '-C', str(dest), 'rev-parse', 'HEAD'], check=True, timeout=15).decode().strip()
+            rev = subprocess.check_output(['git', '-C', str(dest), 'rev-parse', 'HEAD'], timeout=15).decode().strip()
             if rev != source['revision']:
                 raise ValidationError('Runtime Git checkout differs from pinned revision')
         if not self.python.is_file():

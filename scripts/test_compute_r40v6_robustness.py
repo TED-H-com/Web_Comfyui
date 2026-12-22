@@ -209,7 +209,7 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
             (21237, '06fe851d07ff7cecfbe7a28a5897fef58bcb1823f2ccc46910292f28d7f42cf2'),
         ),
         'runner/remote_job.py': (
-            (45334, '7f4f38c6898c66c532100f656485edfdf00ae204c07c50cc2945a6b572c5d5e8'),
+            (45322, 'd0fb582709e43f56e96dde61ac177cf190020313971848c3054856a0123bed7e'),
             (45309, '24fe1f33cd185874b49d9daf6e1e844b977816e2d55d1f8de7cafc337c7bc4e2'),
         ),
     }
@@ -890,3 +890,32 @@ def test_session_worker_imports_with_its_own_runner(tmp_path):
         cwd=tmp_path, capture_output=True, text=True, timeout=15, check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_provision_checks_real_cached_checkout_before_package_install(tmp_path):
+    from unittest.mock import Mock
+    from scripts.colab_remote.remote_job import Runner, ValidationError
+
+    checkout = tmp_path / "runtime" / "ComfyUI"
+    checkout.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True, timeout=15)
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture"],
+                   check=True, timeout=15)
+    revision = subprocess.run([*git, "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True, timeout=15).stdout.strip()
+    runner = object.__new__(Runner)
+    runner.root = tmp_path
+    runner.python = tmp_path / "runtime" / "venv" / "bin" / "python"
+    runner.save = Mock()
+    runner.command = Mock(side_effect=RuntimeError("venv boundary"))
+    source = {"directory": "ComfyUI", "revision": "0" * 40}
+    runner.lock = {"templates": [], "git": [source]}
+    with pytest.raises(ValidationError, match="pinned revision"):
+        runner.provision()
+    runner.command.assert_not_called()
+    source["revision"] = revision
+    with pytest.raises(RuntimeError, match="venv boundary"):
+        runner.provision()
+    assert runner.command.call_args.kwargs["stage"] == "venv"
