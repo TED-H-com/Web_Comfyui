@@ -1323,6 +1323,7 @@ def content_addressed_key(output_sha256: str) -> str:
 def _authenticated_owner(context: object, required_scope: str) -> str:
     """Extract an owner only from the nominal post-authentication types."""
 
+    principal: ServicePrincipal | AuthorizedServiceRequest
     if type(context) is ServicePrincipal:
         principal = context
         owner = principal.principal_id
@@ -1918,7 +1919,7 @@ class PlatformSceneArtStore:
     @staticmethod
     def _job_request_tuple(row: sqlite3.Row | SceneArtJob) -> tuple[object, ...]:
         return tuple(
-            getattr(row, field) if type(row) is SceneArtJob else row[field]
+            row[field] if isinstance(row, sqlite3.Row) else getattr(row, field)
             for field in (
                 "job_id",
                 "request_id",

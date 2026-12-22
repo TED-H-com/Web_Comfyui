@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .platform_output_store import (
@@ -839,7 +840,8 @@ class PlatformOutputLifecycle:
                     "private CAS publication session is invalid"
                 )
             try:
-                validation = session.validate_prepared(prepared)
+                validate: Callable[[PreparedOutput], object] = session.validate_prepared
+                validation = validate(prepared)
             except GeneratedOutputStoreError as error:
                 raise OutputLifecycleConsistencyError(
                     "private CAS rejected prepared output authority"

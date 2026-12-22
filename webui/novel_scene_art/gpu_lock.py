@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import errno
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -14,9 +16,9 @@ from types import TracebackType
 
 from .errors import SceneArtError, fail
 from .secure_path import close_descriptors, open_absolute_directory
-try:
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from ..config_env import default_gpu_lock
-except ImportError:  # server.py also supports top-level webui modules
+else:  # server.py also supports top-level webui modules
     from config_env import default_gpu_lock
 
 

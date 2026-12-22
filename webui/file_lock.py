@@ -7,11 +7,11 @@ This primitive does not replace callers' platform-specific path/ACL checks.
 from __future__ import annotations
 
 import errno
-import os
+import sys
 
 LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
 
-if os.name == 'nt':
+if sys.platform == 'win32':
     import portalocker
 
     def flock(descriptor: int, operation: int) -> None:
