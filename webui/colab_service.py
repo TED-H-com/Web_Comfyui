@@ -27,7 +27,7 @@ import time
 import uuid
 
 logger = logging.getLogger(__name__)
-_unreadable_job_ids = set()
+_unreadable_job_ids: set[tuple[str, object]] = set()
 _unreadable_job_ids_lock = threading.Lock()
 
 def _safe_warning(message, *args):

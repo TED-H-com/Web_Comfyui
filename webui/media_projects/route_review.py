@@ -28,7 +28,7 @@ def _hash(value: object) -> str:
 
 
 def _profile_reason_codes(profile: VariantProfile) -> list[str]:
-    reasons = []
+    reasons: list[str] = []
     if profile.execution_ready:
         return reasons
     if profile.execution_basis == EXECUTION_BASIS_TECHNICAL_COMPATIBILITY:

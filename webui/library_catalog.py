@@ -51,8 +51,8 @@ class LibraryCatalog:
         self.db = Path(db)
         self.roots = {key: Path(value).resolve() for key, value in roots.items()}
         self.db.parent.mkdir(parents=True, exist_ok=True)
-        self._query_cache = {}
-        self._facet_cache = {}
+        self._query_cache: dict[tuple, dict] = {}
+        self._facet_cache: dict[tuple, dict | list] = {}
         with self.connect() as c:
             c.executescript('''
                 PRAGMA journal_mode=WAL;
@@ -311,7 +311,7 @@ class LibraryCatalog:
                              [*args, min(96, max(1, limit)), max(0, offset)]).fetchall()
             facet_key = (versions, owner, character, kind, include_hidden)
             facets = self._facet_cache.get(facet_key)
-            if facets is None:
+            if not isinstance(facets, dict):
                 facets = {key: [] for key in FACETS}
                 names = ','.join('?' for _ in FACETS)
                 for row in c.execute(f'''SELECT j.key,j.value,count(DISTINCT {group}) AS count

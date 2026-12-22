@@ -1873,7 +1873,7 @@ def _collect_outputs(ctx: StageContext, stage: str) -> list[NamedOutput]:
         if not isinstance(data, dict):
             raise NativeStageError("peer beats must be an object")
         outputs = [NamedOutput("peer_beats", beats_path)]
-        rows = []
+        rows: list[dict] = []
         for key in sorted((key for key in data if str(key).isdigit()), key=int):
             beat = data[key]
             if not isinstance(beat, dict) or not isinstance(beat.get("reactors"), list):

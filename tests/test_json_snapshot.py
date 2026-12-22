@@ -15,7 +15,7 @@ class Mode(IntEnum):
 
 
 class Unsupported(Enum):
-    DATA = {"nested":[]}
+    DATA = {"nested": [1]}
 
 
 def test_json_graph_preserves_the_encoder_contract():

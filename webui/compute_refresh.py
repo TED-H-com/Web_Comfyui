@@ -5,7 +5,7 @@ from weakref import WeakValueDictionary
 
 
 _guard = threading.Lock()
-_locks = WeakValueDictionary()
+_locks: "WeakValueDictionary[tuple[str, str, str], threading.RLock]" = WeakValueDictionary()
 
 
 def request_lock(path, owner, request_id):

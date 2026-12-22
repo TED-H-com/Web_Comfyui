@@ -55,7 +55,7 @@ def instruction(**extras) -> dict:
 
 class FakeClient:
     def __init__(self) -> None:
-        self.calls = []
+        self.calls: list[tuple] = []
 
     def submit(self, intent, decision, job, *, client_request_id, quote):
         self.calls.append((intent, decision, job, client_request_id, quote))

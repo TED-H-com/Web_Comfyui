@@ -950,7 +950,7 @@ def _verify_reel_candidate(
     actual_task_keys = set(tasks_by_key)
     missing_task_keys = expected_task_keys - actual_task_keys
     extra_task_keys = actual_task_keys - expected_task_keys
-    ignored_extra_task_keys = frozenset()
+    ignored_extra_task_keys: frozenset[str] = frozenset()
     if missing_task_keys:
         _fail("topology_mismatch", "executed task set differs from the canonical Reel graph")
     if extra_task_keys:

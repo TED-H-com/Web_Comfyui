@@ -374,7 +374,7 @@ class Bridge:
         self.identity_path = account / "identity.json"
         self.pending_path = account / "pending_login.json"
         self.runtime_dir = private_directory(str(account / "runtimes"))
-        self.secrets = []
+        self.secrets: list[str] = []
         self._client = None
 
     @property

@@ -4665,7 +4665,7 @@ FEATURE_PRESETS = {
 }
 
 
-CHARACTER_VISUAL_CLASS_PRESET_HINTS = {
+CHARACTER_VISUAL_CLASS_PRESET_HINTS: dict[str, dict[str, list]] = {
     "anime": {},
     "realistic": {},
     "illustration": {},
@@ -5903,7 +5903,7 @@ def extract_pptx_notes_segments(raw: bytes) -> dict:
     ns_p = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
     ns_r = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
     ns_a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-    segments = []
+    segments: list[dict] = []
     skipped = []
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         presentation = ElementTree.fromstring(_pptx_xml_bytes(zf, "ppt/presentation.xml"))
@@ -7621,9 +7621,9 @@ SIGN_LABELS = {
     "pisces": "雙魚座",
 }
 
-AI_SISTER_PROFILE_SEEDS = {}
+AI_SISTER_PROFILE_SEEDS: dict[str, dict] = {}
 
-BESTIE_PROFILE_SEEDS = {}
+BESTIE_PROFILE_SEEDS: dict[str, dict] = {}
 
 CHARACTER_ACTION_CATALOG = [
     {"id": "dance", "label": "跳舞", "group": "video", "intent": "用角色參考圖套到一段動作參考影片。", "needs": ["角色參考圖", "動作影片"]},
@@ -8025,7 +8025,7 @@ def finalize_character_capabilities(
     exact_visual_class = normalized_visual_class(character.get("visualClass"))
     if exact_visual_class == "unknown" and capabilities:
         raise RuntimeError("尚未分類角色不可發布 capability")
-    seen = {"actionId": set(), "featureId": set(), "variantId": set()}
+    seen: dict[str, set[str]] = {"actionId": set(), "featureId": set(), "variantId": set()}
     result = []
     for raw in capabilities:
         item = apply_character_capability_runtime(character, raw, runtime)
@@ -9977,7 +9977,7 @@ def _clean_character(raw: dict, fallback_id: str | None = None) -> dict:
     if visibility not in ("official", "private"):
         visibility = "private" if owner_email or character_type == "experimental" else "official"
     now = time.time()
-    item = {
+    item: dict[str, object] = {
         "id": cid,
         "name": name,
         "kind": kind,
@@ -14632,7 +14632,7 @@ def gallery_snapshot_items(items: list[dict], limit: int, balanced: bool = False
     groups: dict[str, list[dict]] = {}
     for item in ordered:
         groups.setdefault(str(item.get("kind") or ""), []).append(item)
-    selected = []
+    selected: list[dict] = []
     offset = 0
     while len(selected) < limit:
         added = False
@@ -15101,7 +15101,7 @@ def history_error_items(history: dict, limit: int = 8) -> list[dict]:
         prompt = item.get("prompt") or []
         meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
         workflow = (((meta.get("extra_pnginfo") or {}).get("workflow") or {}).get("id") or "")
-        message = next(
+        message: dict = next(
             (m[1] for m in reversed(status.get("messages") or []) if m and m[0] == "execution_error"),
             {},
         )
@@ -16462,7 +16462,7 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
             options[key] = value
         elif isinstance(value, str) and 0 < len(value) <= 100 and "\x00" not in value:
             options[key] = value
-    characters = []
+    characters: list[dict] = []
     for item in intent.get("characters") if isinstance(intent.get("characters"), list) else []:
         if not isinstance(item, dict) or len(characters) >= 16:
             continue
@@ -16543,7 +16543,7 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} - {fmt % args}")
 
     def read_chunked_body(self, max_bytes: int) -> bytes:
-        chunks = []
+        chunks: list[bytes] = []
         total = 0
         while True:
             try:
@@ -22077,7 +22077,7 @@ class Handler(BaseHTTPRequestHandler):
             if direct is None:
                 return False
             access_metadata = None
-            access_index = None
+            access_index: dict | None = None
             if direct_found and direct_data is not None:
                 owner_email = direct_sidecar_owner_email(direct_found[0], direct_data, prompt_id)
                 access_metadata = {"submittedBy": {"email": owner_email}} if owner_email else {}

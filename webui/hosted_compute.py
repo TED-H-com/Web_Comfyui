@@ -50,7 +50,7 @@ SUFFIX = {'.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image',
           '.wav': 'audio', '.mp3': 'audio', '.flac': 'audio', '.m4a': 'audio'}
 WARNING = '費用依設定的估計值檢查；供應商未提供已驗證的單項帳單硬上限，取消前的運算仍可能收費。'
 logger = logging.getLogger(__name__)
-_HOSTED_TICK_LOGGED = set()
+_HOSTED_TICK_LOGGED: set[str] = set()
 
 def _safe_log(message, *args):
     try:

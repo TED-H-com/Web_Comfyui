@@ -10,7 +10,7 @@ from .readiness import entries, save
 from .contracts import number
 
 _offsets=(300,900,1800,3600)
-_workers=set()
+_workers: set[tuple[str, str]] = set()
 _lock=threading.Lock()
 
 def monitor_jobs(journal,owner):

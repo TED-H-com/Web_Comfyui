@@ -15,7 +15,7 @@ from pathlib import Path
 
 from library_catalog import FACETS, LibraryCatalog, file_signature
 
-_stores = {}
+_stores: dict[tuple, LibraryCatalog] = {}
 _lock = threading.Lock()
 _thumb_slots = threading.Semaphore(3)
 _worker_started = False
