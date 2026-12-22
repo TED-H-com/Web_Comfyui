@@ -12,7 +12,7 @@ from typing import Any, Mapping
 
 from provider_fabric.models import CapabilityKind
 
-from .contracts import DialogueMode, ProductionPack, RouteVariant, ShotSpec
+from .contracts import DialogueMode, EntitySpec, EvidenceItem, ProductionPack, RouteVariant, SceneSpec, ShotSpec
 from .lint import GateReport, lint_production_pack
 from .prompt_contract import compile_shot_prompt
 
@@ -425,20 +425,27 @@ def _task(
     )
 
 
-def _shot_source(pack: ProductionPack, shot: ShotSpec) -> tuple[dict[str, Any], str]:
-    entities = {item.entity_id: item for item in pack.entities}
-    scenes = {item.scene_id: item for item in pack.scenes}
-    evidence = {item.evidence_id: item for item in pack.evidence}
-    routes = {item.route_variant_id: item for item in pack.route_variants}
+@dataclass(frozen=True)
+class _PackIndex:
+    entities: Mapping[str, EntitySpec]
+    scenes: Mapping[str, SceneSpec]
+    evidence: Mapping[str, EvidenceItem]
+    routes: Mapping[str, RouteVariant]
+
+
+def _shot_source(pack: ProductionPack, shot: ShotSpec, index: _PackIndex) -> tuple[dict[str, Any], str]:
     evidence_ids = set(shot.evidence_ids)
     for claim in shot.factual_claims:
         evidence_ids.update(claim.evidence_ids)
     for entity_id in shot.entity_ids:
-        entity = entities[entity_id]
+        entity = index.entities[entity_id]
         evidence_ids.update(entity.consent_evidence_ids)
     route_ids = shot.eligible_visual_variant_ids + shot.eligible_voice_variant_ids
     for route_id in route_ids:
-        evidence_ids.add(routes[route_id].execution_evidence_id)
+        binding = index.routes[route_id].execution_evidence_id
+        if binding is None:
+            raise ValueError("route execution evidence is required")
+        evidence_ids.add(binding)
     source = {
         "project_output": {
             "language": pack.project.language,
@@ -447,21 +454,20 @@ def _shot_source(pack: ProductionPack, shot: ShotSpec) -> tuple[dict[str, Any], 
             "usage_scope": pack.project.usage_scope.value,
             "quality_tier": pack.project.quality_tier,
         },
-        "scene": scenes[shot.scene_id].to_dict(),
+        "scene": index.scenes[shot.scene_id].to_dict(),
         "shot": shot.to_dict(),
-        "entities": [entities[item].to_dict() for item in shot.entity_ids],
-        "evidence": [evidence[item].to_dict() for item in sorted(evidence_ids)],
-        "routes": [routes[item].to_dict() for item in route_ids],
+        "entities": [index.entities[item].to_dict() for item in shot.entity_ids],
+        "evidence": [index.evidence[item].to_dict() for item in sorted(evidence_ids)],
+        "routes": [index.routes[item].to_dict() for item in route_ids],
     }
     return source, _stable_hash(source)
 
 
-def _shot_plan(pack: ProductionPack, shot: ShotSpec) -> ShotRunPlan:
-    route_map = {item.route_variant_id: item for item in pack.route_variants}
-    source, source_hash = _shot_source(pack, shot)
+def _shot_plan(pack: ProductionPack, shot: ShotSpec, index: _PackIndex) -> ShotRunPlan:
+    source, source_hash = _shot_source(pack, shot, index)
     bindings = tuple(
-        [ProviderBinding.from_route("visual", route_map[item]) for item in shot.eligible_visual_variant_ids]
-        + [ProviderBinding.from_route("voice", route_map[item]) for item in shot.eligible_voice_variant_ids]
+        [ProviderBinding.from_route("visual", index.routes[item]) for item in shot.eligible_visual_variant_ids]
+        + [ProviderBinding.from_route("voice", index.routes[item]) for item in shot.eligible_voice_variant_ids]
     )
     prompt_contract = compile_shot_prompt(pack, shot)
     common = {
@@ -687,7 +693,14 @@ def compile_project(pack: ProductionPack) -> CompiledProject:
         codes = ", ".join(sorted({finding.code for finding in gate_report.fails}))
         raise ValueError(f"production pack failed pre-spend gate: {codes}")
 
-    shot_runs = tuple(_shot_plan(pack, shot) for shot in sorted(pack.shots, key=lambda item: (item.scene_id, item.ordinal, item.shot_id)))
+    index = _PackIndex(
+        entities={item.entity_id: item for item in pack.entities},
+        scenes={item.scene_id: item for item in pack.scenes},
+        evidence={item.evidence_id: item for item in pack.evidence},
+        routes={item.route_variant_id: item for item in pack.route_variants},
+    )
+    ordered = sorted(pack.shots, key=lambda item: (item.scene_id, item.ordinal, item.shot_id))
+    shot_runs = tuple(_shot_plan(pack, shot, index) for shot in ordered)
     pack_ref = {"project_id": pack.project.project_id, "production_pack_hash": pack.content_hash}
     parent: list[ProjectTask] = [
         _task(
