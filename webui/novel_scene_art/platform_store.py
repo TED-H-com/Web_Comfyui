@@ -4294,19 +4294,6 @@ class PlatformSceneArtStore:
                 if materialization_hold is not None:
                     raise SceneArtOutputAckConflict()
 
-            tombstones = connection.execute(
-                f"""SELECT t.{_TOMBSTONE_COLUMNS.replace(',', ',t.')}
-                    FROM scene_art_output_tombstones AS t
-                    JOIN scene_art_jobs AS j
-                      ON j.owner_principal=t.owner_principal
-                     AND j.job_id=t.job_id
-                     AND j.output_sha256=t.output_sha256
-                     AND j.output_version=t.output_version
-                    WHERE t.owner_principal=? AND t.output_sha256=?
-                      AND j.output_storage_incarnation=?
-                    ORDER BY t.acknowledged_at,t.job_id""",
-                (owner, digest, incarnation),
-            ).fetchall()
             replayed = retained.state == "deleted"
             if retained.state == "delete_pending":
                 changed = connection.execute(

@@ -937,8 +937,6 @@ class ColabService:
             if state.get('cancel_requested'):
                 self.update(job_id,phase='cancelled',released=True)
                 return
-            with self.db() as db:
-                owner=db.execute('SELECT owner FROM jobs WHERE id=?',(job_id,)).fetchone()[0]
             if state.get('session_id'):
                 session=self.sessions.get(state['session_id'])
                 if session['phase']=='closed':
