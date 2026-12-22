@@ -201,3 +201,13 @@ def test_router_never_echoes_unreviewed_alias_fields():
     assert 'private_provider_field' not in str(r)
     value['model_aliases'][0]['target_name']='not-reviewed'
     with pytest.raises(ComputeUncertain):_public_receipt(value)
+
+
+@pytest.mark.parametrize('payload', [None, [], {'assets': None}, {'assets': [None]}, {'assets': [{}]}])
+def test_invalid_inventory_never_admits_a_model(alias_bundle, payload):
+    from compute_parity.cloud_inventory import private_aliases
+    plan = compile_request(alias_bundle, 'comfy_cloud', request_id=oid())
+    allowed, records = private_aliases(
+        alias_bundle, plan['probe_graph'], NS(request=lambda *args: payload),
+    )
+    assert not allowed and records[0]['verification'] == 'missing_or_unverified'
