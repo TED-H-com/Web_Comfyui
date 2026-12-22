@@ -1957,6 +1957,46 @@ def staged_input_name(kind: str, slot: str, original_name: str, content_type: st
     return prefix + stem[:200 - len(prefix) - len(extension)] + extension
 
 
+_UPLOAD_TYPES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+    ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".m4v": "video/mp4",
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+    ".aac": "audio/aac", ".ogg": "audio/ogg", ".oga": "audio/ogg",
+    ".flac": "audio/flac", ".opus": "audio/ogg",
+}
+
+
+def validate_media_upload(raw: bytes, name: str, content_type: str) -> tuple[str, str]:
+    from io import BytesIO
+
+    if not raw:
+        raise RequestBodyError("Upload body is empty")
+    path = Path(name.replace("\\", "/"))
+    if path.is_absolute() or ".." in path.parts or "\x00" in name:
+        raise ValueError("Invalid upload path")
+    mime = content_type.lower().strip()
+    suffix = path.suffix.lower() or mimetypes.guess_extension(mime) or ""
+    expected = _UPLOAD_TYPES.get(suffix)
+    if not expected:
+        raise ValueError("Disallowed file extension")
+    aliases = {"audio/x-wav": "audio/wav", "audio/x-m4a": "audio/mp4", "audio/mp3": "audio/mpeg",
+               "audio/x-flac": "audio/flac", "image/jpg": "image/jpeg", "video/x-m4v": "video/mp4"}
+    if mime == "audio/webm" and suffix == ".webm":
+        expected = mime
+    if aliases.get(mime, mime) not in ("", "application/octet-stream", expected):
+        raise ValueError("Media type does not match filename")
+    if expected.startswith("image/"):
+        from PIL import Image
+
+        with Image.open(BytesIO(raw)) as image:
+            if Image.MIME.get(image.format or "") != expected:
+                raise ValueError("Image does not match filename")
+            image.verify()
+    return path.name or "upload", expected
+
+
 def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> str:
     if len(raw) > MAX_UPLOAD_DECODED:
         raise RequestTooLarge("Upload exceeds size limit")
@@ -1974,7 +2014,8 @@ def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> 
 
 def save_uploaded_file(file_info: dict, slot: str) -> str:
     raw, content_type = decode_data_url(str(file_info.get("dataUrl") or ""))
-    return save_uploaded_bytes(raw, str(file_info.get("name") or ""), content_type, slot)
+    name, mime = validate_media_upload(raw, str(file_info.get("name") or ""), content_type)
+    return save_uploaded_bytes(raw, name, mime, slot)
 
 
 def sniff_experimental_image(raw: bytes) -> tuple[str, str]:
@@ -22842,10 +22883,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 slot = re.sub(r"[^a-z0-9_-]+", "", str((params.get("slot") or [""])[0]).lower())[:32] or "file"
                 encoded_name = str(self.headers.get("X-Castle-Filename") or (params.get("name") or [""])[0] or "upload")
-                original_name = Path(urllib.parse.unquote(encoded_name)).name
                 raw = self.read_body(MAX_UPLOAD_DECODED)
-                if not raw:
-                    raise RequestBodyError("Upload body is empty")
+                original_name, content_type = validate_media_upload(raw, urllib.parse.unquote(encoded_name), content_type)
                 filename = save_uploaded_bytes(raw, original_name, content_type, slot)
             record_input_upload_owner(filename, self.current_user())
             self.send_json({"ok": True, "filename": filename, "name": original_name or filename})
