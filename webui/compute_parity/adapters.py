@@ -125,7 +125,8 @@ class RunningHubNative:
         try:
             value=observer()
             if number(value):return {'at':time.time(),'unit':'POINT','value':value,'account':self.transport.fingerprint}
-        except Exception:pass
+        except Exception:
+            return None
         return None
     def _close_uncertain(self,owner,job,snapshot):
         now=time.time();submitted=job.get('submitted_at',job['created_at'])

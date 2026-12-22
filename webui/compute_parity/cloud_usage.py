@@ -7,11 +7,25 @@ def observe(transport):
               'source': '/api/billing/usage/timeseries', 'reporting_may_lag': True}
     try:
         response = transport.request('GET', result['source'])
-        summary = response.get('summary') or {}; balance = summary.get('balance') or {}
-        # Documented API: spend_micros is USD micros, balance *_micros is cents.
-        if balance.get('currency') == 'USD':
-            value = balance.get('amount_cents', balance.get('amount_micros'))
-            if number(value): result.update(status='observed', balance_usd_cents=value)
-        if number(summary.get('spend_micros')):result['workspace_spend_usd_micros']=summary['spend_micros']
-    except Exception:pass
+    except Exception:
+        return result
+    summary = response.get('summary') if isinstance(response, dict) else None
+    if not isinstance(summary, dict):
+        return result
+    # Spend and balance use different units and are independently optional.
+    balance = summary.get('balance')
+    if isinstance(balance, dict) and balance.get('currency') == 'USD':
+        value = balance.get('amount_cents', balance.get('amount_micros'))
+        if _amount(value):
+            result.update(status='observed', balance_usd_cents=value)
+    spend = summary.get('spend_micros')
+    if _amount(spend):
+        result['workspace_spend_usd_micros'] = spend
     return result
+
+
+def _amount(value):
+    try:
+        return number(value)
+    except OverflowError:
+        return False

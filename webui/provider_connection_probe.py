@@ -40,7 +40,7 @@ def probe_key(provider, reference, *, transport=None):
             if not error:
                 balances = [{'unit':'credits','value':loads_credit_balance_response(raw).available_credits}]
         except Exception:
-            pass  # Unknown balance remains unknown; valid identity is separate.
+            return {'connected': True, 'balances': []}  # The account probe succeeded.
         return {'connected':True, 'balances':balances}
     finally:
         key = ''

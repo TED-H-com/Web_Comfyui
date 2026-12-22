@@ -211,3 +211,20 @@ def test_invalid_inventory_never_admits_a_model(alias_bundle, payload):
         alias_bundle, plan['probe_graph'], NS(request=lambda *args: payload),
     )
     assert not allowed and records[0]['verification'] == 'missing_or_unverified'
+
+
+@pytest.mark.parametrize("bad", [None, [], "invalid", True, -1, 10**400, float("inf")])
+def test_workspace_counters_are_independent_and_never_imply_job_cost(bad):
+    from compute_parity.cloud_usage import observe
+
+    summary = {"balance": {"currency": "USD", "amount_cents": bad}, "spend_micros": 0}
+    transport = NS(request=lambda *args: {"summary": summary})
+    result = observe(transport)
+    assert result["workspace_spend_usd_micros"] == 0
+    assert result["status"] == "unavailable" and "balance_usd_cents" not in result
+    summary["balance"] = bad
+    assert observe(transport)["workspace_spend_usd_micros"] == 0
+    summary.update(balance={"currency": "USD", "amount_cents": 10}, spend_micros=bad)
+    result = observe(transport)
+    assert result["balance_usd_cents"] == 10
+    assert "workspace_spend_usd_micros" not in result and "actual_cost" not in result
