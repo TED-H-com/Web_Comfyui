@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 from pathlib import Path
@@ -213,16 +214,30 @@ class PipelineExecution:
             self._wake.set()
 
     def _loop(self):
+        logger = logging.getLogger(__name__)
+        read_failures = 0
+        item_warning = False
         while True:
+            delay = 5
             try:
-                for work in self.engine.work_items(limit=50):
+                items = self.engine.work_items(limit=50)
+            except Exception:
+                # A failed inventory read cannot establish that dispatch is safe.
+                if not read_failures:
+                    logger.warning("Pipeline inventory unavailable. Delaying reconciliation.")
+                delay = min(60, 5 * 2 ** read_failures)
+                read_failures = min(4, read_failures + 1)
+            else:
+                read_failures = 0
+                failed = False
+                for work in items:
                     try:
                         self.engine.tick(work['owner'], work['pipeline_id'], max_steps=4)
                     except Exception:
-                        # Authorization/status failures never trigger another
-                        # submission. Keep the original durable identity.
-                        continue
-            except Exception:
-                pass
-            self._wake.wait(5)
+                        # Keep identity and receipts in the journal. Never log request data.
+                        failed = True
+                if failed and not item_warning:
+                    logger.warning("Pipeline reconciliation deferred for one or more jobs.")
+                item_warning = failed
+            self._wake.wait(delay)
             self._wake.clear()
