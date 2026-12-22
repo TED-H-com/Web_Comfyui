@@ -6,6 +6,7 @@ import copy
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -87,7 +88,7 @@ def _make_valid_final_set(base_app_guide: dict):
     extra_audio_run = {'id': 'test-male-audio-run', 'status': 'success', 'engine': 'VoxCPM2', 'device': 'CPU'}
     prov = {**prov, 'audio_runs': [*audio_runs, extra_audio_run]}
 
-    data = {
+    data: dict[str, Any] = {
         'schema_version': 1,
         'status': 'final',
         'subjects': [
@@ -925,3 +926,10 @@ def test_rules10_11_12_13_final_validation():
         app_guide=ctx['app_guide'],
     )
     assert any("listed subject 'real-m' missing displayed character-voice case" in err for err in errs)
+
+def test_prepared_voice_requires_transcript(monkeypatch):
+    import pytest
+    from scripts import prepared_demo_catalog as catalog
+    monkeypatch.setitem(catalog.VOICE_TRACKS["warm-welcome"], "transcript", None)
+    with pytest.raises(ValueError, match="warm-welcome"):
+        catalog.transcript("warm-welcome")

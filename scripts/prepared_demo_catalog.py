@@ -29,8 +29,15 @@ def example(zh, en, prompt, prompt_en, output, *, inputs=(), prefill=None,
 STYLE_VOICES = ['warm-welcome', 'game-cheer', 'gentle-story', 'mature-announcement', 'english-welcome']
 VOICE_SOURCE_ZH = '音檔以 VoxCPM2 在 CPU 實際合成，使用原創成年女聲描述；沒有真人參考錄音。'
 VOICE_SOURCE_EN = 'Audio was actually synthesized by VoxCPM2 on CPU from original adult female voice descriptions, without real-person reference recordings.'
-welcome = VOICE_TRACKS['warm-welcome']['transcript']
-slide_text = '\n\n'.join(VOICE_TRACKS[slug]['transcript'] for slug in ['slide-one', 'slide-two', 'slide-three'])
+def transcript(slug):
+    value = VOICE_TRACKS[slug]['transcript']
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing transcript for {slug}")
+    return value
+
+
+welcome = transcript('warm-welcome')
+slide_text = '\n\n'.join(transcript(slug) for slug in ['slide-one', 'slide-two', 'slide-three'])
 
 PREPARED_DEMOS = {
     'voice-speak': example('女聲打字即說：迎賓、元氣與故事', 'Female speech: greeting, energy and storytelling',

@@ -484,12 +484,12 @@ def validate_demo_set(
                 audio_ids = case.get('audio')
                 if isinstance(audio_ids, list):
                     for aid in audio_ids:
-                        amat = materials_by_id.get(aid) if isinstance(aid, str) else None
-                        if amat is None:
+                        audio_material = materials_by_id.get(aid) if isinstance(aid, str) else None
+                        if audio_material is None:
                             expected_outputs = None
                             break
                         expected_outputs.append({
-                            'file': amat['file'],
+                            'file': audio_material['file'],
                             'kind': 'audio',
                             'poster': None,
                             'thumb': None,
@@ -525,7 +525,7 @@ def validate_demo_set(
             vmat = materials_by_id.get(voice_id) if isinstance(voice_id, str) else None
             if vmat is None or vmat.get('kind') != 'audio' or vmat.get('library') is not True:
                 errors.append(f'voice-speak case {cid}.settings.voiceId {voice_id!r} must be an audio material with library=true')
-            elif settings.get('sampleText') != vmat.get('transcript'):
+            elif not isinstance(settings, dict) or settings.get('sampleText') != vmat.get('transcript'):
                 errors.append(f'voice-speak case {cid}.settings.sampleText must equal voiceId material transcript')
 
     # Rules 10, 11, 12, 13: final validation only
