@@ -4,9 +4,11 @@ import hashlib
 import math
 import uuid
 from pathlib import Path
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .native_contracts import validate_bundle, voice_gate, compile_request
-except ImportError:
+else:
     from native_contracts import validate_bundle, voice_gate, compile_request
 
 def validate_native_manifest(manifest, job_dir, check_files=True):

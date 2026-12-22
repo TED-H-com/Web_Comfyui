@@ -15,10 +15,12 @@ import time
 import urllib.request
 import urllib.error
 import zipfile
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .native_contracts import canonical, compile_request, dependency_probe
     from .native_schema import validate_native_manifest
-except ImportError:
+else:
     from native_contracts import canonical, compile_request, dependency_probe
     from native_schema import validate_native_manifest
 
