@@ -51,7 +51,10 @@ def digest(payload: bytes) -> str:
 
 
 def validate(payload: bytes, source: dict[str, object]) -> None:
-    expected_bytes = int(source["bytes"])
+    size = source["bytes"]
+    if type(size) is not int and not (isinstance(size, str) and size.isdecimal()):
+        raise RuntimeError("Invalid workflow byte count")
+    expected_bytes = int(size)
     expected_hash = str(source["sha256"])
     if len(payload) != expected_bytes:
         raise RuntimeError(
