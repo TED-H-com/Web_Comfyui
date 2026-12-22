@@ -573,7 +573,7 @@ def generate_batch_segment(
     candidates = max(0, int(args.candidates or 0))
     total = candidates if candidates > 0 else max_attempts
     fixed_candidates = candidates > 0
-    attempt_paths: list[Path] = []
+    attempt_paths = []
     gate_attempts = []
     accepted_path = None
     best_path = None
