@@ -3489,20 +3489,25 @@ def _extract_reel_snapshot_bundle(
         ):
             raise ValueError(f"{field} has the wrong native stage producer")
     bundle = resolved["path"]
-    try:
-        archive = tarfile.open(bundle, "r:*")
-    except (OSError, tarfile.TarError) as error:
-        raise ValueError(f"{field} is not a valid Reel snapshot bundle") from error
-    with archive:
-        members = archive.getmembers()
-        if len(members) < 2 or len(members) > 4096:
-            raise ValueError(f"{field} has an invalid member count")
-        by_name = {}
-        for member in members:
-            name = _safe_bundle_relative(member.name, f"{field} member")
-            if name in by_name or not member.isreg() or member.issym() or member.islnk():
-                raise ValueError(f"{field} contains duplicate or non-regular members")
-            by_name[name] = member
+    with ExitStack() as stack:
+        try:
+            archive = stack.enter_context(tarfile.open(bundle, "r:*"))
+            by_name: dict[str, tarfile.TarInfo] = {}
+            total_bytes = 0
+            for member in archive:
+                if len(by_name) >= 4096:
+                    raise ValueError(f"{field} has an invalid member count")
+                total_bytes += member.size
+                if member.size < 0 or total_bytes > 20 * 1024 ** 3 + 1024 ** 2:
+                    raise ValueError(f"{field} bundle exceeds the 20 GiB safety bound")
+                name = _safe_bundle_relative(member.name, f"{field} member")
+                if name in by_name or not member.isreg() or member.issym() or member.islnk():
+                    raise ValueError(f"{field} contains duplicate or non-regular members")
+                by_name[name] = member
+            if len(by_name) < 2:
+                raise ValueError(f"{field} has an invalid member count")
+        except (OSError, tarfile.TarError) as error:
+            raise ValueError(f"{field} is not a valid Reel snapshot bundle") from error
         manifest_member = by_name.get(".castle-bundle.json")
         if manifest_member is None or manifest_member.size > 1024 * 1024:
             raise ValueError(f"{field} is missing its bounded bundle manifest")
@@ -3510,8 +3515,9 @@ def _extract_reel_snapshot_bundle(
         if manifest_stream is None:
             raise ValueError(f"{field} bundle manifest is unreadable")
         try:
-            manifest = json.loads(manifest_stream.read().decode("utf-8"))
-        except Exception as error:
+            with manifest_stream:
+                manifest = json.loads(manifest_stream.read().decode("utf-8"))
+        except (OSError, ValueError, RecursionError, tarfile.TarError) as error:
             raise ValueError(f"{field} bundle manifest is invalid JSON") from error
         if not isinstance(manifest, dict) or manifest.get("schema_version") != REEL_NATIVE_BUNDLE_SCHEMA_VERSION:
             raise ValueError(f"{field} bundle manifest schema is unsupported")
@@ -3575,8 +3581,8 @@ def _extract_reel_snapshot_bundle(
             hasher = hashlib.sha256()
             size = 0
             try:
-                with temp.open("xb") as handle:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                with stream, temp.open("xb") as handle:
+                    while chunk := stream.read(1024 * 1024):
                         size += len(chunk)
                         if size > expected["size"]:
                             raise ValueError(f"{field} member exceeded declared size")
