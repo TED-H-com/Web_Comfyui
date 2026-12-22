@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Mapping, Sequence
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "webui"))
@@ -168,7 +168,7 @@ class RunnerError(RuntimeError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise RunnerError(code, message)
 
 

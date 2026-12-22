@@ -14,7 +14,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping, TypeAlias
+from typing import NoReturn, Any, Mapping, TypeAlias
 
 from .models import (
     CapabilityKind,
@@ -100,7 +100,7 @@ class VariantProfileError(ValueError):
         self.code = code
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise VariantProfileError(code, message)
 
 

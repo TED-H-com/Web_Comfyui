@@ -21,7 +21,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Callable, Mapping
+from typing import NoReturn, Any, Callable, Mapping
 import uuid
 
 # Production launches ``webui/server.py`` directly, making ``webui`` rather
@@ -136,7 +136,7 @@ class WebGraphExecutionError(RuntimeError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise WebGraphExecutionError(code, message)
 
 

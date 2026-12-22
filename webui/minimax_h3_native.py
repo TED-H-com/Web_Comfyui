@@ -14,7 +14,7 @@ changes the sampling graph.
 from __future__ import annotations
 
 import re
-from typing import Final, TypeAlias
+from typing import NoReturn, Final, TypeAlias
 
 
 PromptGraph: TypeAlias = dict[str, dict[str, object]]
@@ -86,7 +86,7 @@ class MiniMaxH3PromptError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise MiniMaxH3PromptError(code, message)
 
 

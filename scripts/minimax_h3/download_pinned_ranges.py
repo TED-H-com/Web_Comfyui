@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import NoReturn, Any, Iterable, Mapping, Sequence
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "webui"))
@@ -148,7 +148,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise DownloadError(code, message)
 
 

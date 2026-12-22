@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import NoReturn, Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 
@@ -155,7 +155,7 @@ class CanonicalSpineError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise CanonicalSpineError(code, message)
 
 

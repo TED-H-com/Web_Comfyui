@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
-from typing import Final, Mapping
+from typing import NoReturn, Final, Mapping
 
 try:  # Package import in tests/tools; script-style import in Castle server.
     from .minimax_h3_native import (
@@ -382,7 +382,7 @@ class MiniMaxH3ProductError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise MiniMaxH3ProductError(code, message)
 
 

@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Mapping, Sequence
 
 
 HERE = Path(__file__).resolve().parent
@@ -209,7 +209,7 @@ SERVASYY_PROFILES = frozenset(
 )
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise RunnerError(code, message)
 
 

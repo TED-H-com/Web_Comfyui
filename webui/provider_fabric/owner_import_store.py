@@ -23,7 +23,7 @@ import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping, Sequence
+from typing import NoReturn, Any, Mapping, Sequence
 
 from .clipmode_import import ClipModeImportBundle, ImportedCharacterRecord
 from .owner_import import (
@@ -68,7 +68,7 @@ class StoreOwnerImportPlanError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise StoreOwnerImportPlanError(code, message)
 
 

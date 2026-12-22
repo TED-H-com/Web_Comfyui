@@ -19,7 +19,7 @@ import os
 from pathlib import Path
 import stat
 import sys
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Iterable, Mapping, Sequence
 
 
 OUTPUT_SCHEMA = "castle.clipmode-photoshoot-quality.v1"
@@ -47,7 +47,7 @@ class JsonArgumentParser(argparse.ArgumentParser):
         raise QualityInfrastructureError("arguments_invalid")
 
 
-def _fail(code: str) -> None:
+def _fail(code: str) -> NoReturn:
     raise QualityInfrastructureError(code)
 
 

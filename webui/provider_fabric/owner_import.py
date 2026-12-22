@@ -23,7 +23,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import NoReturn, Any, Mapping
 
 from .clipmode_import import (
     ClipModeImportBundle,
@@ -146,7 +146,7 @@ class OwnerImportPlanError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise OwnerImportPlanError(code, message)
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from typing import Any, Mapping, Sequence
+from typing import NoReturn, Any, Mapping, Sequence
 
 from .clipmode_import import ClipModeImportBundle
 from .owner_import import (
@@ -40,7 +40,7 @@ class OwnerImportConfirmationError(ValueError):
         self.code = code
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise OwnerImportConfirmationError(code, message)
 
 

@@ -39,7 +39,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Mapping, Sequence
 
 from .media_signatures import signature_family_for_mime
 
@@ -89,7 +89,7 @@ class AutoIPContractValidationError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise AutoIPContractValidationError(code, message)
 
 

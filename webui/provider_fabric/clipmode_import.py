@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any, Mapping, Sequence
+from typing import NoReturn, Any, Mapping, Sequence
 from urllib.parse import parse_qsl, urlsplit
 
 from .media_signatures import SIGNATURE_PROBE_BYTES, classify_declared_media
@@ -406,7 +406,7 @@ class ClipModeImportBundle:
         }
 
 
-def _error(error_type: type[ClipModeImportError], code: str, message: str) -> None:
+def _error(error_type: type[ClipModeImportError], code: str, message: str) -> NoReturn:
     raise error_type(code, message)
 
 

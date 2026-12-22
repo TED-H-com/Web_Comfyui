@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
+from typing import NoReturn
 
 from .config import Settings, settings_from_env
 from .cover_audit import validate_cover_audit
@@ -158,7 +159,7 @@ class ReelReleaseGateError(RuntimeError):
         self.detail = str(detail)
 
 
-def _fail(code: str, detail: str) -> None:
+def _fail(code: str, detail: str) -> NoReturn:
     raise ReelReleaseGateError(code, detail)
 
 
