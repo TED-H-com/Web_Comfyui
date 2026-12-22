@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import argparse
 import copy
+from importlib import import_module
+from types import ModuleType
+
+fcntl: ModuleType | None
 try:
-    import fcntl
+    fcntl = import_module("fcntl")
 except ImportError:  # Parent-side manifest validation also works on Windows.
     fcntl = None
 import hashlib
@@ -29,14 +33,13 @@ import urllib.parse
 import urllib.request
 import uuid
 
+G: ModuleType | None
+U: ModuleType | None
 _HELPER_IMPORT_ERROR = None
 try:
-    if __package__:
-        from . import h3graph as G
-        from . import upstream_runtime as U
-    else:
-        import h3graph as G
-        import upstream_runtime as U
+    _prefix = f"{__package__}." if __package__ else ""
+    G = import_module(_prefix + "h3graph")
+    U = import_module(_prefix + "upstream_runtime")
 except Exception as exc:
     # An incomplete upload must still report a bound terminal status, so the
     # controller can release its paid assignment instead of polling forever.
