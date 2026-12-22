@@ -666,3 +666,24 @@ def test_l_source_sidecars_are_hidden_before_receipt_or_prefix(state):
         assert administrator.status == 200 and administrator.wfile.getvalue() == b'metadata'
 
 
+
+
+@pytest.mark.parametrize("key,images", [
+    ("GEMINI_API_KEY", ()), ("OPENAI_API_KEY", ()), ("GEMINI_API_KEY", ({"mime": "image/png"},)),
+])
+def test_uncertain_assist_never_forwards_private_input(monkeypatch, key, images):
+    monkeypatch.setattr(server, "_lab_secret", lambda name: "configured" if name == key else None)
+    gemini, openai, local = Mock(), Mock(), Mock()
+    gemini.side_effect = openai.side_effect = TimeoutError("private fixture")
+    monkeypatch.setattr(server, "_post_via_gemini", gemini)
+    monkeypatch.setattr(server, "_post_via_openai", openai)
+    monkeypatch.setattr(server, "_post_via_claude_cli", local)
+    with pytest.raises(ValueError, match="未轉送") as error:
+        server._llm_complete("system", "private fixture", images)
+    assert "private fixture" not in str(error.value)
+    assert gemini.call_count == int(key == "GEMINI_API_KEY")
+    assert openai.call_count == int(key == "OPENAI_API_KEY")
+    local.assert_not_called()
+    monkeypatch.setattr(server, "_lab_secret", lambda name: None)
+    local.return_value = "draft"
+    assert server._llm_complete("system", "prompt") == ("draft", "Claude（本機）")

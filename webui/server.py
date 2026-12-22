@@ -11926,17 +11926,19 @@ def _llm_complete(
     inline_images: tuple[dict, ...] = (),
 ) -> tuple[str, str]:
     """Best-available LLM for the assist feature: cloud key if present, else local CLI."""
-    if inline_images:
-        if not _lab_secret("GEMINI_API_KEY"):
-            raise ValueError("已選參考圖，但 Gemini 多模態尚未設定；這次沒有改寫提示詞")
-        return _post_via_gemini(system, user, inline_images), "Gemini 多模態"
-    try:
-        if _lab_secret("GEMINI_API_KEY"):
-            return _post_via_gemini(system, user), "Gemini API"
-        if _lab_secret("OPENAI_API_KEY"):
+    gemini = _lab_secret("GEMINI_API_KEY")
+    if inline_images and not gemini:
+        raise ValueError("已選參考圖，但 Gemini 多模態尚未設定；這次沒有改寫提示詞")
+    if gemini or _lab_secret("OPENAI_API_KEY"):
+        try:
+            if inline_images:
+                return _post_via_gemini(system, user, inline_images), "Gemini 多模態"
+            if gemini:
+                return _post_via_gemini(system, user), "Gemini API"
             return _post_via_openai(system, user), "OpenAI API"
-    except Exception:
-        pass
+        except Exception:
+            # A lost reply cannot prove the cloud provider did not process the prompt.
+            raise ValueError("雲端改寫結果未確認，未轉送其他服務。請先確認供應商狀態。") from None
     return _post_via_claude_cli(system, user), "Claude（本機）"
 
 
