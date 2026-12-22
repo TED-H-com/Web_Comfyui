@@ -947,7 +947,14 @@ VOICE_ALLOWED_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".webm", "
 _VOICE_LOCK = threading.RLock()
 _VOICE_INDEX_CACHE: tuple[tuple[int, ...], str] | None = None
 _BREEZY_PERSONA_LOCK = threading.Lock()
-_BREEZY_PERSONA_CACHE: dict[str, object] = {"ts": 0.0, "value": None}
+
+
+class _PersonaCache(TypedDict):
+    ts: float
+    value: dict | None
+
+
+_BREEZY_PERSONA_CACHE: _PersonaCache = {"ts": 0.0, "value": None}
 BREEZY_PERSONA_CACHE_SECONDS = float(os.environ.get("CASTLE_BREEZY_PERSONA_CACHE_SECONDS", "10"))
 CHARACTER_LIBRARY = Path(os.environ.get("CASTLE_CHARACTER_DIR", ROOT / "characters"))
 CHARACTER_INDEX = CHARACTER_LIBRARY / "index.json"
@@ -6506,7 +6513,17 @@ PROVIDER_FABRIC_H3_VARIANT_CONTRACTS = {
         "h3.ref2va-image.realistic.stock.v1",
 }
 _H3_READINESS_LOCK = threading.Lock()
-_H3_READINESS_CACHE: dict[str, object] = {
+
+
+class _ReadinessCache(TypedDict):
+    at: float
+    snapshot: object
+    refreshing: bool
+    epoch: int
+
+
+_H3_READINESS_CACHE: _ReadinessCache = {
+    "epoch": 0,
     "at": 0.0,
     "snapshot": None,
     "refreshing": False,
@@ -6514,7 +6531,7 @@ _H3_READINESS_CACHE: dict[str, object] = {
 H3_READINESS_CACHE_SECONDS = 10.0
 
 
-def _audit_and_cache_minimax_h3_readiness(object_info: dict | None = None):
+def _audit_and_cache_minimax_h3_readiness(object_info: dict | None, epoch: int):
     try:
         fetcher = (
             (lambda *_args, **_kwargs: object_info)
@@ -6528,6 +6545,8 @@ def _audit_and_cache_minimax_h3_readiness(object_info: dict | None = None):
     except Exception:
         snapshot = None
     with _H3_READINESS_LOCK:
+        if epoch != _H3_READINESS_CACHE["epoch"]:
+            return snapshot
         _H3_READINESS_CACHE["at"] = time.monotonic()
         _H3_READINESS_CACHE["snapshot"] = snapshot
         _H3_READINESS_CACHE["refreshing"] = False
@@ -6542,19 +6561,26 @@ def minimax_h3_readiness_snapshot(*, force: bool = False, object_info: dict | No
         cached_at = float(_H3_READINESS_CACHE.get("at") or 0.0)
         if not force and cached is not None and now - cached_at < H3_READINESS_CACHE_SECONDS:
             return cached
+        if not force and _H3_READINESS_CACHE["refreshing"]:
+            return cached
+        _H3_READINESS_CACHE["epoch"] += 1
+        epoch = _H3_READINESS_CACHE["epoch"]
+        _H3_READINESS_CACHE["refreshing"] = True
         if not force:
-            if not bool(_H3_READINESS_CACHE.get("refreshing")):
-                _H3_READINESS_CACHE["refreshing"] = True
+            try:
                 threading.Thread(
                     target=_audit_and_cache_minimax_h3_readiness,
-                    args=(object_info,),
+                    args=(object_info, epoch),
                     name="castle-h3-readiness",
                     daemon=True,
                 ).start()
+            except (RuntimeError, OSError):
+                _H3_READINESS_CACHE["refreshing"] = False
+                raise
             return cached
     # Generation preflight is deliberately synchronous and outside the cache
     # mutex, so a long model digest never freezes feature/catalog requests.
-    return _audit_and_cache_minimax_h3_readiness(object_info)
+    return _audit_and_cache_minimax_h3_readiness(object_info, epoch)
 
 
 def provider_fabric_h3_audit_source() -> dict[str, object]:
@@ -7900,6 +7926,11 @@ REALISTIC_LIPSYNC_RELEASE_REASON = (
 )
 
 
+def _stored_action_ids(character: dict) -> set[str]:
+    actions = character.get("actions")
+    return {str(value or "").strip() for value in actions} if isinstance(actions, list) else set()
+
+
 def _character_capability(
     character: dict,
     action_id: str,
@@ -7907,10 +7938,7 @@ def _character_capability(
     feature_id: str,
     allowed_options: dict[str, list],
 ) -> dict:
-    stored_actions = {
-        str(item or "").strip()
-        for item in (character.get("actions") if isinstance(character.get("actions"), list) else [])
-    }
+    stored_actions = _stored_action_ids(character)
     return {
         "actionId": action_id,
         "variantId": variant_id,
@@ -7927,10 +7955,7 @@ def _append_ready_minimax_h3_capabilities(character: dict, result: list[dict]) -
     visual_class = normalized_visual_class(character.get("visualClass"))
     if visual_class not in {"anime", "realistic"} or (character.get("kind") != "provider_character" and character_asset_path(character, "avatar") is None):
         return
-    stored_actions = {
-        str(value or "").strip()
-        for value in (character.get("actions") if isinstance(character.get("actions"), list) else [])
-    }
+    stored_actions = _stored_action_ids(character)
     for action_id in ("h3-image-video", "h3-reference-video"):
         product_action = "image-video" if action_id == "h3-image-video" else "reference-video"
         variant = minimax_h3_character_variant(visual_class, product_action)
@@ -8007,7 +8032,7 @@ def apply_character_capability_runtime(character: dict, capability: dict, runtim
         online = bool(runtime.get("breezyOnline"))
         persona_ids = {
             str(value or "").strip()
-            for value in (runtime.get("personaIds") if isinstance(runtime.get("personaIds"), list) else [])
+            for value in (runtime["personaIds"] if isinstance(runtime.get("personaIds"), list) else [])
             if str(value or "").strip()
         }
         if not online:
@@ -10067,8 +10092,8 @@ def is_seed_owned_character(entry: dict) -> bool:
     return bool(character_id and character_id in _official_seed_map())
 
 
-def _merge_dict_preserve_paths(seed_value: dict, existing_value: dict, preserve_keys: set[str]) -> dict:
-    result = _json_copy(seed_value) or {}
+def _merge_dict_preserve_paths(seed_value: object, existing_value: object, preserve_keys: set[str]) -> dict:
+    result = (_json_copy(seed_value) or {}) if isinstance(seed_value, dict) else {}
     existing = existing_value if isinstance(existing_value, dict) else {}
     for key in preserve_keys:
         if key in existing:
@@ -10089,13 +10114,13 @@ def _merge_official_character(existing: dict, seed: dict) -> dict:
         existing.get("actions") if "actions" in existing else seed.get("actions")
     )
     merged["voice"] = _merge_dict_preserve_paths(
-        seed.get("voice") if isinstance(seed.get("voice"), dict) else {},
-        existing.get("voice") if isinstance(existing.get("voice"), dict) else {},
+        seed.get("voice"),
+        existing.get("voice"),
         {"voiceLibraryIds", "notes"},
     )
     merged["assets"] = _merge_dict_preserve_paths(
-        seed.get("assets") if isinstance(seed.get("assets"), dict) else {},
-        existing.get("assets") if isinstance(existing.get("assets"), dict) else {},
+        seed.get("assets"),
+        existing.get("assets"),
         {"outfits", "rig", "characterMedia", "notes"},
     )
     return _clean_character(merged, seed.get("id"))
@@ -10135,7 +10160,7 @@ def load_character_posts() -> list[dict]:
     except (FileNotFoundError, json.JSONDecodeError):
         data = []
     raw_posts = data.get("posts") if isinstance(data, dict) else data
-    posts = []
+    posts: list[dict] = []
     for item in raw_posts if isinstance(raw_posts, list) else []:
         if not isinstance(item, dict):
             continue
@@ -10143,6 +10168,10 @@ def load_character_posts() -> list[dict]:
         character_id = safe_path_segment(str(item.get("characterId") or "").lower(), "")
         if not re.fullmatch(r"[a-f0-9]{16}", post_id) or not character_id:
             continue
+        try:
+            timestamp = float(item.get("ts") or 0)
+        except (ValueError, TypeError, OverflowError):
+            timestamp = 0.0
         posts.append({
             "id": post_id,
             "characterId": character_id,
@@ -10151,7 +10180,7 @@ def load_character_posts() -> list[dict]:
             "length": str(item.get("length") or ""),
             "text": str(item.get("text") or ""),
             "engine": str(item.get("engine") or ""),
-            "ts": float(item.get("ts") or 0),
+            "ts": timestamp if math.isfinite(timestamp) else 0.0,
             "ownerEmail": normalize_email(str(item.get("ownerEmail") or "")),
         })
     posts.sort(key=lambda item: item.get("ts", 0), reverse=True)
