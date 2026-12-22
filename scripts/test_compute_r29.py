@@ -318,3 +318,25 @@ def test_balance_worker_releases_slot_and_skips_idle(tmp_path, monkeypatch):
     thread.call_args.kwargs["target"]()
     assert key not in lifecycle._workers
     console.test.assert_not_called()
+
+
+def test_calibration_selection_rejects_invalid_catalog_paths_and_links(tmp_path, monkeypatch):
+    root = tmp_path / "calibration"
+    root.mkdir()
+    row = {"case_id": "mine", "owner": "viewer", "character_id": "owned",
+           "label": "Test", "feature": "dance", "ready": True, "reason": ""}
+    catalog = root / "catalog.json"
+    materials = Materials(NS(owner="viewer"), root)
+    monkeypatch.setattr(materials, "authorize", lambda *args: True)
+    for invalid in [None, [], {"cases": None}]:
+        catalog.write_text(json.dumps(invalid))
+        assert materials.choices("dance") == []
+    catalog.write_text(json.dumps({"cases": [None, {}, dict(row, ready="false"),
+                                           dict(row, case_id="../outside"), row]}))
+    assert [item["case_id"] for item in materials.choices("dance")] == ["mine"]
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    (root / "mine.json").symlink_to(outside)
+    for name in ["mine", "../outside"]:
+        with pytest.raises(ParityError):
+            materials.bundle("viewer", {"parity_case_id": name, "featureId": "dance"})
