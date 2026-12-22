@@ -173,7 +173,7 @@ def verify_supplement(plan,cache):
     for name,pack in supplement(plan).items():
         path=Path(cache)/'ComfyUI/custom_nodes'/name
         try:
-            head=subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
+            head=subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'], timeout=30,text=True,stderr=subprocess.DEVNULL).strip()
             if head!=pack['commit'] or not all(valid_file(path/n,m) for n,m in pack['files'].items()):raise NodeImportFailed()
             verify_requirements(path,pack)
         except (OSError,subprocess.SubprocessError):raise NodeImportFailed() from None

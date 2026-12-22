@@ -507,7 +507,7 @@ class Runner:
                 self.command(['git', '-C', str(dest), 'remote', 'add', 'origin', source['url']])
                 self.command(['git', '-C', str(dest), 'fetch', '--depth', '1', 'origin', source['revision']])
                 self.command(['git', '-C', str(dest), 'checkout', '--detach', source['revision']])
-            rev = subprocess.check_output(['git', '-C', str(dest), 'rev-parse', 'HEAD'], timeout=15).decode().strip()
+            rev = subprocess.check_output(['git', '-C', str(dest), 'rev-parse', 'HEAD'], check=True, timeout=15).decode().strip()
             if rev != source['revision']:
                 raise ValidationError('Runtime Git checkout differs from pinned revision')
         if not self.python.is_file():
@@ -740,9 +740,9 @@ def watchdog(job_dir, deadline, runner_pid):
     (root / 'cancel.requested').touch()
     try:
         # Isolate a possibly blocking notebook RPC and bound its duration.
-        subprocess.run([sys.executable, '-c', 'from google.colab import runtime; runtime.unassign()'],
+        subprocess.run([sys.executable, '-c', 'from google.colab import runtime; runtime.unassign()'], check=True,
                        timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.SubprocessError):
         pass
     try:
         if os.getpgid(runner_pid) == runner_pid:

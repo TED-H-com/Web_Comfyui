@@ -90,6 +90,7 @@ def log(msg, stage=None):
 
 
 def sh(args, **kw):
+    kw.setdefault('timeout', 1800)
     subprocess.run(args, check=True, **kw)
 
 
@@ -195,7 +196,7 @@ def image_size(path):
     except ImportError:
         pass
     out = subprocess.run([ffmpeg_exe("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height", "-of", "json", str(path)], capture_output=True, text=True, check=True)
+                          "stream=width,height", "-of", "json", str(path)], timeout=120, capture_output=True, text=True, check=True)
     s = json.loads(out.stdout)["streams"][0]
     return int(s["width"]), int(s["height"])
 
@@ -210,7 +211,7 @@ def probe_video(path):
     except ImportError:
         pass
     out = subprocess.run([ffmpeg_exe("ffprobe"), "-v", "error", "-show_entries", "stream=codec_type,width,height",
-                          "-of", "json", str(path)], capture_output=True, text=True, check=True)
+                          "-of", "json", str(path)], timeout=120, capture_output=True, text=True, check=True)
     streams = json.loads(out.stdout).get("streams", [])
     v = next(s for s in streams if s.get("codec_type") == "video")
     return int(v["width"]), int(v["height"]), any(s.get("codec_type") == "audio" for s in streams)
@@ -228,7 +229,7 @@ def conform(src_path, dest, width, height, has_audio, tail=None):
             "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0", "-shortest",
             "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(dest)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, timeout=1200, check=True, capture_output=True)
 
 
 def join_clips(first, second, dest):
@@ -237,13 +238,13 @@ def join_clips(first, second, dest):
            "[0:v][a0][1:v][a1]concat=n=2:v=1:a=1[v][a]",
            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "17", "-preset", "veryfast",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, timeout=1200, check=True, capture_output=True)
 
 
 def last_frame(src, dest):
     """The final decodable frame of a video (each frame of the last 1.5 s overwrites the same file)."""
     subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-sseof", "-1.5", "-i", str(src), "-update", "1",
-                    "-q:v", "2", str(dest)], check=True, capture_output=True)
+                    "-q:v", "2", str(dest)], timeout=1200, check=True, capture_output=True)
     if not Path(dest).is_file():
         raise RuntimeError("讀不到延伸影片的最後一格")
 

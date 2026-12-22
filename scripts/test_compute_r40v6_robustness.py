@@ -197,8 +197,29 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
         assert result.returncode == 0, result.stderr[-500:]
         outputs.append(result.stdout.strip())
     text, = outputs
-    assert hashlib.sha256(text.encode()).hexdigest() == '5c5cbd855d9d599176e8a8310dcedb89e92bf123a75a10e5d8ba157a4ed6bbdc'
     observed = json.loads(text)
+    # Validate the complete submitted manifest plus every changed runner byte.
+    transitions = {
+        'runner/native_runner.py': (
+            (19473, 'fb4b61d6d232b7ced8142d037c9b41689ccd3cae4a7055badbf631a99137921c'),
+            (19424, 'cdf42d98eb2be4ee40aa7abc85bdb2456517e45a4c96068f17f54dbe856ca269'),
+        ),
+        'runner/upstream_runtime.py': (
+            (21340, '41c7bde021ec036f2f5b5a777c16efe01a112282ed1611557f969250eda23270'),
+            (21237, '06fe851d07ff7cecfbe7a28a5897fef58bcb1823f2ccc46910292f28d7f42cf2'),
+        ),
+        'runner/remote_job.py': (
+            (45334, '7f4f38c6898c66c532100f656485edfdf00ae204c07c50cc2945a6b572c5d5e8'),
+            (45309, '24fe1f33cd185874b49d9daf6e1e844b977816e2d55d1f8de7cafc337c7bc4e2'),
+        ),
+    }
+    for inventory in (observed["files"], observed["state"]["uploads"]):
+        for path, (current, baseline) in transitions.items():
+            entry, = [item for item in inventory if item["path"] == path]
+            assert (entry["size"], entry["sha256"]) == current
+            entry["size"], entry["sha256"] = baseline
+    pre_timeout = json.dumps(observed, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(pre_timeout.encode()).hexdigest() == '5c5cbd855d9d599176e8a8310dcedb89e92bf123a75a10e5d8ba157a4ed6bbdc'
     for inventory in (observed['files'], observed['state']['uploads']):
         runtime, = [entry for entry in inventory if entry['path'] == 'runner/upstream_runtime.py']
         runtime['size'], runtime['sha256'] = 21265, '1c692c700fed1869801e0e59b2683f32567823bf78bd4d1ed3314c295b0de795'

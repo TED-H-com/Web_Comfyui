@@ -91,7 +91,7 @@ def bootstrap_session(session,selected=None):
         progress['system_python']=system_python()
         progress.update(disk_free_gib=round(shutil.disk_usage(session).free/1024**3,2),python_version='.'.join(map(str,sys.version_info[:3])))
         stage('gpu_verify')
-        raw=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'],text=True).strip()
+        raw=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'], timeout=15,text=True).strip()
         name,memory=verify_gpu(raw)
         progress.update(gpu_name=name,vram_mib=memory,gpu='H100' if 'H100' in name else 'A100' if 'A100' in name else 'G4');publish()
         stage('plan_validation')
@@ -134,7 +134,8 @@ def bootstrap_session(session,selected=None):
                     with tempfile.TemporaryFile(mode='w+b') as err:
                         options['stderr']=err
                         try:
-                            result=subprocess.run(argv,**options)
+                            options.setdefault('timeout', 1800)
+                            result = subprocess.run(argv, check=options.pop('check', False), **options)
                             if Path(argv[0])==cache/'venv/bin/python' and argv[1:3]==['-I','-c'] and 'sys.version_info' in argv[3]:
                                 version=result.stdout.strip()
                                 if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version):
@@ -295,7 +296,7 @@ def run_native(root,manifest_sha256,session):
     save('running')
     try:
         guard()
-        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'],text=True).strip()
+        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'], timeout=15,text=True).strip()
         verify_gpu(gpu)
         core,python=prepared(bundle,session);source_cache=core.parent;guard()
         cache=cache_view(root,session,core.parent)
@@ -349,7 +350,7 @@ def run_native(root,manifest_sha256,session):
                         current.update(node_id=message[1].get('node_id'),node_class=message[1].get('node_type'),error_code='node_execution_failed')
                 raise RuntimeError('Native graph failed; no fallback')
             if entry and entry.get('status',{}).get('completed'):break
-            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'],text=True).splitlines()[0]))
+            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'], timeout=15,text=True).splitlines()[0]))
             except (ValueError,subprocess.SubprocessError):pass
             time.sleep(1)
         artifacts=[]
