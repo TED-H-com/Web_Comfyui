@@ -66,18 +66,12 @@ def resolve_formal_pack_evidence(
         raise ValueError("formal pack proposal registries are invalid")
 
     accounts = {}
-    required_providers = {
-        item.get("provider_id") for item in routes if isinstance(item, Mapping)
-    }
-    if (
-        len(required_providers) > 2
-        or any(
-            not isinstance(provider_id, str)
-            or provider_id not in {"local_comfy", "autoip"}
-            for provider_id in required_providers
-        )
-    ):
-        raise ValueError("formal pack provider is unsupported")
+    required_providers: set[str] = set()
+    for item in routes:
+        provider = item.get("provider_id") if isinstance(item, Mapping) else None
+        if not isinstance(provider, str) or provider not in {"local_comfy", "autoip"}:
+            raise ValueError("formal pack provider is unsupported")
+        required_providers.add(provider)
     accessible = provider_store.list_accessible_provider_accounts(
         owner_user_id, include_disabled=False
     )
@@ -246,6 +240,8 @@ def resolve_formal_pack_evidence(
         if not isinstance(entity, Mapping) or entity.get("visual_class") != "realistic":
             continue
         character_id = entity.get("entity_id")
+        if not isinstance(character_id, str) or not character_id:
+            raise ValueError("real person identifier is missing")
         record = rights_store.get(owner_user_id, character_id)
         if record is None or record.revoked:
             raise ValueError("real person rights evidence is unavailable")
