@@ -3,6 +3,7 @@ import importlib.util
 import json
 import sys
 import types
+from email.message import Message
 import urllib.error
 
 import pytest
@@ -370,7 +371,7 @@ def test_repeat_import_compares_saved_graph_and_never_overwrites(monkeypatch, sa
 
 
 @pytest.mark.parametrize('error', [ValueError('private upstream token'),
-                                 urllib.error.HTTPError('https://private.invalid', 500, 'private upstream token', {}, None)])
+                                 urllib.error.HTTPError('https://private.invalid', 500, 'private upstream token', Message(), None)])
 def test_open_sanitizes_all_upstream_errors(monkeypatch, error):
     def request(*args, **kwargs): raise error
     handler, _ = open_handler(monkeypatch, request)

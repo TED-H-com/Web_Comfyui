@@ -44,8 +44,8 @@ def test_submit_exception_boundary(rig,monkeypatch,point):
         def fail(*a,**k):raise BridgeError('timeout')
         monkeypatch.setattr(r.s,'_submit',fail)
     else:
-        def fail():raise OSError('not exposed')
-        monkeypatch.setattr(r.s,'start',fail)
+        def fail_start():raise OSError('not exposed')
+        monkeypatch.setattr(r.s,'start',fail_start)
     if point=='lookup_error':
         def fail_lookup(*a):raise sqlite3.OperationalError('not exposed')
         monkeypatch.setattr(r.s,'find_job',fail_lookup)
