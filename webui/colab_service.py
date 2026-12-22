@@ -136,17 +136,25 @@ def validate_media(path, timeout=30):
     probe = shutil.which("ffprobe")
     if not probe:
         raise ColabError("下載影音成果需要本機安裝 ffmpeg／ffprobe")
-    result = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(path)], capture_output=True, timeout=timeout)
     try:
+        result = subprocess.run(
+            [probe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(path)],
+            capture_output=True, timeout=timeout, check=False,
+        )
         if result.returncode or len(result.stdout) > 128 * 1024:
             raise ValueError()
         info = json.loads(result.stdout)
         duration = float(info["format"]["duration"])
         kind = "video" if path.suffix.lower() in {".mp4", ".mov", ".webm"} else "audio"
-        if not math.isfinite(duration) or duration <= 0 or not any(stream.get("codec_type") == kind for stream in info["streams"]):
+        streams = info["streams"]
+        if not isinstance(streams, list) or not all(isinstance(item, dict) for item in streams):
+            raise ValueError()
+        if not math.isfinite(duration) or duration <= 0 or not any(stream.get("codec_type") == kind for stream in streams):
             raise ValueError()
         return {"kind": kind, "duration": duration}
-    except (ValueError, KeyError, TypeError) as error:
+    except (OSError, subprocess.TimeoutExpired):
+        raise ColabError("影音檢查失敗或超時") from None
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
         raise ColabError("下載成果沒有有效的影音串流") from error
 
 
