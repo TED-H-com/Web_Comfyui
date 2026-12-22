@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import queue
 import shutil
@@ -232,12 +233,35 @@ def index_recent_output(server, store, entry):
         store.upsert(root, relative, metadata, owner)
 
 
+def _index_receipts(server, store, items, receipts):
+    skipped = 0
+    for item in items:
+        try:
+            if not isinstance(item, dict):
+                skipped += 1
+                continue
+            if item.get('type') != 'output' or not item.get('provenanceTrusted'):
+                continue
+            relative = '/'.join(filter(None, (item.get('subfolder'), item.get('filename'))))
+            version = json.dumps(item, sort_keys=True)
+            if receipts.get(relative) == version:
+                continue
+            path = store.path('output', relative)
+            metadata, owner = source_metadata(server, 'output', path, relative)
+            if owner:
+                store.upsert('output', relative, metadata, owner)
+                receipts[relative] = version
+        except (OSError, ValueError, TypeError, KeyError):
+            skipped += 1
+    if len(receipts) > 2000:
+        receipts.clear()
+    if skipped:
+        logging.getLogger(__name__).warning("Skipped %d invalid or unavailable output receipts", skipped)
+
+
 def start_indexer(server):
     global _worker_started
-    with _lock:
-        if _worker_started:
-            return
-        _worker_started = True
+
     def work():
         receipts = {}
         while True:
@@ -247,22 +271,9 @@ def start_indexer(server):
                     # Persist real generation receipts while jobs are still in ComfyUI
                     # history, independently of which page the user has open.
                     items = server.output_images(server.request_json('/history?max_items=500'), server.load_hidden(), server.load_job_index())
-                    for item in items:
-                        if item.get('type') != 'output' or not item.get('provenanceTrusted'):
-                            continue
-                        relative = '/'.join(filter(None, (item.get('subfolder'), item.get('filename'))))
-                        version = json.dumps(item, sort_keys=True)
-                        if receipts.get(relative) == version:
-                            continue
-                        path = store.path('output', relative)
-                        metadata, owner = source_metadata(server, 'output', path, relative)
-                        if owner:
-                            store.upsert('output', relative, metadata, owner)
-                            receipts[relative] = version
-                    if len(receipts) > 2000:
-                        receipts.clear()
+                    _index_receipts(server, store, items, receipts)
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning('Output history unavailable. Continuing local index.')
                 result = store.scan(lambda *args: source_metadata(server, *args))
                 result['hashes'] = store.index_content_hashes()
                 print(f'Library index: {result}', flush=True)
@@ -280,4 +291,8 @@ def start_indexer(server):
                     print(f'Library recent index failed: {type(error).__name__}', flush=True)
                 finally:
                     _recent_outputs.task_done()
-    threading.Thread(target=work, name='library-index', daemon=True).start()
+    with _lock:
+        if _worker_started:
+            return
+        threading.Thread(target=work, name='library-index', daemon=True).start()
+        _worker_started = True
