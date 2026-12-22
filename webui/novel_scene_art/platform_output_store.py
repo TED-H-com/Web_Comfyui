@@ -40,7 +40,9 @@ import secrets
 import stat
 import threading
 import weakref
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+
+from .thread_bound import T, ThreadBoundContext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Iterator, Sequence
@@ -558,6 +560,11 @@ class PublicationSession:
     identity, store identity, PID, thread, and active operation token.
     """
 
+    _store: GeneratedOutputStore
+    _store_id: str
+    _pid: int
+    _thread: threading.Thread
+    _token: object
     __slots__ = ("_store", "_store_id", "_pid", "_thread", "_token")
 
     def __setattr__(self, _name: str, _value: object) -> None:
@@ -646,64 +653,9 @@ class PublicationSession:
         return self._store._session_delete(self, handle)
 
 
-class _ThreadBoundContext:
-    """Keep a lock-owning context from being resumed by another thread."""
-
-    __slots__ = ("_context", "_label", "_owner_thread", "_state", "_state_lock")
-
-    def __setattr__(self, _name: str, _value: object) -> None:
-        raise AttributeError("thread-bound contexts are immutable")
-
-    def __init__(self, context: object, label: str) -> None:
-        object.__setattr__(self, "_context", context)
-        object.__setattr__(self, "_label", label)
-        object.__setattr__(self, "_owner_thread", None)
-        object.__setattr__(self, "_state", "idle")
-        object.__setattr__(self, "_state_lock", threading.Lock())
-
-    def __enter__(self) -> object:
-        owner = threading.current_thread()
-        with self._state_lock:
-            if self._state != "idle":
-                raise GeneratedOutputConfigurationError(
-                    f"{self._label} is already active"
-                )
-            object.__setattr__(self, "_owner_thread", owner)
-            object.__setattr__(self, "_state", "entering")
-        try:
-            result = self._context.__enter__()  # type: ignore[attr-defined]
-        except BaseException:
-            with self._state_lock:
-                object.__setattr__(self, "_owner_thread", None)
-                object.__setattr__(self, "_state", "closed")
-            raise
-        with self._state_lock:
-            object.__setattr__(self, "_state", "active")
-        return result
-
-    def __exit__(
-        self,
-        exception_type: object,
-        exception: object,
-        traceback: object,
-    ) -> object:
-        with self._state_lock:
-            if (
-                self._state != "active"
-                or self._owner_thread is not threading.current_thread()
-            ):
-                raise GeneratedOutputConfigurationError(
-                    f"{self._label} must exit in its owning thread"
-                )
-            object.__setattr__(self, "_state", "exiting")
-        try:
-            return self._context.__exit__(  # type: ignore[attr-defined]
-                exception_type, exception, traceback
-            )
-        finally:
-            with self._state_lock:
-                object.__setattr__(self, "_owner_thread", None)
-                object.__setattr__(self, "_state", "closed")
+class _ThreadBoundContext(ThreadBoundContext[T]):
+    __slots__ = ()
+    error = GeneratedOutputConfigurationError
 
 
 class GeneratedOutputStore:
@@ -1651,24 +1603,19 @@ class GeneratedOutputStore:
         owner_fd = opener(self._owners_fd, owner_binding)
         if owner_fd is None:
             return None
-        sha256_fd = -1
-        prefix_fd = -1
-        try:
+        with ExitStack() as cleanup:
+            cleanup.callback(os.close, owner_fd)
             sha256_fd = opener(owner_fd, "sha256")
             if sha256_fd is None:
-                os.close(owner_fd)
                 return None
+            cleanup.callback(os.close, sha256_fd)
             prefix_fd = opener(sha256_fd, digest[:2])
             if prefix_fd is None:
-                os.close(sha256_fd)
-                os.close(owner_fd)
                 return None
-            return _OwnerLayout(owner_fd, sha256_fd, prefix_fd)
-        except BaseException:
-            for fd in (prefix_fd, sha256_fd, owner_fd):
-                if fd >= 0:
-                    os.close(fd)
-            raise
+            cleanup.callback(os.close, prefix_fd)
+            layout = _OwnerLayout(owner_fd, sha256_fd, prefix_fd)
+            cleanup.pop_all()
+            return layout
 
     def _verify_runtime_bindings(self) -> None:
         if os.getpid() != self._pid:
@@ -1809,7 +1756,7 @@ class GeneratedOutputStore:
             os.close(named_owners_fd)
         self._validate_root_layout()
 
-    def _operation(self) -> _ThreadBoundContext:
+    def _operation(self) -> _ThreadBoundContext[object]:
         return _ThreadBoundContext(
             self._operation_context(), "private output operation"
         )
@@ -1851,7 +1798,7 @@ class GeneratedOutputStore:
                     value.active_operation = None
                 self._operation_depth = 0
 
-    def _locked(self) -> _ThreadBoundContext:
+    def _locked(self) -> _ThreadBoundContext[None]:
         return _ThreadBoundContext(
             self._locked_context(), "private output locked operation"
         )
@@ -1862,7 +1809,7 @@ class GeneratedOutputStore:
             with _FORK_DESCRIPTOR_GUARD:
                 yield
 
-    def publication_session(self) -> _ThreadBoundContext:
+    def publication_session(self) -> _ThreadBoundContext[PublicationSession]:
         return _ThreadBoundContext(
             self._publication_session_context(), "publication session"
         )
