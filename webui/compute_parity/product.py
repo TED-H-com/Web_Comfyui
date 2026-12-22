@@ -130,8 +130,9 @@ class ProductRuntime(Runtime):
     def status(self,owner,lane,rid):
         job=self.adapter(owner,lane).poll(owner,rid)
         if lane=='runninghub' and job['state']=='completed':
-            from .lifecycle import ensure_monitor
-            ensure_monitor(self.web.console,self.journal,owner,rid)
+            from .lifecycle import ensure_monitor, start_monitor
+            if ensure_monitor(self.web.console,self.journal,owner,rid):
+                start_monitor(self.web.console, self.journal, notify=True)
         return self.receipt(job)
     def cancel(self,owner,lane,rid):return self.receipt(self.adapter(owner,lane).cancel(owner,rid))
     def artifact(self,owner,rid,index):
