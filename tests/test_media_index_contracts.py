@@ -106,3 +106,24 @@ def test_voice_reads_reenter_and_preserve_last_good_write(tmp_path, monkeypatch)
         assert server.load_voice_index() == [{"id": "replacement"}]
         path.unlink()
         assert server.load_voice_index() == []
+
+
+def test_character_cache_reloads_seeds_and_rejects_conflicts(monkeypatch, tmp_path):
+    path = tmp_path / "characters.json"
+    monkeypatch.setattr(server, "CHARACTER_INDEX", path)
+    monkeypatch.setattr(server, "CHARACTER_LIBRARY", tmp_path)
+    seed = {"name": "Original", "kind": "human", "id": "speaker", "voice": {"notes": ["ok"]}}
+    monkeypatch.setattr(server, "_seed_character_items", lambda: [seed])
+    with server._CHARACTER_LOCK:
+        assert server._CHARACTER_LOCK.acquire(timeout=0.1)
+        server._CHARACTER_LOCK.release()
+        first = server.load_character_index()
+        first[0]["voice"]["notes"].append("mutation")
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "read_text", Mock(side_effect=AssertionError("cache miss")))
+            assert server.load_character_index()[0]["voice"]["notes"] == ["ok"]
+        seed["name"] = "Updated"
+        assert server.load_character_index()[0]["name"] == "Updated"
+        path.write_text('[{"id":"speaker","kind":"custom","ownerEmail":"user@example.invalid"}]')
+        with pytest.raises(RuntimeError):
+            server.load_character_index()

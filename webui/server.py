@@ -943,7 +943,8 @@ CHARACTER_LIBRARY = Path(os.environ.get("CASTLE_CHARACTER_DIR", ROOT / "characte
 CHARACTER_INDEX = CHARACTER_LIBRARY / "index.json"
 CHARACTER_POSTS = CHARACTER_LIBRARY / "posts.json"
 JOB_INDEX_PATH = CHARACTER_LIBRARY / ".job_index.json"
-_CHARACTER_LOCK = threading.Lock()
+_CHARACTER_LOCK = threading.RLock()
+_CHARACTER_INDEX_CACHE: tuple[tuple[int, ...], dict[str, dict], str] | None = None
 _CHARACTER_POST_LOCK = threading.Lock()
 _WARDROBE_LOCK = threading.Lock()
 _JOB_INDEX_LOCK = threading.RLock()
@@ -9962,11 +9963,11 @@ def _official_character_identity_matches(existing: dict, seed: dict) -> bool:
 
 
 def save_character_index(entries: list[dict]) -> None:
-    CHARACTER_LIBRARY.mkdir(parents=True, exist_ok=True)
-    tmp = CHARACTER_INDEX.with_name(f".{CHARACTER_INDEX.name}.tmp-{os.getpid()}")
-    payload = {"version": 1, "updated": time.time(), "characters": entries}
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, CHARACTER_INDEX)
+    global _CHARACTER_INDEX_CACHE
+    with _CHARACTER_LOCK:
+        payload = {"version": 1, "updated": time.time(), "characters": entries}
+        atomic_write_json(CHARACTER_INDEX, payload, 0o600)
+        _CHARACTER_INDEX_CACHE = None
 
 
 def load_character_posts() -> list[dict]:
@@ -10082,36 +10083,45 @@ def append_character_post(character_id: str, settings: dict, result: dict, owner
 
 
 def load_character_index() -> list[dict]:
-    try:
-        data = json.loads(CHARACTER_INDEX.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        data = []
-    items = data.get("characters") if isinstance(data, dict) else data
-    existing = []
-    changed = not bool(items if isinstance(items, list) else [])
-    for item in (items if isinstance(items, list) else []):
-        if not isinstance(item, dict):
-            continue
-        clean = _clean_character(item)
-        existing.append(clean)
-        if clean != item:
-            changed = True
-    by_id = {item["id"]: item for item in existing}
-    for seed in _official_seed_map().values():
-        if seed["id"] in by_id:
-            if not _official_character_identity_matches(by_id[seed["id"]], seed):
-                raise RuntimeError(f"角色 ID {seed['id']} 已被非官方角色使用，已停止自動同步")
-            merged = _merge_official_character(by_id[seed["id"]], seed)
-            if merged != by_id[seed["id"]]:
-                by_id[seed["id"]] = merged
+    global _CHARACTER_INDEX_CACHE
+    with _CHARACTER_LOCK:
+        seeds = _official_seed_map()
+        try:
+            version = _index_version(CHARACTER_INDEX)
+            cached = _CHARACTER_INDEX_CACHE
+            if cached is not None and version == cached[0] and seeds == cached[1]:
+                return json.loads(cached[2])
+            data = json.loads(CHARACTER_INDEX.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            data = []
+        items = data.get("characters") if isinstance(data, dict) else data
+        existing = []
+        changed = not bool(items if isinstance(items, list) else [])
+        for item in (items if isinstance(items, list) else []):
+            if not isinstance(item, dict):
+                continue
+            clean = _clean_character(item)
+            existing.append(clean)
+            if clean != item:
                 changed = True
-        else:
-            by_id[seed["id"]] = seed
-            changed = True
-    result = sorted(by_id.values(), key=_character_sort_key)
-    if changed:
-        save_character_index(result)
-    return result
+        by_id = {item["id"]: item for item in existing}
+        for seed in seeds.values():
+            if seed["id"] in by_id:
+                if not _official_character_identity_matches(by_id[seed["id"]], seed):
+                    raise RuntimeError(f"角色 ID {seed['id']} 已被非官方角色使用，已停止自動同步")
+                merged = _merge_official_character(by_id[seed["id"]], seed)
+                if merged != by_id[seed["id"]]:
+                    by_id[seed["id"]] = merged
+                    changed = True
+            else:
+                by_id[seed["id"]] = seed
+                changed = True
+        result = sorted(by_id.values(), key=_character_sort_key)
+        if changed:
+            save_character_index(result)
+            version = _index_version(CHARACTER_INDEX)
+        _CHARACTER_INDEX_CACHE = version, copy.deepcopy(seeds), json.dumps(result, ensure_ascii=False)
+        return result
 
 
 def _public_scrub(value):
