@@ -121,7 +121,7 @@ def synth_once(breezy_url: str, persona: str, text: str, out_path: Path) -> None
 
 
 def transcribe(asr, wav_path: Path, language: str) -> tuple[str, float, dict]:
-    kwargs = {"condition_on_previous_text": False, "verbose": False, "word_timestamps": True}
+    kwargs: dict[str, bool | str] = {"condition_on_previous_text": False, "verbose": False, "word_timestamps": True}
     if language and language != "auto":
         kwargs["language"] = language
     result = asr.transcribe(str(wav_path), **kwargs)
