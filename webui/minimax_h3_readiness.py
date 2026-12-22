@@ -18,7 +18,9 @@ never cross this boundary.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from . import file_lock as fcntl
 else:
     import file_lock as fcntl
@@ -39,7 +41,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Final, Mapping, Sequence
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import minimax_h3_native as _native
     from . import minimax_h3_product as _product
 else:
@@ -84,8 +86,11 @@ def _load_pinned_support_module(name: str) -> Any:
 _artifacts = _load_pinned_support_module("artifacts")
 _authorization = _load_pinned_support_module("authorization")
 ArtifactError = _artifacts.ArtifactError
-ArtifactManifest = _artifacts.ArtifactManifest
-ArtifactSpec = _artifacts.ArtifactSpec
+if TYPE_CHECKING:
+    from scripts.minimax_h3.artifacts import ArtifactManifest, ArtifactSpec
+else:
+    ArtifactManifest = _artifacts.ArtifactManifest
+    ArtifactSpec = _artifacts.ArtifactSpec
 artifact_destination = _artifacts.artifact_destination
 load_manifest = _artifacts.load_manifest
 partial_path_for = _artifacts.partial_path_for
@@ -353,14 +358,14 @@ class ModelDigestCache:
                         raise _ModelEvidenceError("model_digest_failed")
                     after = FileIdentity.from_stat(os.fstat(descriptor))
                     try:
-                        current = os.stat(path, follow_symlinks=False)
+                        current = FileIdentity.from_stat(os.stat(path, follow_symlinks=False))
                     except OSError as error:
                         raise _ModelEvidenceError("model_changed_during_hash") from error
                 except _ModelEvidenceError:
                     raise
                 except Exception as error:
                     raise _ModelEvidenceError("model_digest_failed") from error
-                if after != identity or FileIdentity.from_stat(current) != identity:
+                if after != identity or current != identity:
                     raise _ModelEvidenceError("model_changed_during_hash")
                 with self._lock:
                     self._entries[identity] = digest
@@ -776,17 +781,14 @@ def _product_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
             "length": length,
         }
 
+    compiled: dict[str, dict[str, Any]] = {}
     if contract.mode == "t2v":
-        compiled: dict[str, dict[str, Any]] = {}
         expected_prompt = (
             "integrated_multimodal_description:\n${DESCRIPTION}\n\n"
             "overall_soundscape:\nCASTLE_H3_SOUNDSCAPE_SLOT\n\n"
             "non_diegetic_music:\nCASTLE_H3_MUSIC_SLOT"
         )
-        for aspect in (
-            "portrait", "landscape", "square",
-            "portrait-preview", "landscape-preview", "square-preview",
-        ):
+        for aspect in _product.ASPECT_VALUES:
             graph = _product.compile_product_prompt(
                 feature_id=feature_id,
                 visual_class=None,
@@ -811,10 +813,7 @@ def _product_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
             "operator_only": False,
             "visual_class": None,
             "allowed_options": {
-                "aspect": [
-                    "portrait", "landscape", "square",
-                    "portrait-preview", "landscape-preview", "square-preview",
-                ],
+                "aspect": list(_product.ASPECT_VALUES),
                 "frames": list(_product.LEGAL_FRAMES),
                 "acceleration": list(_product.ACCELERATION_OPTIONS),
             },
@@ -829,7 +828,6 @@ def _product_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
     upload_value = (
         "contract-input.png" if contract.mode == "i2v" else "contract-reference.png"
     )
-    compiled: dict[str, dict[str, Any]] = {}
     for motion in variant.motion_options:
         for aspect in variant.aspect_options:
             graph = _product.compile_product_prompt(
@@ -845,7 +843,10 @@ def _product_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
                 uploads={upload_slot: upload_value},
                 output_token="contract-product",
             )
-            prompt = graph["5"]["inputs"].get("prompt")
+            conditioning = graph["5"]["inputs"]
+            if not isinstance(conditioning, dict):
+                raise MiniMaxH3ReadinessError("product_contract_invalid")
+            prompt = conditioning.get("prompt")
             if not isinstance(prompt, str):
                 raise MiniMaxH3ReadinessError("product_contract_invalid")
             expected_prompt = prompt.replace(description_slot, "${DESCRIPTION}")
@@ -896,7 +897,8 @@ def _graph_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
         raise MiniMaxH3ReadinessError("graph_contract_invalid")
 
     conditioning = graph["5"]["inputs"]
-    assert isinstance(conditioning, dict)
+    if not (isinstance(conditioning, dict)):
+        raise MiniMaxH3ReadinessError("graph_contract_invalid")
     conditioning["prompt"] = {"slot": "prompt"}
     conditioning["width"] = {"slot": "width"}
     conditioning["height"] = {"slot": "height"}
@@ -904,16 +906,21 @@ def _graph_contract_payload(contract: H3ReadinessContract) -> dict[str, Any]:
     for node in graph.values():
         if node["class_type"] == "ResizeAndPadImage":
             # These are the same caller-selected canvas slots as the generator.
-            node["inputs"]["target_width"] = {"slot": "width"}
-            node["inputs"]["target_height"] = {"slot": "height"}
+            resize = node["inputs"]
+            if not isinstance(resize, dict):
+                raise MiniMaxH3ReadinessError("graph_contract_invalid")
+            resize["target_width"] = {"slot": "width"}
+            resize["target_height"] = {"slot": "height"}
     noise = graph["6"]["inputs"]
     output = graph["14"]["inputs"]
-    assert isinstance(noise, dict) and isinstance(output, dict)
+    if not (isinstance(noise, dict) and isinstance(output, dict)):
+        raise MiniMaxH3ReadinessError("graph_contract_invalid")
     noise["noise_seed"] = {"slot": "seed"}
     output["filename_prefix"] = {"slot": "output_prefix"}
     if contract.mode in {"i2v", "ref2va_image"}:
         image_inputs = graph["15"]["inputs"]
-        assert isinstance(image_inputs, dict)
+        if not (isinstance(image_inputs, dict)):
+            raise MiniMaxH3ReadinessError("graph_contract_invalid")
         image_inputs["image"] = {"slot": "server_bound_image"}
 
     return {
