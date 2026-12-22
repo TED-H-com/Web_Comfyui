@@ -64,11 +64,13 @@ class FirstImageComfy:
                     return self.send_json({'system': {'comfyui_version': 'test'}, 'devices': []})
                 if path == '/queue':
                     return self.send_json({'queue_running': [], 'queue_pending': []})
+                visible = {key: value for key, value in node_info.items()
+                           if key != 'EmptySD3LatentImage' or not (state.root / 'missing-latent-node').exists()}
                 if path == '/object_info':
-                    return self.send_json(node_info)
+                    return self.send_json(visible)
                 if path.startswith('/object_info/'):
                     node = path.rsplit('/', 1)[1]
-                    return self.send_json({node: node_info[node]} if node in node_info else {})
+                    return self.send_json({node: visible[node]} if node in visible else {})
                 if path == '/history' or path.startswith('/history/'):
                     with state.lock:
                         snapshot = state.history.copy()

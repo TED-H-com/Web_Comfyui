@@ -10417,10 +10417,16 @@ function renderMissing(feature) {
     box.appendChild(h("div", { text: reason }));
   }
   if (feature.missingModels && feature.missingModels.length) {
-    box.appendChild(h("div", { text: "缺少模型：" + feature.missingModels.join("、") }));
+    box.appendChild(h("div", {}, [
+      h("span", { dataset: { i18nZh: "缺少模型：", i18nEn: "Missing models: " }, text: "缺少模型：" }),
+      h("span", { dataset: { i18nIgnore: "" }, text: feature.missingModels.join("、") }),
+    ]));
   }
   if (missingNodes.length) {
-    box.appendChild(h("div", { text: "缺少節點：" + missingNodes.join("、") }));
+    box.appendChild(h("div", {}, [
+      h("span", { dataset: { i18nZh: "缺少節點：", i18nEn: "Missing nodes: " }, text: "缺少節點：" }),
+      h("span", { dataset: { i18nIgnore: "" }, text: missingNodes.join("、") }),
+    ]));
   }
   return box;
 }
