@@ -12,6 +12,8 @@ workflows/ (h3_video_api.json, h3_picture_api.json) and posted straight to Comfy
 and the final join are made here with ffmpeg. TTS posts the 32x32 H3 graph (sound only, audio VAE decode).
 """
 import hashlib
+import tempfile
+from typing import TYPE_CHECKING
 import json
 import os
 import shutil
@@ -24,10 +26,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # h3graph.py sits next to this file (also on Colab)
-try:
+if TYPE_CHECKING or __package__:
     from . import h3graph as G
-except ImportError:
+else:
     import h3graph as G
 
 # H3JOB_LOCAL_TEST=1 runs the job part against a ComfyUI already running on a desktop (no install, no downloads);
@@ -250,7 +251,7 @@ def last_frame(src, dest):
 
 
 # ---------------------------------------------------------------- inputs -> ComfyUI input folder
-STAGED = {}  # source file -> media item (each file is copied into ComfyUI's input folder once)
+STAGED: dict[tuple, dict] = {}
 
 
 def source_path(rel):
@@ -271,17 +272,34 @@ def source_path(rel):
 def stage(path, prefix="h3skill"):
     """Copy one file into ComfyUI's input folder and describe it (kind, size, audio track)."""
     path = Path(path)
-    key = str(path.resolve())
+    info = path.stat()
+    folder = comfy_input()
+    key = (path.resolve(), prefix, folder, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    if key in STAGED and not (folder / STAGED[key]["name"]).is_file():
+        del STAGED[key]
     if key not in STAGED:
         ext = path.suffix.lower()
         kind = "image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT else "audio" if ext in AUDIO_EXT else None
         if kind is None:
             raise RuntimeError(f"不支援的檔案格式：{path.name}")
-        digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
-        name = f"{prefix}_{digest}{ext}"
-        dst = comfy_input() / name
-        if not dst.is_file():
-            shutil.copy(str(path), str(dst))
+        if not prefix or Path(prefix).name != prefix:
+            raise ValueError("invalid staging prefix")
+        digest = hashlib.sha1()
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
+            tmp = Path(out.name)
+            try:
+                with path.open("rb") as source:
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        out.write(chunk)
+                out.close()
+                after = path.stat()
+                if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != key[-5:]:
+                    raise RuntimeError("media changed while staging")
+                name = f"{prefix}_{digest.hexdigest()[:12]}{ext}"
+                os.replace(tmp, folder / name)
+            finally:
+                tmp.unlink(missing_ok=True)
         item = {"kind": kind, "name": name, "path": str(path), "width": None, "height": None, "has_audio": False}
         if kind == "image":
             item["width"], item["height"] = image_size(path)
