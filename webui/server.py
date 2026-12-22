@@ -16012,12 +16012,14 @@ def _session_store_file_lock():
 def _normalize_session_record(record: object, now: float) -> dict | None:
     if not isinstance(record, dict):
         return None
-    try:
-        expires = float(record.get("expires"))
-        created = float(record.get("created"))
-    except (TypeError, ValueError):
+    if isinstance(record.get("expires"), bool) or isinstance(record.get("created"), bool):
         return None
-    if not math.isfinite(expires) or not math.isfinite(created) or expires <= now:
+    try:
+        expires = float(record["expires"])
+        created = float(record["created"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(expires) or not math.isfinite(created) or expires <= max(now, created):
         return None
     role = str(record.get("role") or "user")
     if role not in ("admin", "user"):
@@ -16135,17 +16137,18 @@ def session_create(identity: dict) -> str:
         role = "user"
     now = time.time()
     expires_at = now + session_ttl_for_role(role)
+    email = normalize_email(str(identity.get("email") or ""))
     session = {
         "expires": expires_at,
         "created": now,
-        "email": normalize_email(str(identity.get("email") or "")),
+        "email": email,
         "role": role,
         "displayName": str(identity.get("displayName") or identity.get("email") or ""),
     }
     credential_version = (
         local_credential_version()
-        if session["email"] in SYNTHETIC_SESSION_EMAILS
-        else user_credential_version(user_for_email(session["email"]))
+        if email in SYNTHETIC_SESSION_EMAILS
+        else user_credential_version(user_for_email(email))
     )
     if credential_version:
         session["credentialVersion"] = credential_version
@@ -21910,9 +21913,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_library(self, path: str, query: str) -> None:
         try:
+            user = self.current_user()
+            if not user or not user.get("email"):
+                raise PermissionError("請先登入")
             params = urllib.parse.parse_qs(query, keep_blank_values=True)
             context = library_server_context()
-            user = self.current_user()
             if path == "/api/library":
                 self.send_json(library_service.list_items(context, user, params))
                 return
@@ -21937,8 +21942,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_library_mutate(self, path: str) -> None:
         try:
-            body = self.read_json(MAX_TEXT_BODY)
             user = self.current_user()
+            if not user or not user.get("email"):
+                raise PermissionError("請先登入")
+            body = self.read_json(MAX_TEXT_BODY)
             context = library_server_context()
             store = library_service.catalog(context)
             if path == "/api/library/import":
