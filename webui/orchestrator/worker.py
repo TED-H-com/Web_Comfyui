@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -307,7 +309,6 @@ class OrchestratorWorker:
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.worker_id = f"castle-web-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-        self.lock_file = None
         self._systemd_run_scope_available_cache: bool | None = None
         self._review_check_after = 0.0
         self._review_fingerprints: dict[str, str] = {}
@@ -324,14 +325,12 @@ class OrchestratorWorker:
         self.stop_event.set()
 
     def run(self) -> None:
-        self.lock_file = self.settings.lock_path.open("w")
-        try:
-            fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("Castle orchestrator worker not started: lock is held", flush=True)
-            self.lock_file.close()
-            return
-        try:
+        with self.settings.lock_path.open("a") as lock_file:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Castle orchestrator worker not started: lock is held", flush=True)
+                return
             print(f"Castle orchestrator worker started ({self.worker_id})", flush=True)
             recovery_required = True
             while not self.stop_event.is_set():
@@ -354,12 +353,6 @@ class OrchestratorWorker:
                     )
                     traceback.print_exc()
                     self.stop_event.wait(max(0.2, self.settings.worker_interval))
-        finally:
-            try:
-                fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            self.lock_file.close()
 
     def recover_incomplete(self) -> None:
         self._adopt_started_files()
@@ -757,6 +750,7 @@ class OrchestratorWorker:
             if path is not None:
                 if not path.is_file() or sha256_file(path) != content_hash:
                     raise ValueError(f"binding {field} artifact bytes do not match content hash")
+            value: object
             if selector == "artifact_ref":
                 if path is None:
                     raise ValueError(f"binding {field} artifact_ref requires a file artifact")

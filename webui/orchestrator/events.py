@@ -23,7 +23,9 @@ def add_event(
         """,
         (run_id, task_id, artifact_id, event_type, level, message, stable_json(data or {}), utc_ts()),
     )
-    return int(cur.lastrowid)
+    if cur.lastrowid is None:
+        raise sqlite3.DatabaseError("Inserted event has no row ID")
+    return cur.lastrowid
 
 
 def list_events(conn: sqlite3.Connection, after: int = 0, limit: int = 100, run_id: str | None = None) -> list[dict]:
