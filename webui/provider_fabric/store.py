@@ -23,7 +23,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, TypedDict, Any, Callable, Iterator, Mapping, Sequence
 from urllib.parse import parse_qsl, urlsplit
 
 from .config import (
@@ -256,6 +256,47 @@ def is_supported_autoip_history_visual_version(
         media_kind in {"image", "video"}
         and is_supported_autoip_history_version(media_kind, mime_type, byte_size)
     )
+
+
+class _AdoptedOutput(TypedDict):
+    output_index: int
+    projection_id: str
+    asset_version_id: str
+
+
+def _adoption_outputs(
+    task_uuid: str, assets: Sequence[Mapping[str, object]],
+) -> tuple[list[_AdoptedOutput], list[int]]:
+    if not isinstance(task_uuid, str) or _AUTOIP_TASK_UUID_RE.fullmatch(task_uuid) is None:
+        raise ValueError("task_uuid must be a canonical UUID")
+    if (
+        not isinstance(assets, Sequence) or isinstance(assets, (str, bytes, bytearray))
+        or not 1 <= len(assets) <= 16
+    ):
+        raise ValueError("assets must contain 1..16 adopted outputs")
+    normalized: list[_AdoptedOutput] = []
+    for item in assets:
+        if not isinstance(item, Mapping) or set(item) != {"output_index", "projection_id", "asset_version_id"}:
+            raise ValueError("adopted output identity is invalid")
+        index = item["output_index"]
+        projection = item["projection_id"]
+        version = item["asset_version_id"]
+        if type(index) is not int or index < 0:
+            raise ValueError("adopted output index is invalid")
+        if not isinstance(projection, str) or not isinstance(version, str):
+            raise ValueError("adopted output identity is invalid")
+        normalized.append({
+            "output_index": index,
+            "projection_id": _stable_id(projection, "projection_id"),
+            "asset_version_id": _stable_id(version, "asset_version_id"),
+        })
+    normalized.sort(key=lambda row: row["output_index"])
+    indexes = [row["output_index"] for row in normalized]
+    if len(indexes) != len(set(indexes)):
+        raise ValueError("adopted output indexes must be distinct")
+    if len({row["projection_id"] for row in normalized}) != len(normalized):
+        raise ValueError("adopted output projections must be distinct")
+    return normalized, indexes
 
 
 def _sqlite_matches_deterministic_autoip_history_identity(
@@ -4701,26 +4742,7 @@ class ProviderFabricStore:
 
         account_id = _stable_id(account_id, "account_id")
         display_name = _external_id(display_name, "display_name")
-        api_base = _optional_text(api_base, "api_base", maximum=4096)
-        if api_base is None:
-            raise ValueError("local api_base is required")
-        parsed = urlsplit(api_base)
-        if (
-            parsed.scheme != "http"
-            or parsed.hostname not in {"127.0.0.1", "::1", "localhost"}
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in {"", "/"}
-        ):
-            raise ValueError("local api_base must be a loopback HTTP origin")
-        try:
-            port = parsed.port
-        except ValueError as error:
-            raise ValueError("local api_base has an invalid port") from error
-        if port is None or not 1 <= port <= 65535:
-            raise ValueError("local api_base requires an explicit valid port")
+        api_base = self._local_api_base(api_base)
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be boolean")
         now = self._clock()
@@ -5636,6 +5658,8 @@ class ProviderFabricStore:
             values.append(_external_id(str(display_name), "display_name"))
         if api_base is not _UNSET:
             assignments.append("api_base = ?")
+            if api_base is not None and not isinstance(api_base, str):
+                raise ValueError("api_base is invalid")
             values.append(self._external_api_base(api_base))
         if enabled is not _UNSET:
             if not isinstance(enabled, bool):
@@ -8521,40 +8545,7 @@ class ProviderFabricStore:
 
         owner_user_id = _stable_id(owner_user_id, "owner_user_id")
         account_id = _stable_id(account_id, "account_id")
-        if (
-            not isinstance(task_uuid, str)
-            or _AUTOIP_TASK_UUID_RE.fullmatch(task_uuid) is None
-        ):
-            raise ValueError("task_uuid must be a canonical UUID")
-        if (
-            not isinstance(assets, Sequence)
-            or isinstance(assets, (str, bytes, bytearray))
-            or not 1 <= len(assets) <= 16
-        ):
-            raise ValueError("assets must contain 1..16 adopted outputs")
-
-        normalized: list[dict[str, object]] = []
-        for item in assets:
-            if not isinstance(item, Mapping) or set(item) != {
-                "output_index", "projection_id", "asset_version_id",
-            }:
-                raise ValueError("adopted output identity is invalid")
-            output_index = item.get("output_index")
-            if type(output_index) is not int or output_index < 0:
-                raise ValueError("adopted output index is invalid")
-            normalized.append({
-                "output_index": output_index,
-                "projection_id": _stable_id(
-                    item.get("projection_id"), "projection_id",
-                ),
-                "asset_version_id": _stable_id(
-                    item.get("asset_version_id"), "asset_version_id",
-                ),
-            })
-        normalized.sort(key=lambda item: int(item["output_index"]))
-        indexes = [int(item["output_index"]) for item in normalized]
-        if len(indexes) != len(set(indexes)):
-            raise ValueError("adopted output indexes must be distinct")
+        normalized, indexes = _adoption_outputs(task_uuid, assets)
         output_indexes_json = _json(indexes)
         assets_json = _json(normalized)
         material = _json({
@@ -8774,41 +8765,9 @@ class ProviderFabricStore:
 
         owner_user_id = _stable_id(owner_user_id, "owner_user_id")
         account_id = _stable_id(account_id, "account_id")
-        if (
-            not isinstance(task_uuid, str)
-            or _AUTOIP_TASK_UUID_RE.fullmatch(task_uuid) is None
-        ):
-            raise ValueError("task_uuid must be a canonical UUID")
-        if (
-            not isinstance(assets, Sequence)
-            or isinstance(assets, (str, bytes, bytearray))
-            or not 1 <= len(assets) <= 16
-        ):
-            raise ValueError("assets must contain 1..16 adopted outputs")
-        normalized: list[dict[str, object]] = []
-        for item in assets:
-            if not isinstance(item, Mapping) or set(item) != {
-                "output_index", "projection_id", "asset_version_id",
-            }:
-                raise ValueError("adopted output identity is invalid")
-            output_index = item.get("output_index")
-            if type(output_index) is not int or output_index < 0:
-                raise ValueError("adopted output index is invalid")
-            normalized.append({
-                "output_index": output_index,
-                "projection_id": _stable_id(
-                    item.get("projection_id"), "projection_id",
-                ),
-                "asset_version_id": _stable_id(
-                    item.get("asset_version_id"), "asset_version_id",
-                ),
-            })
-        normalized.sort(key=lambda item: int(item["output_index"]))
-        indexes = [int(item["output_index"]) for item in normalized]
-        if len(indexes) != len(set(indexes)):
-            raise ValueError("adopted output indexes must be distinct")
-        assets_json = _json(normalized)
+        normalized, indexes = _adoption_outputs(task_uuid, assets)
         output_indexes_json = _json(indexes)
+        assets_json = _json(normalized)
         expected_by_projection = {
             str(item["projection_id"]): item for item in normalized
         }
@@ -10896,13 +10855,14 @@ class ProviderFabricStore:
         owner_user_id = _stable_id(owner_user_id, "owner_user_id")
         task_id = _stable_id(task_id, "task_id")
         lease_owner = _stable_id(lease_owner, "lease_owner")
-        lease_expires_at = _optional_text(
+        timestamp = _optional_text(
             lease_expires_at, "lease_expires_at", maximum=80
         )
-        if lease_expires_at is None:
+        if timestamp is None:
             raise ValueError("lease_expires_at is required")
         if not isinstance(allow_terminal_correction, bool):
             raise TypeError("allow_terminal_correction must be a boolean")
+        lease_expires_at = timestamp
         now = self._clock()
         try:
             with self._transaction(outbox_update=True) as connection:
@@ -11227,11 +11187,12 @@ class ProviderFabricStore:
         owner_user_id = _stable_id(owner_user_id, "owner_user_id")
         task_id = _stable_id(task_id, "task_id")
         lease_owner = _stable_id(lease_owner, "lease_owner")
-        retry_at = _optional_text(retry_at, "retry_at", maximum=80)
-        if retry_at is None or _RFC3339_UTC_RE.fullmatch(retry_at) is None:
+        timestamp = _optional_text(retry_at, "retry_at", maximum=80)
+        if timestamp is None or _RFC3339_UTC_RE.fullmatch(timestamp) is None:
             raise ValueError("retry_at must be an RFC3339 UTC timestamp")
         if not isinstance(detail, str) or _AUTOIP_DEFERRED_DETAIL_RE.fullmatch(detail) is None:
             raise ValueError("deferred AutoIP detail is invalid")
+        retry_at = timestamp
         now = self._clock()
         if retry_at <= now:
             raise ValueError("retry_at must be in the future")
@@ -11303,14 +11264,15 @@ class ProviderFabricStore:
         owner_user_id = _stable_id(owner_user_id, "owner_user_id")
         task_id = _stable_id(task_id, "task_id")
         lease_owner = _stable_id(lease_owner, "lease_owner")
-        lease_expires_at = _optional_text(
+        timestamp = _optional_text(
             lease_expires_at, "lease_expires_at", maximum=80
         )
         if (
-            lease_expires_at is None
-            or _RFC3339_UTC_RE.fullmatch(lease_expires_at) is None
+            timestamp is None
+            or _RFC3339_UTC_RE.fullmatch(timestamp) is None
         ):
             raise ValueError("lease_expires_at must be an RFC3339 UTC timestamp")
+        lease_expires_at = timestamp
         now = self._clock()
         if lease_expires_at <= now:
             raise ValueError("lease_expires_at must be in the future")
