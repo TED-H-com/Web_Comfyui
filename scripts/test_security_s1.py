@@ -276,7 +276,7 @@ def test_c_drive_dispatch_is_operator_only(state, monkeypatch, method, path, end
     dispatch_stubs(monkeypatch)
     for user, expected in [(B, 403), (ADMIN, 403), (OPERATOR, 200)]:
         h = handler(user, path=path)
-        setattr(h, endpoint, lambda *args: h.send_json({'ok': True}))
+        setattr(h, endpoint, lambda *args, h=h: h.send_json({'ok': True}))
         getattr(h, 'do_' + method)()
         assert h.status == expected
 
@@ -370,7 +370,7 @@ def test_e_crawler_dispatch_admin_only(state, monkeypatch, method, path, endpoin
     dispatch_stubs(monkeypatch)
     for user, expected in [(B, 403), (ADMIN, 200)]:
         h = handler(user, path=path)
-        setattr(h, endpoint, lambda *args: h.send_json({'ok': True}))
+        setattr(h, endpoint, lambda *args, h=h: h.send_json({'ok': True}))
         getattr(h, 'do_' + method)()
         assert h.status == expected
 

@@ -31,8 +31,8 @@ def test_project_homepage_and_demo_entry(tmp_path):
                 for width in (390, 768, 1440):
                     with browser.new_context(viewport={'width': width, 'height': 900}) as context:
                         page = context.new_page(); errors = []; requests = []
-                        page.on('pageerror', lambda error: errors.append(str(error)))
-                        page.on('request', lambda request: requests.append(request.url))
+                        page.on('pageerror', lambda error, *, errors=errors: errors.append(str(error)))
+                        page.on('request', lambda request, *, requests=requests: requests.append(request.url))
                         page.goto(base); page.wait_for_selector('h1')
                         assert page.evaluate('innerWidth') == width
                         assert not page.locator('#workspace').count(), 'Homepage must introduce the project'

@@ -58,7 +58,7 @@ def main():
             # Those expensive upstream nodes are covered by separate full runs.
             results = {'1': (source,), '3': (background,), '6': (mask,)}
 
-            def output(node_id):
+            def output(node_id, *, graph=graph, results=results):
                 if node_id not in results:
                     node = graph[node_id]
                     inputs = {key: output(value[0])[value[1]] if isinstance(value, list) else value

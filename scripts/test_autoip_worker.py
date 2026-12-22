@@ -370,7 +370,7 @@ class AutoIPWorkerTests(unittest.TestCase):
                 }
                 client = FakeClient()
                 processor = AutoIPSubmissionProcessor(
-                    lambda _owner, _account: client,
+                    lambda _owner, _account, *, client=client: client,
                     lambda _owner, selected, field: AutoIPFile(
                         field, paths[selected.asset_id], selected.visual_class,
                         selected.mime_type,
