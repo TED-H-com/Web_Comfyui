@@ -82,3 +82,27 @@ def test_index_snapshots_isolate_writes_reads_and_replacements(tmp_path, monkeyp
     os.utime(replacement, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns))
     replacement.replace(path)
     assert load()[key]["passwordHash"]["hash"] == "new"
+
+
+def test_voice_reads_reenter_and_preserve_last_good_write(tmp_path, monkeypatch):
+    path = tmp_path / "index.json"
+    monkeypatch.setattr(server, "VOICE_INDEX", path)
+    monkeypatch.setattr(server, "VOICE_LIBRARY", tmp_path)
+    with server._VOICE_LOCK:
+        assert server._VOICE_LOCK.acquire(timeout=0.1)
+        server._VOICE_LOCK.release()
+        server.save_voice_index([{"settings": {"gain": 3}}])
+        server.load_voice_index()[0]["settings"]["gain"] = 4
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "read_text", Mock(side_effect=AssertionError("cache miss")))
+            assert server.load_voice_index()[0]["settings"]["gain"] == 3
+        with monkeypatch.context() as patch:
+            patch.setattr(server.os, "replace", Mock(side_effect=OSError("disk full")))
+            with pytest.raises(OSError, match="disk full"):
+                server.save_voice_index([])
+        assert server.load_voice_index()[0]["settings"]["gain"] == 3
+        assert list(tmp_path.iterdir()) == [path]
+        path.write_text('[{"id":"replacement"}]')
+        assert server.load_voice_index() == [{"id": "replacement"}]
+        path.unlink()
+        assert server.load_voice_index() == []

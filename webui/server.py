@@ -934,7 +934,8 @@ def _lab_secret(name: str) -> str | None:
 VOICE_LIBRARY = Path(os.environ.get("CASTLE_VOICE_DIR", ROOT / "voices"))
 VOICE_INDEX = VOICE_LIBRARY / "index.json"
 VOICE_ALLOWED_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".webm", ".aac"}
-_VOICE_LOCK = threading.Lock()
+_VOICE_LOCK = threading.RLock()
+_VOICE_INDEX_CACHE: tuple[tuple[int, ...], str] | None = None
 _BREEZY_PERSONA_LOCK = threading.Lock()
 _BREEZY_PERSONA_CACHE: dict[str, object] = {"ts": 0.0, "value": None}
 BREEZY_PERSONA_CACHE_SECONDS = float(os.environ.get("CASTLE_BREEZY_PERSONA_CACHE_SECONDS", "10"))
@@ -15993,16 +15994,25 @@ def login_record_success(ip: str) -> None:
 
 
 def load_voice_index() -> list[dict]:
-    try:
-        data = json.loads(VOICE_INDEX.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
-    return data if isinstance(data, list) else []
+    global _VOICE_INDEX_CACHE
+    with _VOICE_LOCK:
+        try:
+            version = _index_version(VOICE_INDEX)
+            if _VOICE_INDEX_CACHE is None or _VOICE_INDEX_CACHE[0] != version:
+                _VOICE_INDEX_CACHE = version, VOICE_INDEX.read_text(encoding="utf-8")
+            # Cache immutable text. Each request owns its decoded settings.
+            data = json.loads(_VOICE_INDEX_CACHE[1])
+        except (FileNotFoundError, json.JSONDecodeError):
+            _VOICE_INDEX_CACHE = None
+            return []
+        return data if isinstance(data, list) else []
 
 
 def save_voice_index(entries: list[dict]) -> None:
-    VOICE_LIBRARY.mkdir(parents=True, exist_ok=True)
-    VOICE_INDEX.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+    global _VOICE_INDEX_CACHE
+    with _VOICE_LOCK:
+        atomic_write_json(VOICE_INDEX, entries, 0o600)
+        _VOICE_INDEX_CACHE = None
 
 
 def voice_public(entry: dict, user: dict | None = None) -> dict:
