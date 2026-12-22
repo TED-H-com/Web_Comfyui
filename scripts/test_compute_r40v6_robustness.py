@@ -811,18 +811,36 @@ def test_rb7_one_segment_matches_previous_artifacts(tmp_path, monkeypatch):
     ]
 
 
-def test_point_monitor_pause_ignores_a_patched_shared_sleep(monkeypatch):
-    """The monitor thread outlives the test that started it; its pause must not call time.sleep."""
+def test_point_monitor_pause_ignores_a_patched_shared_sleep(monkeypatch, tmp_path):
+    """Exercise a real pending calibration, then retire its thread before unpatching."""
     import types
     import compute_parity.lifecycle as lifecycle
+    from compute_parity.journal import Journal
+
     calls, ticked = [], threading.Event()
-    monkeypatch.setattr(lifecycle.time, 'sleep', _record_sleep(calls))
-    monkeypatch.setattr(lifecycle, 'tick', lambda console, journal: ticked.set())
-    console = types.SimpleNamespace(test=lambda *args, **kwargs: None, owner='monitor-pause-owner')
-    lifecycle.start_monitor(console, types.SimpleNamespace(path='monitor-pause-journal'))
-    assert ticked.wait(2)
-    threading.Event().wait(0.3)
-    assert calls == []
+    journal = Journal(tmp_path / "observations.sqlite3")
+    owner, rid = "monitor-pause-owner", str(uuid.uuid4())
+    journal.reserve(owner, rid, "runninghub", "account", "case", "id", {"unit":"POINT", "amount":10})
+    journal.update(owner, rid, state="completed", lifecycle_monitor={"state":"pending"})
+    console = types.SimpleNamespace(test=lambda *args, **kwargs: None, owner=owner)
+    monkeypatch.setattr(lifecycle.time, "sleep", _record_sleep(calls))
+    monkeypatch.setattr(lifecycle, "tick", lambda console, journal: ticked.set())
+    key = (str(journal.path), owner)
+    lifecycle.start_monitor(console, journal)
+    try:
+        assert ticked.wait(2)
+        threading.Event().wait(0.3)
+        assert calls == [] and key in lifecycle._workers
+    finally:
+        journal.update(owner, rid, lifecycle_monitor={"state":"verified"})
+        with lifecycle._lock:
+            if key in lifecycle._workers:
+                lifecycle._workers[key].set()
+        for _ in range(100):
+            if key not in lifecycle._workers:
+                break
+            threading.Event().wait(0.02)
+        assert key not in lifecycle._workers
 
 
 def test_native_input_check_proves_containment_before_reading(tmp_path, monkeypatch):
