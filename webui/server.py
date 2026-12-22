@@ -10,7 +10,7 @@ import errno
 import logging
 import copy
 import base64
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import file_lock as fcntl
 import hashlib
 import heapq
@@ -11468,6 +11468,17 @@ def strip_submitted_by(value):
     return value
 
 
+def _available_character_id(base: str, existing: set[str]) -> str:
+    if base not in existing:
+        return base
+    for number in range(2, len(existing) + 2):
+        suffix = f"-{number}"
+        candidate = base[:80 - len(suffix)] + suffix
+        if candidate not in existing:
+            return candidate
+    raise ValueError("無法配置角色 ID")
+
+
 def upsert_character(
     body: dict,
     character_id: str | None = None,
@@ -11572,12 +11583,7 @@ def upsert_character(
             create_body = dict(body)
             create_body.setdefault("visualClass", "unknown")
             clean = _clean_character(create_body)
-            base = clean["id"]
-            cid = base
-            index = 2
-            while cid in by_id:
-                cid = safe_path_segment(f"{base}-{index}", "character")
-                index += 1
+            cid = _available_character_id(clean["id"], set(by_id))
             clean["id"] = cid
             clean["created"] = now
             clean["updated"] = now
@@ -20310,16 +20316,25 @@ class Handler(BaseHTTPRequestHandler):
             status = run_status
         elif run_status in {"completed", "completed_approved"} and status == "running":
             status = "done"
-        records = {
-            int(item.get("index") or 0): item
-            for item in ((manifest or {}).get("segments") if isinstance((manifest or {}).get("segments"), list) else [])
-            if isinstance(item, dict)
-        }
-        redo_runs = (batch or {}).get("redo_runs") if isinstance((batch or {}).get("redo_runs"), dict) else {}
-        redo_status = {str(k): voiceover_run_status(str(v or "")) for k, v in redo_runs.items()}
+        def indexed(rows):
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict) or type(row.get("index")) not in (int, str):
+                    continue
+                try:
+                    index = int(row["index"])
+                except ValueError:
+                    continue
+                if index > 0:
+                    yield index, row
+
+        records = dict(indexed(manifest.get("segments")))
+        redo_runs = batch.get("redo_runs")
+        redo_status = {
+            str(k): voiceover_run_status(str(v or ""))
+            for k, v in redo_runs.items()
+        } if isinstance(redo_runs, dict) else {}
         out_segments = []
-        for item in segments if isinstance(segments, list) else []:
-            index = int(item.get("index") or 0)
+        for index, item in indexed(segments):
             record = records.get(index, {})
             filename = Path(str(record.get("file") or f"seg_{index:02d}.wav")).name
             wav = batch_dir / filename
@@ -20473,6 +20488,8 @@ class Handler(BaseHTTPRequestHandler):
     def api_voiceover_restore(self, path: str) -> None:
         try:
             batch_id, index = self._voiceover_batch_parts(path, "restore")
+            if index is None:
+                raise ValueError("段落編號錯誤")
             batch_dir = voiceover_batch_dir(batch_id)
             if not batch_dir.is_dir():
                 raise KeyError("找不到批次")
@@ -20489,7 +20506,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not voiceover_terminal_status(voiceover_run_status(str(run_id or ""))):
                         self.send_json({"ok": False, "error": "已有重生正在進行中"}, 409)
                         return
-                segment = voiceover_restore_segment(batch_dir, int(index))
+                segment = voiceover_restore_segment(batch_dir, index)
             self.send_json({"ok": True, "segment": segment})
         except KeyError as error:
             self.send_json({"ok": False, "error": str(error)}, 404)
@@ -21595,7 +21612,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             body = self.read_json(WARDROBE_REFERENCE_MAX_FILE_BYTES * 2)
-            file_info = body.get("file") if isinstance(body.get("file"), dict) else body
+            file_info = body["file"] if isinstance(body.get("file"), dict) else body
             raw, content_type = decode_data_url(
                 str(file_info.get("dataUrl") or ""),
                 WARDROBE_REFERENCE_MAX_FILE_BYTES,
@@ -21711,13 +21728,7 @@ class Handler(BaseHTTPRequestHandler):
             photos = photos[:6]
             if not photos:
                 raise ValueError("請至少上傳一張照片")
-            with _CHARACTER_LOCK:
-                current_entries = load_character_index()
-                owned_count = sum(1 for item in current_entries if is_experimental_character(item) and normalize_email(str(item.get("ownerEmail") or "")) == email)
-            if owned_count >= EXPERIMENTAL_MAX_PER_USER:
-                self.send_json({"ok": False, "error": "超過實驗角色數量上限"}, 403)
-                return
-            decoded = []
+            decoded: list[dict] = []
             incoming_total = 0
             for item in photos:
                 if not isinstance(item, dict):
@@ -21739,64 +21750,69 @@ class Handler(BaseHTTPRequestHandler):
                 decoded.append({"raw": raw, "contentType": content_type, "suffix": suffix, "name": str(item.get("name") or "photo")})
             if not decoded:
                 raise ValueError("請至少上傳一張照片")
-            if experimental_total_bytes_for_user(email) + incoming_total > EXPERIMENTAL_MAX_TOTAL_BYTES:
-                self.send_json({"ok": False, "error": "超過上傳空間上限"}, 403)
-                return
-
-            cid_base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
-            with _CHARACTER_LOCK:
-                existing_ids = {item["id"] for item in load_character_index()}
-            cid = cid_base
-            index = 2
-            while cid in existing_ids:
-                cid = safe_path_segment(f"{cid_base}-{index}", "experimental")
-                index += 1
-            target_dir = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid).resolve()
-            if not target_dir.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                raise ValueError("Invalid upload path")
-            target_dir.mkdir(parents=True, exist_ok=True)
-            media = []
-            for item in decoded:
-                target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
-                target = (target_dir / Path(target_name).name).resolve()
-                if not target.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                    raise ValueError("Invalid upload filename")
-                target.write_bytes(item["raw"])
-                media.append({
-                    "label": Path(item["name"]).stem[:80] or "角色照片",
-                    "status": "ready",
-                    "sourcePath": str(target),
-                    "contentType": item["contentType"],
-                })
-            body = {
-                "id": cid,
-                "name": name,
-                "kind": "custom",
-                "type": "experimental",
-                "visualClass": "unknown",
-                "group": "experimental",
-                "tagline": "私人實驗角色",
-                "profile": "",
-                "personality": "",
-                "origin": "實驗場上傳",
-                "color": "#64748b",
-                "ownerEmail": email,
-                "visibility": "private",
-                "style": {
-                    "base": "selectable",
-                    "substyle": "",
-                    "fixedPrompt": name,
-                    "negativePrompt": "lowres, bad anatomy, watermark, text",
-                },
-                "assets": {
-                    "avatar": media[0],
-                    "characterMedia": media,
-                    "voiceRefs": [],
-                },
-                "source": {"system": "castle", "sourceType": "experimental"},
-                "actions": ["photoshoot", "group-photo", "multi-angle-selfie", "image-video", "dance", "post"],
-            }
-            saved = upsert_character(body, server_side=True)
+            with _CHARACTER_LOCK, ExitStack() as rollback:
+                current_entries = load_character_index()
+                owned_count = sum(
+                    1 for item in current_entries if is_experimental_character(item)
+                    and normalize_email(str(item.get("ownerEmail") or "")) == email
+                )
+                if owned_count >= EXPERIMENTAL_MAX_PER_USER:
+                    self.send_json({"ok": False, "error": "超過實驗角色數量上限"}, 403)
+                    return
+                if experimental_total_bytes_for_user(email) + incoming_total > EXPERIMENTAL_MAX_TOTAL_BYTES:
+                    self.send_json({"ok": False, "error": "超過上傳空間上限"}, 403)
+                    return
+                base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
+                cid = _available_character_id(base, {item["id"] for item in current_entries})
+                target_dir = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid).resolve()
+                if not target_dir.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
+                    raise ValueError("Invalid upload path")
+                target_dir.mkdir(parents=True, exist_ok=True)
+                media = []
+                for item in decoded:
+                    target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
+                    target = (target_dir / Path(target_name).name).resolve()
+                    if not target.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
+                        raise ValueError("Invalid upload filename")
+                    with target.open("xb") as stream:
+                        rollback.callback(target.unlink, missing_ok=True)
+                        stream.write(item["raw"])
+                    media.append({
+                        "label": Path(item["name"]).stem[:80] or "角色照片",
+                        "status": "ready",
+                        "sourcePath": str(target),
+                        "contentType": item["contentType"],
+                    })
+                body = {
+                    "id": cid,
+                    "name": name,
+                    "kind": "custom",
+                    "type": "experimental",
+                    "visualClass": "unknown",
+                    "group": "experimental",
+                    "tagline": "私人實驗角色",
+                    "profile": "",
+                    "personality": "",
+                    "origin": "實驗場上傳",
+                    "color": "#64748b",
+                    "ownerEmail": email,
+                    "visibility": "private",
+                    "style": {
+                        "base": "selectable",
+                        "substyle": "",
+                        "fixedPrompt": name,
+                        "negativePrompt": "lowres, bad anatomy, watermark, text",
+                    },
+                    "assets": {
+                        "avatar": media[0],
+                        "characterMedia": media,
+                        "voiceRefs": [],
+                    },
+                    "source": {"system": "castle", "sourceType": "experimental"},
+                    "actions": ["photoshoot", "group-photo", "multi-angle-selfie", "image-video", "dance", "post"],
+                }
+                saved = upsert_character(body, server_side=True)
+                rollback.pop_all()
             character = character_public_for_user(
                 get_character_entry(saved["id"]),
                 user,
