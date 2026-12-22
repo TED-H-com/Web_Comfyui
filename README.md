@@ -32,6 +32,25 @@ The working application runs on **your computer**, with a separately installed C
 
 The demo's hardware selector offers no NVIDIA GPU, common 8/12/16/24/32 GB VRAM tiers, and two 24 GB cards. These are planning estimates, not measured minimums or benchmarks; two 24 GB cards are not treated as a pooled 48 GB device. Selecting a profile changes only the static demo's availability hints, never your installed app's configuration or permissions. Choosing **AutoIP** enables all 23 demo forms for exploration; real cloud support remains limited to available provider services and implemented integrations. The [cloud/demo guide](docs/autoip-cloud-demo.md) explains those boundaries and discloses referral code `TEDH2FND` used by the optional AutoIP registration link and QR code. The RunningHub card uses referral code `qqgzxufp` and the link `https://www.runninghub.ai?inviteCode=qqgzxufp`; the disclosure is in [docs/runninghub-referral.md](docs/runninghub-referral.md).
 
+## Try a case or follow your own job
+
+If the hardware menu marks a case unavailable, select **AutoIP · cloud demo**
+to see the prepared result without signing up or spending credits. The phone
+illustration is a reviewed 96,650-byte WebP. Larger screens keep the original
+296,614-byte image.
+
+In the installed app, choose a recipe and a compatible provider in the
+compute console. Check the estimate before submitting. The journal keeps
+the original request ID if a reply is lost. Return to that job to check
+its status. The preview stream uses the signed-in viewer's job access.
+Verified local outputs enter the library as they arrive. Late results
+appear once, and refreshing the character list preserves your first input.
+
+The pipeline worker reads eligible jobs in one SQLite snapshot. With 250
+completed and 10 pending jobs, one poll opened 1 connection instead of 261.
+Over 15 local runs after two warmups, median polling time fell from 14.08 to
+1.01 ms. Model execution and network time were outside this measurement.
+
 ## Start locally
 
 Use **Linux or WSL2 and Python 3.11+**. Under WSL2, run both applications in the same Linux distribution. Native Windows and macOS are not supported by this launcher.
