@@ -2127,9 +2127,14 @@ async function loadCharacters() {
   const renderAvailableCharacters = () => {
     if (!sessionContextIsCurrent(session)) return;
     activeCharacterId = routeCharacterContextId(currentRoute);
-    if (currentView === "studio") applyStudioRouteSelection();
+    // The standalone first-image form does not use character data. Keep
+    // its live inputs when either background character request settles.
+    const keepStandaloneImageForm = currentRoute.view === "studio"
+      && !activeCharacterId && currentFeatureId === "text2img"
+      && Boolean($("workspace").querySelector(".tool-view form.gen-form"));
+    if (currentView === "studio" && !keepStandaloneImageForm) applyStudioRouteSelection();
     renderSidebar();
-    if (["characters", "studio", "resources"].includes(currentView)) renderWorkspace();
+    if (!keepStandaloneImageForm && ["characters", "studio", "resources"].includes(currentView)) renderWorkspace();
   };
   const legacyTask = api("/api/characters").then((data) => {
     assertSessionContext(session);
