@@ -11,6 +11,7 @@ import secrets
 import signal
 import stat
 import subprocess
+import logging
 import sys
 import time
 import uuid
@@ -154,15 +155,17 @@ def _run_process_group(
     interrupted_signal: int | None = None
     previous_handlers: dict[int, Callable[[int, FrameType | None], object] | int] = {}
 
+    relay_failed = False
+
     def relay_interrupt(signum: int, _frame: object) -> None:
-        nonlocal interrupted_signal
+        nonlocal interrupted_signal, relay_failed
         interrupted_signal = interrupted_signal or signum
         try:
             _write_cancel_sentinel(cancel_path)
         except Exception:
             # Never let a failed relay unlock over an uncertain child.  Its
             # signed generation deadline remains the safe fallback.
-            pass
+            relay_failed = True
 
     def restore_handlers() -> None:
         for installed, handler in previous_handlers.items():
@@ -196,11 +199,7 @@ def _run_process_group(
                 stdout, stderr = process.communicate()
                 break
             except KeyboardInterrupt:
-                interrupted_signal = interrupted_signal or signal.SIGINT
-                try:
-                    _write_cancel_sentinel(cancel_path)
-                except Exception:
-                    pass
+                relay_interrupt(signal.SIGINT, None)
                 # Continue waiting.  The wrapper still owns the shared flock
                 # while its worker cancels, proves queue idle, and recycles.
                 continue
@@ -211,6 +210,9 @@ def _run_process_group(
     completed = subprocess.CompletedProcess(
         command, process.returncode, stdout, stderr
     )
+    if relay_failed:
+        # Avoid logging or acquiring another lock from a signal handler.
+        logging.getLogger(__name__).warning("H3 cancellation relay failed. Waited for the guarded worker.")
     if interrupted_signal is not None:
         previous = previous_handlers.get(interrupted_signal, signal.SIG_DFL)
         if callable(previous):
