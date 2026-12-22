@@ -129,6 +129,7 @@ PUBLIC_DEMO_ASSETS = {'bl-chenyi-neon-rooftop-thumb.webp': '02773128d602f69147c6
  'mountain-slide-one.wav': '0bdf8310948905f793291011374bffe3e66691149db401178f3d9df8a2271ef9',
  'mountain-slide-three.wav': '3e95d9774ace4c03001857cac3c7f6b3526e78723fb9fd84d31b0bc92910c41a',
  'mountain-slide-two.wav': '91eeebb5200422ab12f8d397f0736fda72255b019b459c768d8036787579b016',
+ 'mountain-teahouse-mobile.webp': '6b65d483972c1cf885eba581021d83bd6140cd6984a4fef4fc45ba84e51414ee',
  'mountain-teahouse.webp': '5741fb366449ee02243d2a46989702e79c6113dbeb581e39b526c9a002449d14',
  'performer-dancer-thumb.webp': 'b7bba72f9f28c3266d6b03d1e3e7d9c1a25b7b328d53ab831937f0b2711c41cd',
  'performer-dancer.webp': 'd791a2aa5256d36bf30f104c4bdd27fb39cf360e51a0bfc0ece5342a4a7ebf9e',
