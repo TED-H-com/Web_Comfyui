@@ -153,7 +153,7 @@ def collect_video(server, url, owner, purpose):
     folder.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, 'FB_CRAWL_DEST': str(folder), 'FB_CRAWL_MAX_BYTES': str(512 * 1024 * 1024)}
     env['PATH'] = str(Path(server._resolve_yt_dlp()).parent) + os.pathsep + env.get('PATH', '')
-    completed = subprocess.run([str(server.CRAWL_DIR / 'grab.sh'), url], cwd=server.CRAWL_DIR, env=env,
+    completed = subprocess.run([str(server.CRAWL_DIR / 'grab.sh'), url], check=False, cwd=server.CRAWL_DIR, env=env,
                                timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if completed.returncode:
         raise ValueError('影片採集失敗；若來源需要登入，請更新 castle_fb_crawl 的網站 cookies。')

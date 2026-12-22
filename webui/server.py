@@ -404,7 +404,7 @@ def probe_audio_duration_seconds(source: Path, pass_fds: tuple[int, ...] = ()) -
                 "-show_entries", "stream=duration:format=duration",
                 "-of", "json",
                 str(source),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=min(30, AUDIO_EXPORT_TIMEOUT_SECONDS),
@@ -593,7 +593,7 @@ def _ensure_audio_export_from_handle(source: Path, output_format: str, spec: dic
                         temporary,
                         output_format,
                         duration_seconds,
-                    ),
+                    ), check=False,
                     capture_output=True,
                     text=True,
                     timeout=AUDIO_EXPORT_TIMEOUT_SECONDS,
@@ -2208,7 +2208,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
         redirect_error = "這個連結會轉到非公開或不支援的位址，無法下載；請改為上傳影片檔"
         try:
             proc = subprocess.run(
-                argv, capture_output=True, text=True,
+                argv, check=False, capture_output=True, text=True,
                 timeout=FETCH_TIMEOUT_SECONDS, cwd=str(CRAWL_DIR), **run_kwargs,
             )
         except subprocess.TimeoutExpired:
@@ -2468,7 +2468,7 @@ def _video_codec(path: Path) -> str:
                 "-show_entries", "stream=codec_name",
                 "-of", "csv=p=0",
                 str(path),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=60,
@@ -2503,7 +2503,7 @@ def ensure_cv2_compatible_video(source: Path, target: Path) -> None:
                 "-c:a", "aac",
                 "-movflags", "+faststart",
                 str(target),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=600,
@@ -2798,7 +2798,7 @@ def dance_library_probe_video(path: Path) -> dict:
                 "-show_entries", "stream=codec_name,width,height,duration:format=duration",
                 "-of", "json",
                 str(path),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -3702,7 +3702,7 @@ def prepare_dance_library_derivative(template_id: str, kind: str) -> Path:
             else:
                 try:
                     result = subprocess.run(
-                        _dance_library_ffmpeg_args(source, temporary, kind, variant),
+                        _dance_library_ffmpeg_args(source, temporary, kind, variant), check=False,
                         capture_output=True,
                         text=True,
                         timeout=DANCE_LIBRARY_FFMPEG_TIMEOUT_SECONDS,
@@ -11817,7 +11817,7 @@ def _post_via_openai(system: str, user: str) -> str:
 
 def _post_via_claude_cli(system: str, user: str) -> str:
     proc = subprocess.run(
-        [CLAUDE_CLI, "-p", f"{system}\n\n{user}"],
+        [CLAUDE_CLI, "-p", f"{system}\n\n{user}"], check=False,
         capture_output=True, text=True, timeout=180, cwd="/tmp",
     )
     if proc.returncode != 0:
@@ -15538,7 +15538,7 @@ def embedded_media_prompt_graph(path: Path) -> dict:
                     "-show_entries", "format_tags=prompt",
                     "-of", "json",
                     str(path),
-                ],
+                ], check=False,
                 capture_output=True,
                 timeout=15,
             )
