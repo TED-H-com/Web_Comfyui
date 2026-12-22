@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
+from sqlite3 import Row
 
 
 # Role tags are not sufficient identity: a task can legitimately emit several
@@ -19,14 +21,11 @@ HARD_REVIEW_ROLES = frozenset({"final", "proxy", "cover", "qc"})
 def unique_review_artifact_role(role_names: object) -> str | None:
     """Return one recognized role, rejecting ambiguous multi-role artifacts."""
     if isinstance(role_names, str):
-        values = (role_names,)
-    else:
-        try:
-            values = tuple(role_names)  # type: ignore[arg-type]
-        except TypeError:
-            return None
+        return role_names if role_names in REVIEW_ROLE_FILE_CONTRACT else None
+    if not isinstance(role_names, Iterable):
+        return None
     recognized = {
-        str(role) for role in values
+        str(role) for role in role_names
         if str(role) in REVIEW_ROLE_FILE_CONTRACT
     }
     if len(recognized) != 1:
@@ -43,10 +42,9 @@ def required_review_artifact_ids_are_distinct(roles: object) -> bool:
         row = roles.get(role)
         if row is None:
             continue
-        try:
-            artifact_id = dict(row).get("id")  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        if not isinstance(row, (Mapping, Row)):
             return False
+        artifact_id = dict(row).get("id")
         if not isinstance(artifact_id, str) or not artifact_id:
             return False
         artifact_ids.append(artifact_id)
@@ -63,10 +61,9 @@ def review_artifact_matches_role(row: object, role: str) -> bool:
     expected = REVIEW_ROLE_FILE_CONTRACT.get(str(role or ""))
     if expected is None:
         return False
-    try:
-        item = dict(row)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    if not isinstance(row, (Mapping, Row)):
         return False
+    item = dict(row)
     artifact_type = item.get("artifact_type")
     relative_path = item.get("relative_path")
     if artifact_type != expected[0] or not isinstance(relative_path, str):

@@ -24,7 +24,7 @@ COVER_KEY_RE = re.compile(
 def _bounded_int(value, *, minimum: int = 0, maximum: int = 2**53 - 1) -> int:
     try:
         parsed = int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return minimum
     return max(minimum, min(parsed, maximum))
 
@@ -41,7 +41,7 @@ def load_reel_review_transport_state() -> tuple[dict, str]:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_STATE_BYTES:
             return {}, "state_invalid"
         state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         return {}, "state_invalid"
     if (
         not isinstance(state, dict)
@@ -50,17 +50,6 @@ def load_reel_review_transport_state() -> tuple[dict, str]:
     ):
         return {}, "state_invalid"
     return state["runs"], ""
-
-
-def _artifact_matches(state_asset: object, role_row: dict | None) -> bool:
-    if not isinstance(state_asset, dict) or not isinstance(role_row, dict):
-        return False
-    digest = str(role_row.get("content_hash") or "")
-    return (
-        HASH_RE.fullmatch(digest) is not None
-        and state_asset.get("artifact_id") == role_row.get("id")
-        and state_asset.get("content_hash") == digest
-    )
 
 
 def _verified_key(value: object, *, run_id: str, digest: str, role: str) -> str | None:
@@ -101,7 +90,7 @@ def reel_review_transport(
     row = rows.get(run_id)
     if row is None:
         return result
-    if not isinstance(row, dict) or row.get("status") not in {"pending", "failed", "ready"}:
+    if not isinstance(row, dict) or row.get("status") not in ("pending", "failed", "ready"):
         result.update(status="failed", error_code="state_invalid")
         return result
     error_code = str(row.get("error_code") or "")
@@ -122,20 +111,25 @@ def reel_review_transport(
     if row["status"] != "ready":
         return result
 
-    proxy_row = roles.get("proxy")
-    cover_row = roles.get("cover")
-    proxy_state = row.get("proxy")
-    cover_state = row.get("cover")
-    if not _artifact_matches(proxy_state, proxy_row) or not _artifact_matches(cover_state, cover_row):
-        result.update(status="pending", error_code="new_artifact_pending", registered_at=0)
-        return result
-    proxy_digest = str(proxy_row.get("content_hash") or "")
-    cover_digest = str(cover_row.get("content_hash") or "")
-    proxy_key = _verified_key(proxy_state.get("key"), run_id=run_id, digest=proxy_digest, role="proxy")
-    cover_key = _verified_key(cover_state.get("key"), run_id=run_id, digest=cover_digest, role="cover")
-    if proxy_key is None or cover_key is None:
-        result.update(status="failed", error_code="state_invalid", registered_at=0)
-        return result
+    for role in ("proxy", "cover"):
+        artifact = roles.get(role)
+        registered = row.get(role)
+        if not isinstance(artifact, dict) or not isinstance(registered, dict):
+            result.update(status="pending", error_code="new_artifact_pending", registered_at=0)
+            return result
+        digest = artifact.get("content_hash")
+        identity = artifact.get("id")
+        if (
+            not isinstance(identity, str) or not identity
+            or not isinstance(digest, str) or not HASH_RE.fullmatch(digest)
+            or registered.get("artifact_id") != identity
+            or registered.get("content_hash") != digest
+        ):
+            result.update(status="pending", error_code="new_artifact_pending", registered_at=0)
+            return result
+        if _verified_key(registered.get("key"), run_id=run_id, digest=digest, role=role) is None:
+            result.update(status="failed", error_code="state_invalid", registered_at=0)
+            return result
     # R2 keys prove that registration completed, but Castle must never turn
     # them into public CDN URLs. The authenticated ai-sister admin API owns
     # signed-URL issuance; Castle's own review page keeps using its local copy.

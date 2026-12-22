@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from typing import TypeGuard
 from collections.abc import Callable, Mapping
 
 
@@ -15,7 +16,7 @@ ELIGIBLE_STATUSES = frozenset({"completed", "needs_review", "completed_approved"
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
-def review_is_ready_for_remote_sync(review_result: object) -> bool:
+def review_is_ready_for_remote_sync(review_result: object) -> TypeGuard[dict]:
     """Require the exact review bundle before scheduling external transport."""
     if not isinstance(review_result, dict):
         return False
