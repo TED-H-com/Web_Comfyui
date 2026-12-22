@@ -322,3 +322,22 @@ def test_pipeline_closure_blocks_dependents_and_retry_has_new_identity(tmp_path)
  original=result['steps'][0]['request_id'];new=pipeline.retry('owner',pid,'run')
  assert new['steps'][0]['request_id']!=original and submitted==[original]
  assert new['steps'][0]['attempt']==2
+
+
+@pytest.mark.parametrize("lane", ["comfy_cloud", "runninghub"])
+@pytest.mark.parametrize("location", [None, "https://[broken", b"private", "/bad\rheader"])
+def test_bad_redirect_releases_body_without_retaining_exception(lane, location):
+    from unittest.mock import Mock
+    transport = Transport(lane, "fixture-only", enabled=True)
+    stream = io.BytesIO(b"sensitive")
+    headers = {"Location": location} if location is not None else None
+    transport._opener = Mock()
+    transport._opener.open.side_effect = urllib.error.HTTPError(
+        "https://private", 302, "sensitive", headers, stream)
+    with pytest.raises(ParityError) as error:
+        if lane == "runninghub":
+            transport.download_runninghub_output({"filename": "output.png", "type": "output"})
+        else:
+            transport.download_output("https://cdn.comfy.org/output.png")
+    assert stream.closed and error.value.__context__ is None
+    assert transport._opener.open.call_count == 1
