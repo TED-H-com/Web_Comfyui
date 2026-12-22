@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 import argparse
 import errno
 import logging
@@ -419,15 +421,21 @@ def probe_audio_duration_seconds(source: Path, pass_fds: tuple[int, ...] = ()) -
         payload = json.loads(result.stdout or "{}")
     except json.JSONDecodeError as error:
         raise ValueError("無法讀取這個語音檔的長度") from error
-    raw_values = [
-        *((stream or {}).get("duration") for stream in payload.get("streams", []) if isinstance(stream, dict)),
-        (payload.get("format") or {}).get("duration"),
-    ]
+    if not isinstance(payload, dict):
+        raise ValueError("無法讀取這個語音檔的長度")
+    streams = payload.get("streams")
+    sources = [*streams] if isinstance(streams, list) else []
+    sources.append(payload.get("format"))
     durations = []
-    for raw in raw_values:
+    for source_info in sources:
+        if not isinstance(source_info, dict):
+            continue
+        raw = source_info.get("duration")
+        if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+            continue
         try:
             value = float(raw)
-        except (TypeError, ValueError):
+        except (ValueError, OverflowError):
             continue
         if math.isfinite(value) and value > 0:
             durations.append(value)
@@ -2133,6 +2141,10 @@ GUEST_VIDEO_FORMAT = (
 )
 
 
+class _DownloadOptions(TypedDict, total=False):
+    env: dict[str, str]
+
+
 def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     """Download a single video from a public URL into COMFY_INPUT via yt-dlp,
     returning {filename, name, size}. yt-dlp runs as an argv list (never a shell),
@@ -2173,7 +2185,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     if shared_cookies and cookie is not None:
         argv += ["--cookies", str(cookie)]
     with (nullcontext(None) if shared_cookies else egress_guard.GlobalOnlyProxy()) as proxy:
-        run_kwargs = {}
+        run_kwargs: _DownloadOptions = {}
         if proxy is not None:
             argv += ["--proxy", proxy.url]
             env = os.environ.copy()
@@ -2565,6 +2577,7 @@ def normalize_orchestrator_adopt_batch_body(body: dict) -> tuple[dict, list[dict
     errors = []
     for index, raw in enumerate(raw_items):
         try:
+            item: dict
             if isinstance(raw, str):
                 item = {"source_path": raw}
             elif isinstance(raw, dict):
@@ -5781,10 +5794,12 @@ def run_guarded_voice_job(
 def load_chunks_for_job(path: Path) -> list[str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        chunks = data.get("chunks") if isinstance(data, dict) else []
-        return [str(chunk) for chunk in chunks if str(chunk).strip()]
-    except Exception:
+    except (OSError, ValueError, RecursionError):
         return []
+    chunks = data.get("chunks") if isinstance(data, dict) else None
+    if isinstance(chunks, list):
+        return [str(chunk) for chunk in chunks if str(chunk).strip()]
+    return []
 
 
 def voxcpm_lora_path(profile: str) -> Path | None:
