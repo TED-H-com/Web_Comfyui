@@ -17,6 +17,20 @@ def _hash(value: object) -> str:
     ).encode()).hexdigest()
 
 
+def _shots_by_id(shots: object) -> dict[str, Mapping[str, Any]]:
+    if not isinstance(shots, list):
+        raise ValueError("pack proposal shots are invalid")
+    bindings: dict[str, Mapping[str, Any]] = {}
+    for shot in shots:
+        if not isinstance(shot, Mapping):
+            raise ValueError("pack proposal shot binding is invalid")
+        key = shot.get("shot_id")
+        if not isinstance(key, str) or not key or key in bindings:
+            raise ValueError("invalid or duplicate pack proposal shot binding")
+        bindings[key] = shot
+    return bindings
+
+
 def compile_pack_proposal(
     draft: Mapping[str, Any],
     director_plan: Mapping[str, Any],
@@ -35,12 +49,10 @@ def compile_pack_proposal(
     rights = rights_by_character or {}
     characters = draft.get("characters")
     scenes = draft.get("scenes")
-    review_shots = route_review.get("shots")
-    director_shots = director_plan.get("shots")
-    if not all(isinstance(item, list) for item in (characters, scenes, review_shots, director_shots)):
+    if not isinstance(characters, list) or not isinstance(scenes, list):
         raise ValueError("pack proposal collections are invalid")
-    route_by_shot = {item.get("shot_id"): item for item in review_shots if isinstance(item, Mapping)}
-    director_by_shot = {item.get("shot_id"): item for item in director_shots if isinstance(item, Mapping)}
+    route_by_shot = _shots_by_id(route_review.get("shots"))
+    director_by_shot = _shots_by_id(director_plan.get("shots"))
     blockers = []
     entities = []
     for character in characters:
@@ -48,6 +60,8 @@ def compile_pack_proposal(
             raise ValueError("pack proposal character is invalid")
         character_id = character.get("character_id")
         visual_class = character.get("visual_class")
+        if not isinstance(character_id, str) or not character_id:
+            raise ValueError("pack proposal character identifier is invalid")
         record = rights.get(character_id)
         rights_ready = visual_class != "realistic" or (
             isinstance(record, Mapping)
@@ -69,8 +83,10 @@ def compile_pack_proposal(
         if not isinstance(shot, Mapping):
             raise ValueError("pack proposal shot is invalid")
         shot_id = shot.get("shot_id")
-        review = route_by_shot.get(shot_id)
-        direction = director_by_shot.get(shot_id)
+        if not isinstance(shot_id, str):
+            raise ValueError("pack proposal shot identifier is invalid")
+        review = route_by_shot.pop(shot_id, None)
+        direction = director_by_shot.pop(shot_id, None)
         if not isinstance(review, Mapping) or not isinstance(direction, Mapping):
             raise ValueError("pack proposal shot bindings are incomplete")
         shot_blockers = list(shot.get("blockers") or ())

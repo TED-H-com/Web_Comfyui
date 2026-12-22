@@ -280,7 +280,7 @@ class ProductionBrief:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        value = {
+        value: dict[str, Any] = {
             "schema_version": BRIEF_VERSION,
             "mode": self.mode.value,
             "title": self.title,
@@ -336,7 +336,7 @@ def compile_storyboard_draft(brief: ProductionBrief) -> Mapping[str, Any]:
             },
         })
     brief_dict = brief.to_dict()
-    draft = {
+    draft: dict[str, Any] = {
         "schema_version": DRAFT_VERSION,
         "brief_hash": _hash(brief_dict),
         "mode": brief.mode.value,
