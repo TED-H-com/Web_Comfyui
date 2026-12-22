@@ -7326,7 +7326,7 @@ def subject_blend_prompt(settings: dict, uploads: dict[str, str] | None = None) 
     subject = str(settings.get("positive") or "person").strip() or "person"
     threshold = clamp_float(settings.get("threshold"), 0.5, 0.0, 1.0)
     feather = clamp_int(settings.get("feather"), 0, 0, 16)
-    graph = {
+    graph: dict[str, dict] = {
         "1": {"class_type": "LoadImage", "inputs": {"image": uploads["image1"]}},
         "2": {"class_type": "LoadImage", "inputs": {"image": uploads["image2"]}},
         "3": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["2", 0], "resize_type": "match size", "resize_type.match": ["1", 0], "resize_type.crop": "center", "scale_method": "lanczos"}},
@@ -8515,7 +8515,10 @@ def validate_feature_option_contract(feature: dict, settings: dict) -> dict:
     option must never silently switch to a different engine or workflow mode.
     """
     resolved = settings if isinstance(settings, dict) else {}
-    for field in feature.get("fields") if isinstance(feature.get("fields"), list) else []:
+    fields = feature.get("fields")
+    for field in fields if isinstance(fields, list) else []:
+        if not isinstance(field, dict):
+            raise ValueError("invalid feature field declaration")
         field_id = str(field.get("id") or "")
         if not field_id or field_id not in resolved or resolved.get(field_id) in (None, ""):
             continue
@@ -8779,11 +8782,16 @@ def validate_generation_file_contract(feature: dict, files) -> dict:
         files = {}
     if not isinstance(files, dict):
         raise ValueError("files must be an object")
-    upload_specs = {
-        str(item.get("id") or ""): item
-        for item in (feature.get("uploads") if isinstance(feature.get("uploads"), list) else [])
-        if str(item.get("id") or "")
-    }
+    uploads = feature.get("uploads")
+    upload_specs = {}
+    for item in uploads if isinstance(uploads, list) else []:
+        if not isinstance(item, dict):
+            raise ValueError("invalid feature upload declaration")
+        slot_id = str(item.get("id") or "")
+        if slot_id in upload_specs:
+            raise ValueError("duplicate feature upload declaration")
+        if slot_id:
+            upload_specs[slot_id] = item
     unknown = sorted(str(slot) for slot, value in files.items() if value and str(slot) not in upload_specs)
     if unknown:
         raise ValueError("不支援的上傳欄位：" + ", ".join(unknown))
