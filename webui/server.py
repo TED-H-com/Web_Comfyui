@@ -19644,7 +19644,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Durable polling remains the recovery path.  The signed
                 # delivery has already been replay-claimed, so asking AutoIP to
                 # resend it cannot make reconciliation safer.
-                pass
+                logging.getLogger(__name__).warning(
+                    "AutoIP webhook accepted. Reconciliation deferred to the durable poller."
+                )
             self.send_json({
                 "schema_version": 1,
                 "ok": True,
