@@ -2800,6 +2800,8 @@ def dance_library_probe_video(path: Path) -> dict:
         if result.returncode != 0:
             return {"codec": "", "width": 0, "height": 0, "duration": 0.0}
         data = json.loads(result.stdout or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("invalid dance probe")
         stream = next(
             (item for item in (data.get("streams") or []) if isinstance(item, dict)),
             {},
@@ -2807,14 +2809,16 @@ def dance_library_probe_video(path: Path) -> dict:
         format_data = data.get("format")
         if not isinstance(format_data, dict):
             format_data = {}
-        duration = stream.get("duration") or format_data.get("duration") or 0
+        duration = float(stream.get("duration") or format_data.get("duration") or 0)
+        if not math.isfinite(duration):
+            raise ValueError("nonfinite dance duration")
         return {
             "codec": str(stream.get("codec_name") or "").lower()[:24],
             "width": max(0, int(stream.get("width") or 0)),
             "height": max(0, int(stream.get("height") or 0)),
-            "duration": max(0.0, round(float(duration or 0), 3)),
+            "duration": max(0.0, round(duration, 3)),
         }
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, subprocess.TimeoutExpired):
         return {"codec": "", "width": 0, "height": 0, "duration": 0.0}
 
 
@@ -2875,21 +2879,25 @@ def _dance_library_scan_variant(
     except (OSError, ValueError):
         return None
     previous = previous_variants.get((root_name, relative_path))
-    unchanged = bool(
+    digest = ""
+    if (
         previous
-        and int(previous.get("size") or -1) == stat.st_size
-        and int(previous.get("mtimeNs") or -1) == stat.st_mtime_ns
-        and str(previous.get("sha256") or "")
-    )
-    if unchanged:
-        digest = str(previous.get("sha256"))
-        probe = {
-            "codec": str(previous.get("codec") or ""),
-            "width": int(previous.get("width") or 0),
-            "height": int(previous.get("height") or 0),
-            "duration": float(previous.get("duration") or 0),
-        }
-    else:
+        and previous.get("size") == stat.st_size
+        and previous.get("mtimeNs") == stat.st_mtime_ns
+        and re.fullmatch(r"[0-9a-f]{64}", str(previous.get("sha256") or ""))
+    ):
+        try:
+            width = int(previous["width"])
+            height = int(previous["height"])
+            duration = float(previous["duration"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass  # Rebuild only this variant from its source below.
+        else:
+            if math.isfinite(duration) and min(width, height, duration) >= 0:
+                digest = str(previous["sha256"])
+                probe = {"codec": str(previous.get("codec") or ""), "width": width,
+                         "height": height, "duration": duration}
+    if not digest:
         try:
             digest = sha256_file(path)
         except OSError:
@@ -3025,11 +3033,11 @@ def rescan_dance_library_catalog() -> dict:
                 if isinstance(item, dict) and item.get("sha256")
             }
             for variant in variants:
-                old_variant = old_variants_by_path.get((variant["root"], variant["path"]))
-                if old_variant is None:
-                    old_variant = old_variants_by_sha.get(str(variant.get("sha256") or ""))
-                if old_variant and DANCE_LIBRARY_ASSET_ID_RE.fullmatch(str(old_variant.get("id") or "")):
-                    variant["id"] = str(old_variant["id"])
+                prior = old_variants_by_path.get((variant["root"], variant["path"]))
+                if prior is None:
+                    prior = old_variants_by_sha.get(str(variant.get("sha256") or ""))
+                if prior and DANCE_LIBRARY_ASSET_ID_RE.fullmatch(str(prior.get("id") or "")):
+                    variant["id"] = str(prior["id"])
             variants.sort(key=_dance_library_variant_score)
             preferred = next(
                 (
@@ -3276,7 +3284,7 @@ def list_dance_library(
         items.append(_dance_library_template_public_item(record, manage=manage))
     status_order = {"approved": 0, "pending": 1, "hidden": 2}
     items.sort(key=lambda item: (
-        status_order.get(item.get("status"), 9) if manage else 0,
+        status_order.get(str(item.get("status") or ""), 9) if manage else 0,
         0 if item.get("featured") else 1,
         int(item.get("rank") or 0),
         str(item.get("title") or "").casefold(),
@@ -3416,7 +3424,9 @@ def update_dance_library(body: dict) -> dict:
                 changes[boolean_field] = bool(update_body.get(boolean_field))
         if "rank" in update_body:
             try:
-                rank = int(update_body.get("rank"))
+                if type(update_body["rank"]) not in (str, int):
+                    raise ValueError
+                rank = int(update_body["rank"])
             except (TypeError, ValueError) as error:
                 raise ValueError("排序值必須是整數") from error
             if rank < 0 or rank > 1_000_000_000:
