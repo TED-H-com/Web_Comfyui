@@ -516,19 +516,20 @@ def validate_graph_contract(
     spec = PROFILES.get(profile)
     if spec is None:
         _fail("profile_invalid", "Tutorial profile is invalid.")
-    try:
-        loader = graph["1"]["inputs"]
-        conditioning = graph["5"]["inputs"]
-        scheduler = graph["9"]["inputs"]
-        sampler = graph["10"]["inputs"]
-        save = graph[SAVE_NODE_ID]["inputs"]
-    except (KeyError, TypeError) as error:
-        raise RunnerError("graph_invalid", "Tutorial graph is incomplete.") from error
-    if not all(
-        isinstance(value, dict)
-        for value in (loader, conditioning, scheduler, sampler, save)
-    ):
-        _fail("graph_invalid", "Tutorial graph inputs are invalid.")
+    def inputs(node_id: str) -> dict[str, object]:
+        node = graph.get(node_id)
+        if not isinstance(node, Mapping):
+            _fail("graph_invalid", "Tutorial graph is incomplete.")
+        values = node.get("inputs")
+        if not isinstance(values, dict):
+            _fail("graph_invalid", "Tutorial graph inputs are invalid.")
+        return values
+
+    loader = inputs("1")
+    conditioning = inputs("5")
+    scheduler = inputs("9")
+    sampler = inputs("10")
+    save = inputs(SAVE_NODE_ID)
 
     classes = {
         str(node.get("class_type") or "")
@@ -590,7 +591,7 @@ def validate_graph_contract(
             _fail("graph_contract_violation", "Stock graph contains tutorial accelerators.")
         if (
             graph.get("8", {}).get("class_type") != "KSamplerSelect"
-            or graph.get("8", {}).get("inputs", {}).get("sampler_name")
+            or inputs("8").get("sampler_name")
             != native.STOCK_SAMPLER
             or sampler.get("sampler") != ["8", 0]
         ):
@@ -620,10 +621,10 @@ def validate_graph_contract(
                 "allow_compile": False,
             }
             or graph.get("8", {}).get("class_type") != "KSamplerSelect"
-            or graph.get("8", {}).get("inputs", {}).get("sampler_name")
+            or inputs("8").get("sampler_name")
             != native.STOCK_SAMPLER
             or sampler.get("sampler") != ["8", 0]
-            or graph["7"]["inputs"].get("model") != [expected_model, 0]  # type: ignore[union-attr]
+            or inputs("7").get("model") != [expected_model, 0]
             or scheduler.get("model") != [expected_model, 0]
             or classes
             & {
@@ -700,7 +701,7 @@ def validate_graph_contract(
         or not isinstance(turbo, Mapping)
         or turbo.get("class_type") != "MiniMaxH3TurboSampler"
         or turbo.get("inputs") != {}
-        or graph["7"]["inputs"].get("model") != ["16", 0]  # type: ignore[union-attr]
+        or inputs("7").get("model") != ["16", 0]
         or scheduler.get("model") != ["16", 0]
         or sampler.get("sampler") != ["17", 0]
         or classes & {
@@ -1034,7 +1035,7 @@ def verify_node_schemas(
         exact_bindings.append(("MiniMaxH3TurboLoRA", "lora_name", LARRY_LORA))
     for class_name, field, expected in exact_bindings:
         required, optional = _input_schema(object_info[class_name])
-        schema = (required | optional).get(field)
+        schema = optional.get(field, required.get(field))
         options = _enum_options(schema)
         if options is None or expected not in options:
             _fail(
@@ -1597,7 +1598,7 @@ def execute_via_gpu_queue(
     stored["worker_hmac_sha256"] = guarded._worker_spec_hmac(stored, token)
     guarded._write_exclusive_json(spec_path, stored)
     process: subprocess.Popen[Any] | None = None
-    previous_handlers: dict[int, Any] = {}
+    previous_handlers: dict[signal.Signals, Any] = {}
 
     def request_cancel(_signum: int, _frame: object) -> None:
         _mark_cancel_requested(cancel_path)
@@ -1605,10 +1606,8 @@ def execute_via_gpu_queue(
     try:
         for signum in (signal.SIGINT, signal.SIGTERM):
             try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, request_cancel)
+                previous_handlers[signum] = signal.signal(signum, request_cancel)
             except ValueError:
-                previous_handlers.clear()
                 break
         try:
             process = popen(
