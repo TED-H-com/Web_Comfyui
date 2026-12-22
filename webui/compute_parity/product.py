@@ -1,15 +1,13 @@
 """Real UI integration. Preview is read-only; paid mutations use durable adapters."""
 import hashlib
-import mimetypes
-import time
 from pathlib import Path
-from .contracts import ParityError,UNITS,voice_gate,lane_description,fail
+from .contracts import ParityError,voice_gate,lane_description,fail
 from .journal import Journal
 from .materials import Materials
 from .readiness import match,usable
 from .runtime import Runtime
 from .transport import Transport
-from .adapters import RunningHubNative,AutoIPPublic,CloudNative,owned_inputs
+from .adapters import RunningHubNative,AutoIPPublic,CloudNative
 from .colab import ColabNative
 from .local import LocalBaseline
 

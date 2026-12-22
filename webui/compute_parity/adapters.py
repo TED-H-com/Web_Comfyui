@@ -8,7 +8,7 @@ import time
 import re
 import uuid
 from pathlib import Path
-from urllib.parse import urlencode, quote
+from urllib.parse import urlencode
 from .contracts import (ParityError, compile_request, dependency_probe, digest, fail,
                         number, safe_relative, validate_bundle, voice_gate)
 from .journal import TERMINAL
@@ -96,7 +96,7 @@ class RunningHubNative:
             return public(self.journal.update(owner,request_id,state='rejected',root_cause=e.code,message=str(e),diagnostics={**self.journal.get(owner,request_id).get('diagnostics',attempt_diagnostics('upload')),**getattr(e,'diagnostics',{}),'stage':'upload'}))
         self.journal.update(owner,request_id,model_aliases=plan.get('model_aliases',[]))
         # Durable intent BEFORE /prompt. There is deliberately no retry of this mutation.
-        from .diagnostics import response_diagnostics, validation_rejected
+        from .diagnostics import validation_rejected
         # Observation precedes durable submission time and the only POST.
         baseline=self._point_observation()
         self.journal.update(owner,request_id,state='submission_uncertain',submitted_at=time.time(),

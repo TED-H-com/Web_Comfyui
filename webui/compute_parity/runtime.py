@@ -4,7 +4,7 @@ resolver(owner, request) -> trusted bundle, owned bytes. It MUST repeat the
 product's role/asset authorization; no automatic baseline or owner asset fallback.
 Construction alone never enables network: injected transports retain their gate.
 """
-from .contracts import FEATURES, UNITS, voice_gate, lane_description, fail
+from .contracts import UNITS, voice_gate, lane_description, fail
 from .adapters import owned_inputs
 
 class Runtime:

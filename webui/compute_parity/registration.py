@@ -4,7 +4,7 @@ A runtime is an explicit server-side object, never a browser flag or an env key.
 Default staging/deployed code cannot contact paid providers through these routes.
 """
 from compute_routing import ComputeAdapter, ComputeRejected
-from .contracts import FEATURES, UNITS, lane_description
+from .contracts import FEATURES, lane_description
 
 BUILD_REASON='parity_build_only'
 

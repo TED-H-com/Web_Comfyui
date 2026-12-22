@@ -30,4 +30,4 @@ if sys.platform == 'win32':
         except portalocker.exceptions.LockException as error:
             raise OSError(errno.EIO, 'File lock operation failed') from error
 else:
-    from fcntl import flock, LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN
+    from fcntl import flock as flock, LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN

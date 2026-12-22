@@ -1,7 +1,7 @@
 """Native graphs use ColabService's OAuth, journal, lease, watchdog and cleanup."""
 import base64
 from pathlib import Path
-from .contracts import compile_request, validate_bundle, voice_gate, fail
+from .contracts import validate_bundle, voice_gate, fail
 from .adapters import owned_inputs
 
 def submit_native(service, owner, body, bundle, *, voice_consent=False):
