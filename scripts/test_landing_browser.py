@@ -3,6 +3,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
+import stat
+import subprocess
 import sys
 import threading
 from urllib.parse import urlsplit
@@ -12,6 +14,56 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.build_docs import build
+
+
+def assert_mobile_install_handoff(page, tmp_path):
+    # Simulate both clipboard availability and browser denial without an OS clipboard.
+    page.evaluate("""() => {
+      Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => {
+        if (window.rejectCopy) throw new Error('Clipboard unavailable');
+        window.copiedCommands = value;
+      }}});
+    }""")
+    step = page.locator('#install')
+    source = step.get_by_role('heading', name='2. Get the WebUI source: ZIP or Git')
+    assert source.is_visible()
+    assert step.get_by_role('link', name='Download main source ZIP').get_attribute('href').endswith('/refs/heads/main.zip')
+    assert step.get_by_text('No Git clone is needed.', exact=False).is_visible()
+    assert step.get_by_text('~/projects', exact=False).is_visible()
+    git_commands = step.locator('#git-commands').text_content().splitlines()
+    assert git_commands[0].startswith('git clone ')
+    assert git_commands[1] == 'cd Web_Comfyui'
+    shared = step.locator('#install-commands')
+    button = step.get_by_role('button', name='Copy commands', exact=True)
+    button.click()
+    commands = shared.text_content()
+    assert page.evaluate('window.copiedCommands') == commands
+    assert 'git clone' not in commands and 'cd Web_Comfyui' not in commands
+
+    # Run just the actual copied config guard in isolated scratch storage.
+    sandbox = tmp_path / 'config'
+    sandbox.mkdir()
+    template = sandbox / '.env.example'
+    template.write_text('COMFY_HOME=/synthetic/new\n')
+    env = sandbox / '.env'
+    guard = commands[commands.index('if ['):]
+    for guide in ('README.md', 'README.zh-TW.md', 'docs/installation.md'):
+        assert guard in (ROOT / guide).read_text()
+    subprocess.run(['sh', '-ec', guard], cwd=sandbox, check=True)
+    assert env.read_bytes() == template.read_bytes()
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    env.write_text('COMFY_HOME=/synthetic/existing\n')
+    original = env.read_bytes()
+    subprocess.run(['sh', '-ec', guard], cwd=sandbox, check=True)
+    assert env.read_bytes() == original
+
+    page.select_option('#languageSelect', 'zh-Hant')
+    page.evaluate('window.rejectCopy = true')
+    step.get_by_role('button', name='複製指令', exact=True).click()
+    page.get_by_role('status').get_by_text('無法自動複製，請選取上方指令手動複製。', exact=True).wait_for()
+    assert shared.is_visible()
+    assert shared.text_content() == commands
+    page.select_option('#languageSelect', 'en')
 
 
 def test_project_homepage_and_demo_entry(tmp_path):
@@ -41,6 +93,8 @@ def test_project_homepage_and_demo_entry(tmp_path):
                         page.select_option('#languageSelect', 'en')
                         page.wait_for_timeout(80)
                         assert page.locator('html').get_attribute('lang') == 'en'
+                        if width == 390:
+                            assert_mobile_install_handoff(page, tmp_path)
                         assert page.evaluate('document.documentElement.scrollWidth') <= width + 1
                         referral = page.locator('a[href*="ref=TEDH2FND"]').first
                         assert 'utm_campaign=TEDH2FND' in referral.get_attribute('href')
