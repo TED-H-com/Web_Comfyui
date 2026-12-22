@@ -142,7 +142,7 @@ def build_contract(
         raise guarded.RunnerError("option_invalid", "Motion or aspect is invalid for this visual class.")
     if quality != "quality" or guarded.SAFE_RUN_ID.fullmatch(run_id) is None:
         raise guarded.RunnerError("option_invalid", "Qualification quality or run identifier is invalid.")
-    upload = f"castle_h3_{evidence['sha256'][:32]}{suffix}"
+    upload = f"castle_h3_{str(evidence['sha256'])[:32]}{suffix}"
     output_prefix = f"Castle/minimax-h3/{contract.mode}/{run_id}"
     graph = compile_product_prompt(
         feature_id=feature,
@@ -249,6 +249,13 @@ def _worker(spec_path: Path) -> int:
     )
     if hashlib.sha256(_canonical(graph)).hexdigest() != spec["graph_sha256"] or graph != spec["graph"]:
         raise guarded.RunnerError("worker_graph_mismatch", "Character qualification graph changed.")
+    generator = graph.get("5", {}).get("inputs")
+    if (not isinstance(generator, dict) or not isinstance(generator.get("prompt"), str)
+            or any(type(generator.get(k)) is not int or generator[k] <= 0
+                   for k in ("width", "height", "length"))):
+        raise guarded.RunnerError("worker_graph_mismatch", "Invalid character generator metadata.")
+    resolution = (int(generator["width"]), int(generator["height"]))
+    frames = int(generator["length"])
     contract = H3_CONTRACTS[spec["contract_id"]]
     manifest = load_manifest(guarded.DEFAULT_MANIFEST)
     decision = evaluate_local_inference_authorization(
@@ -307,9 +314,6 @@ def _worker(spec_path: Path) -> int:
             cancel_file=cancel_file,
         )
         output = provider_graph.bind_output(history, graph, Path(spec["output_dir"]))
-        generator = graph["5"]["inputs"]
-        resolution = (int(generator["width"]), int(generator["height"]))
-        frames = int(generator["length"])
         output_identity = guarded._artifact_snapshot(output)
         probe = guarded.probe_output(output, resolution=resolution, frames=frames)
         size, output_sha = provider_graph.stable_sha(output)
@@ -336,7 +340,7 @@ def _worker(spec_path: Path) -> int:
         "profile": request["profile"], "resolution": {"width": resolution[0], "height": resolution[1]},
         "frames": frames, "fps": guarded.native.STOCK_FPS, "seed": request["seed"],
         "prompt_sha256": hashlib.sha256(
-            str(graph["5"]["inputs"]["prompt"]).encode("utf-8")
+            str(generator["prompt"]).encode("utf-8")
         ).hexdigest(),
         "graph_sha256": spec["graph_sha256"], "prompt_id": prompt_id,
         "authorization": "authorized", "models_verified": len(models),
@@ -404,10 +408,8 @@ def _queue(spec: dict[str, Any], *, state_root: Path, queue_script: Path) -> int
     try:
         for signum in (signal.SIGINT, signal.SIGTERM):
             try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, request_cancel)
+                previous_handlers[signum] = signal.signal(signum, request_cancel)
             except ValueError:
-                previous_handlers.clear()
                 break
         while process.poll() is None:
             try:
@@ -434,9 +436,9 @@ def _queue(spec: dict[str, Any], *, state_root: Path, queue_script: Path) -> int
             ) from error
         return 0
     finally:
-        for signum, handler in previous_handlers.items():
+        for installed, handler in previous_handlers.items():
             try:
-                signal.signal(signum, handler)
+                signal.signal(installed, handler)
             except ValueError:
                 pass
         spec_path.unlink(missing_ok=True)

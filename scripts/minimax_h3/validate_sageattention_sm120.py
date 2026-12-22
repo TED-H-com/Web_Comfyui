@@ -38,6 +38,8 @@ def import_extensions() -> dict[str, str]:
     paths: dict[str, str] = {}
     for name in EXTENSIONS:
         module = importlib.import_module(name)
+        if not module.__file__:
+            raise RuntimeError(f"native extension has no file: {name}")
         module_path = Path(module.__file__).resolve()
         if not module_path.is_file():
             raise RuntimeError(f"native extension has no file: {name}")
@@ -120,13 +122,15 @@ def gpu_validation() -> dict[str, object]:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
+        extensions = import_extensions()
         report: dict[str, object] = {
             "sageattention": importlib.metadata.version("sageattention"),
-            "extensions": import_extensions(),
+            "extensions": extensions,
             "status": "PASS",
         }
         if not args.imports_only:
-            report["gpu_validation"] = gpu_validation()
+            validation = gpu_validation()
+            report["gpu_validation"] = validation
     except Exception as exc:
         if args.json:
             print(json.dumps({"status": "FAIL", "error": str(exc)}, sort_keys=True))
@@ -138,10 +142,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, sort_keys=True))
     else:
         print("SageAttention native extension imports: PASS")
-        for name, path in report["extensions"].items():
+        for name, path in extensions.items():
             print(f"  {name}: {path}")
         if not args.imports_only:
-            validation = report["gpu_validation"]
             print(
                 "SageAttention SM120 BF16 validation: PASS "
                 f"(cosine={validation['cosine_similarity']}, "
