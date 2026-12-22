@@ -1,5 +1,7 @@
 # Web_Comfyui
 
+在[互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/)選擇 107 個案例之一，查看輸入並執行模擬，對照實跑紀錄或標明的介面範例。想做七秒的四圖短片，可在自己的剪輯器中把切點設在 1.75、3.50 與 5.25 秒。靜態示範不會輸出成片。
+
 [統一運算平台與多步製作](docs/compute-platforms.md)：所有操作留在 Web，每一步可選本機、Colab、AutoIP、Comfy Cloud 或 RunningHub。系統逐項檢查相容性與已設定配方；列出平台不代表所有模型都已部署或完成實際 GPU 驗證。
 
 安裝版新增[角色搭配寫真](docs/character-portraits.md)：以 Qwen 2.1 參考角色原圖，搭配場景、服裝與姿勢。動畫／寫實服裝分開，圖卡使用小型預覽視窗。

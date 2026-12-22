@@ -1,5 +1,7 @@
 # Web_Comfyui
 
+Explore 107 prepared cases in the [interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/). Choose a case, inspect its inputs and run the simulation to see the recorded result or labeled interface example. For a seven-second photo sequence, try four stills with cuts at 1.75, 3.50 and 5.25 seconds in your own editor. The static demo does not render video.
+
 [Unified compute placement and multi-step production](docs/compute-platforms.md) keep task controls in one Web UI across local ComfyUI, Colab, AutoIP, Comfy Cloud and RunningHub. Remote availability is checked per feature and configured recipe; showing a provider does not imply every model has been deployed or GPU-tested there.
 
 The installed app also includes [character portrait composition](docs/character-portraits.md): Qwen 2.1 identity-image conditioning, separate anime/realistic clothing references, scene and pose choices, and compact previews.
