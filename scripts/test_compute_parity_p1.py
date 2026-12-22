@@ -10,7 +10,10 @@ from types import SimpleNamespace
 import pytest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'webui')]
-from compute_parity.contracts import *
+from compute_parity.contracts import (
+    MODEL_FIELDS, ParityError, compile_request, dependency_probe, digest,
+    validate_bundle, validate_graph,
+)
 from compute_parity.adapters import RunningHubNative,AutoIPPublic,CloudManifestProbe,call
 from compute_parity.colab import ColabNative,submit_native
 from compute_parity.journal import Journal

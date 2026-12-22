@@ -496,7 +496,7 @@ def test_rb2_without_contention_matches_base_and_one_attempt(tmp_path, monkeypat
 
 def test_rb2_states_outside_reserve_keep_defaults(tmp_path):
     svc, journal = _parity(tmp_path)
-    assert states.__defaults__ is None or True
+    assert states.__defaults__ is None
     import inspect
     assert inspect.signature(states).parameters['timeout'].default == 30
     assert inspect.signature(journal._session_capable).parameters['timeout'].default == 5.0
