@@ -801,19 +801,20 @@ def dispatch(request: object, *, sdk_factory=GoogleSDK):
 def handle(request: object, *, sdk_factory=GoogleSDK):
     try:
         return {"ok": True, "result": dispatch(request, sdk_factory=sdk_factory)}
-    except BridgeError as error:
-        try:from scripts.colab_private_diagnostics import capture
-        except ImportError:from colab_private_diagnostics import capture
-        if not error.private_diagnostics:error.private_diagnostics=capture(error,request.get("op") if isinstance(request,dict) else None)
-        return {"ok": False, "error": error.public()}
     except Exception as cause:
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING or __package__:
+            from scripts.colab_private_diagnostics import capture
+        else:
+            from colab_private_diagnostics import capture
         op = request.get("op") if isinstance(request, dict) else None
-        error = BridgeError("transport_failed", "The Colab operation failed; no private details were returned.",
-                            retryable=op not in MUTATING_REMOTE, ambiguous=op in MUTATING_REMOTE)
-        try:from scripts.colab_private_diagnostics import capture
-        except ImportError:from colab_private_diagnostics import capture
-        error.private_diagnostics=capture(cause,op)
-        return {"ok": False, "error": error.public()}
+        failure = cause if isinstance(cause, BridgeError) else BridgeError(
+            "transport_failed", "The Colab operation failed; no private details were returned.",
+            retryable=op not in MUTATING_REMOTE, ambiguous=op in MUTATING_REMOTE,
+        )
+        if not failure.private_diagnostics:
+            failure.private_diagnostics = capture(cause, op)
+        return {"ok": False, "error": failure.public()}
 
 
 def main():
