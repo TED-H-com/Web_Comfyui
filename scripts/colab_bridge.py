@@ -803,7 +803,7 @@ def handle(request: object, *, sdk_factory=GoogleSDK):
         return {"ok": True, "result": dispatch(request, sdk_factory=sdk_factory)}
     except Exception as cause:
         from typing import TYPE_CHECKING
-        if TYPE_CHECKING or __package__:
+        if TYPE_CHECKING or __package__ or __name__ != "__main__":
             from scripts.colab_private_diagnostics import capture
         else:
             from colab_private_diagnostics import capture

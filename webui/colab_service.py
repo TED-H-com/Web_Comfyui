@@ -161,6 +161,7 @@ class Bridge:
     def __call__(self, op, account_dir, **values):
         if not self.installed:
             raise BridgeError("not_installed")
+        from scripts.colab_bridge import MUTATING_REMOTE
         rpc_budget=values.pop("_timeout_seconds",None)
         request = {"op": op, "account_dir": str(account_dir), **values}
         # No credential discovery from ambient application environments.
@@ -169,25 +170,37 @@ class Bridge:
         try:
             response = subprocess.run(
                 [self.python, str(ROOT / "scripts/colab_bridge.py")],
-                input=encoded(request), capture_output=True, text=True, env=env,
+                input=encoded(request), capture_output=True, text=True, env=env, check=False,
                 timeout=min(rpc_budget,150 if op in {"upload","download"} else 75) if type(rpc_budget) in (int,float) and rpc_budget>0 else 150 if op in {"upload", "download"} else 75,
             )
             if len(response.stdout) > 2 * 1024 * 1024:
-                raise BridgeError()
+                raise ValueError("oversized bridge response")
             payload = json.loads(response.stdout)
-            if response.returncode or not payload.get("ok"):
-                error = payload.get("error") or {}
-                raise BridgeError(str(error.get("code", "bridge_unavailable")), bool(error.get("ambiguous")), error.get("diagnostics"), error.get("private_diagnostics"))
+            if not isinstance(payload, dict) or type(payload.get("ok")) is not bool:
+                raise ValueError("invalid bridge response")
+            if payload["ok"] is False:
+                failure = payload.get("error")
+                if not isinstance(failure, dict) or not isinstance(failure.get("code"), str):
+                    raise ValueError("invalid bridge failure")
+                ambiguous = failure.get("ambiguous", op in MUTATING_REMOTE)
+                if type(ambiguous) is not bool:
+                    raise ValueError("invalid dispatch status")
+                raise BridgeError(failure["code"], ambiguous, failure.get("diagnostics"), failure.get("private_diagnostics"))
+            if response.returncode or not isinstance(payload.get("result"), dict):
+                raise ValueError("missing bridge result")
             return payload["result"]
         except subprocess.TimeoutExpired as error:
             from scripts.colab_transport_diagnostics import capture
             from scripts.colab_private_diagnostics import capture as private_capture
-            raise BridgeError("timeout", op in {"runtime_allocate", "remote_exec", "runtime_stop"}, capture(error), private_capture(error,op)) from None
-        except (OSError, KeyError, ValueError) as error:
-            if isinstance(error, BridgeError):
-                raise
+            raise BridgeError("timeout", op in MUTATING_REMOTE, capture(error), private_capture(error,op)) from None
+        except BridgeError:
+            raise
+        except (ValueError, RecursionError) as error:
             from scripts.colab_private_diagnostics import capture
-            raise BridgeError(private_diagnostics=capture(error,op)) from None
+            raise BridgeError(ambiguous=op in MUTATING_REMOTE, private_diagnostics=capture(error, op)) from None
+        except OSError as error:
+            from scripts.colab_private_diagnostics import capture
+            raise BridgeError(private_diagnostics=capture(error, op)) from None
 
 
 class ColabService:
