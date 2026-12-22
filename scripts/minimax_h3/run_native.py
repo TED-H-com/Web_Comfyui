@@ -1696,7 +1696,7 @@ def wait_for_comfy_queue_idle(
     while True:
         try:
             queue = http(base_url, "/queue", timeout=5.0)
-        except RunnerError as error:
+        except RunnerError:
             # After an owned prompt has been submitted, a transient loopback
             # outage is not proof that the prompt stopped.  The unbounded
             # lifecycle mode keeps the shared GPU flock until ComfyUI comes

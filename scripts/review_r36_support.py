@@ -1,8 +1,6 @@
 """Independent safe-expectation adaptation of the original 30 probes. Snapshot only.
 Schema/media are mocked where snapshot omits catalog; lifecycle code is real.
 """
-import ast
-import importlib.util
 import json
 from pathlib import Path
 import socket
@@ -13,8 +11,8 @@ import pytest
 CANDIDATE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(CANDIDATE/'webui'), str(CANDIDATE)]
 from colab_service import ColabService, BridgeError, encoded
-from compute_parity.colab import ColabNative
-from compute_parity.journal import Journal
+from compute_parity.colab import ColabNative as ColabNative
+from compute_parity.journal import Journal as Journal
 
 class Crash(BaseException): pass
 

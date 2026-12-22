@@ -173,7 +173,6 @@ def _url_parts(raw: str) -> urllib.parse.SplitResult:
         _fail("url_invalid", "The source URL must be non-empty and contain no controls.")
     try:
         parts = urllib.parse.urlsplit(raw)
-        port = parts.port
     except ValueError as error:
         raise DownloadError("url_invalid", "The source URL is malformed.") from error
     if parts.username is not None or parts.password is not None or parts.fragment:

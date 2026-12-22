@@ -1394,7 +1394,6 @@ def execute_profile(
         "cancel_action": None,
         "memory_cleanup": guarded.memory_cleanup_not_attempted(),
     }
-    submitted = False
     submission_attempted = False
     started = time.monotonic()
     submission_started: float | None = None
@@ -1425,7 +1424,6 @@ def execute_profile(
             client_id=f"castle-h3-tutorial-{secrets.token_hex(12)}",
             prompt_id=prompt_id,
         )
-        submitted = True
         receipt["submitted"] = True
         history, peak_vram = wait_for_history_with_vram(
             base_url,
