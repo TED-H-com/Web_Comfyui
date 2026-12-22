@@ -82,6 +82,8 @@ let terminalJobs = [];
 let queueTerminalJobs = [];
 const jobEvents = new Map();
 let queueEventSource = null;
+let monitorClient = "";
+let livePreview = null;
 let queueEventsWanted = false;
 let queueReconnectTimer = null;
 let queueSnapshotLoaded = false;
@@ -996,8 +998,9 @@ function runtimeGenerationErrorPresentation(message, type = "") {
 async function api(path, options = {}) {
   const session = captureSessionContext();
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}),
+      ...(path === "/api/generate" && monitorClient ? {"X-Castle-Monitor":monitorClient} : {}) },
   });
   assertSessionContext(session);
   let data = {};
@@ -1318,6 +1321,8 @@ function resetSessionUi(options = {}) {
   libraryPostsLoaded = false;
   libraryPostsError = "";
   jobEvents.clear();
+  monitorClient = "";
+  livePreview = null;
   trackedPromptId = "";
   submitInFlight = false;
   composerBinding = null;
@@ -13723,6 +13728,8 @@ function renderConsumerTaskRow(serverJob, terminal = false) {
   });
   return h("article", { class: `consumer-task-row ${job.state || "pending"}`, dataset: { promptId: job.promptId, terminal: terminal ? "true" : "false" } }, [
     h("div", { class: "consumer-task-main" }, [
+      !terminal && livePreview?.promptId === job.promptId
+        ? h("img", {src:livePreview.url, alt:"生成預覽", width:"96", style:"max-width:100%;height:auto"}) : null,
       title,
       h("div", { class: "consumer-task-meta" }, [
         h("span", { class: `consumer-task-state ${job.state || "pending"}`, text: taskStateLabel(job) }),
@@ -14198,9 +14205,22 @@ function startQueueEvents() {
   }
   if (queueEventSource) return;
   queueEventSource = new EventSource("/api/events");
+  const stream = queueEventSource;
   queueEventSource.onmessage = (event) => {
+    if (stream !== queueEventSource) return;
     try {
       const message = JSON.parse(event.data);
+      if (message.type === "castle_connected") {
+        monitorClient = message.data.client_id;
+        return;
+      }
+      if (message.type === "castle_preview") {
+        const data = message.data;
+        if (!/^data:image\/(png|jpeg);base64,/.test(data.url)) return;
+        livePreview = {promptId:data.prompt_id, url:data.url};
+        refreshOpenTaskTray();
+        return;
+      }
       updateJobEvent(message);
       renderQueuePanel();
       refreshOpenTaskTray();
@@ -14209,6 +14229,9 @@ function startQueueEvents() {
     }
   };
   queueEventSource.onerror = () => {
+    if (stream !== queueEventSource) return;
+    monitorClient = "";
+    livePreview = null;
     if (queueEventSource) {
       queueEventSource.close();
       queueEventSource = null;
@@ -14223,6 +14246,8 @@ function startQueueEvents() {
 }
 
 function pauseQueueEventsForHiddenPage() {
+  monitorClient = "";
+  livePreview = null;
   if (queueReconnectTimer) {
     clearTimeout(queueReconnectTimer);
     queueReconnectTimer = null;

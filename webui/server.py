@@ -3972,6 +3972,51 @@ def _recv_exact(sock, size: int) -> bytes:
     return b"".join(chunks)
 
 
+_MONITORS: dict[str, str] = {}
+_MONITOR_LOCK = threading.Lock()
+
+
+def monitor_client(handler, user):
+    key = getattr(handler, "headers", {}).get("X-Castle-Monitor", "")
+    email = normalize_email((user or {}).get("email", ""))
+    with _MONITOR_LOCK:
+        return key if key and email and _MONITORS.get(key) == email else CLIENT_ID
+
+
+def _ws_mask(payload, mask):
+    # Four strided translates keep the temporary buffers smaller than the frame.
+    data = bytearray(payload)
+    for index, byte in enumerate(mask):
+        data[index::4] = data[index::4].translate(bytes(n ^ byte for n in range(256)))
+    return bytes(data)
+
+
+def _preview_event(frame, user):
+    # ComfyUI PREVIEW_IMAGE_WITH_METADATA. Legacy frames cannot prove ownership.
+    if len(frame) < 10 or len(frame) > 2 * 1024 * 1024 or frame[:4] != b"\0\0\0\4":
+        return None
+    offset = 8 + struct.unpack_from("!I", frame, 4)[0]
+    if offset > min(len(frame), 16392):
+        return None
+    try:
+        meta = json.loads(frame[8:offset])
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    pid = meta.get("prompt_id")
+    mime = meta.get("image_type")
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", pid):
+        return None
+    if not ((mime == "image/png" and frame.startswith(b"\x89PNG\r\n\x1a\n", offset))
+            or (mime == "image/jpeg" and frame.startswith(b"\xff\xd8\xff", offset))):
+        return None
+    if not user_can_access_job(user, pid, None, load_job_index()):
+        return None
+    encoded = base64.b64encode(memoryview(frame)[offset:]).decode("ascii")
+    return {"type": "castle_preview", "data": {"prompt_id": pid, "url": f"data:{mime};base64,{encoded}"}}
+
+
 def _ws_send_frame(sock, opcode: int, payload: bytes = b"") -> None:
     header = bytearray([0x80 | (opcode & 0x0F)])
     size = len(payload)
@@ -3983,7 +4028,9 @@ def _ws_send_frame(sock, opcode: int, payload: bytes = b"") -> None:
     else:
         header.extend([127])
         header.extend(struct.pack("!Q", size))
-    sock.sendall(bytes(header) + payload)
+    mask = secrets.token_bytes(4)
+    header[1] |= 0x80
+    sock.sendall(bytes(header) + mask + _ws_mask(payload, mask))
 
 
 def _ws_read_frame(sock) -> tuple[int, bytes]:
@@ -3995,10 +4042,12 @@ def _ws_read_frame(sock) -> tuple[int, bytes]:
         size = struct.unpack("!H", _recv_exact(sock, 2))[0]
     elif size == 127:
         size = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+    if size > 16 * 1024 * 1024 or (opcode >= 8 and size > 125):
+        raise ConnectionError("Invalid ComfyUI frame size")
     mask = _recv_exact(sock, 4) if masked else b""
     payload = _recv_exact(sock, size) if size else b""
     if masked:
-        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        payload = _ws_mask(payload, mask)
     return opcode, payload
 
 
@@ -4029,11 +4078,14 @@ def comfy_ws_messages(client_id: str):
                 raise ConnectionError("Invalid ComfyUI websocket handshake")
         if b" 101 " not in header.split(b"\r\n", 1)[0]:
             raise ConnectionError("ComfyUI websocket upgrade failed")
+        _ws_send_frame(sock, 1, b'{"type":"feature_flags","data":{"supports_preview_metadata":true}}')
         sock.settimeout(70)
         while True:
             opcode, payload = _ws_read_frame(sock)
             if opcode == 1:
                 yield payload.decode("utf-8", "replace")
+            elif opcode == 2:
+                yield payload
             elif opcode == 8:
                 break
             elif opcode == 9:
@@ -20678,10 +20730,16 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {raw}\n\n".encode("utf-8"))
             self.wfile.flush()
 
+        with _MONITOR_LOCK:
+            _MONITORS[client_id] = normalize_email((user or {}).get("email", ""))
         try:
             emit({"type": "castle_connected", "data": {"client_id": client_id}})
             for message in comfy_ws_messages(client_id):
-                if event_visible(message):
+                if isinstance(message, bytes):
+                    preview = _preview_event(message, user)
+                    if preview:
+                        emit(preview)
+                elif event_visible(message):
                     emit(message)
         except (BrokenPipeError, ConnectionResetError):
             return
@@ -20690,6 +20748,9 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "castle_error", "data": {"error": str(error)}})
             except Exception:
                 pass
+        finally:
+            with _MONITOR_LOCK:
+                _MONITORS.pop(client_id, None)
 
     def api_job_cancel(self) -> None:
         try:
@@ -22702,7 +22763,7 @@ class Handler(BaseHTTPRequestHandler):
                         clone_settings["prefix"] = f"Castle/voice-speak_{engine_tag}_{safe_path_segment(voice_id, 'voice')}"
                 prompt = voice_clone_prompt(clone_settings, uploads)
                 payload = {
-                    "client_id": CLIENT_ID,
+                    "client_id": monitor_client(self, submitted_by),
                     "prompt": prompt,
                     "extra_data": workflow_extra_data("castle-voice-speak-library-web", character_context, submitted_by, action_id, variant_id),
                 }
@@ -22732,7 +22793,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 prompt = voice_speak_prompt(settings, uploads)
                 payload = {
-                    "client_id": CLIENT_ID,
+                    "client_id": monitor_client(self, submitted_by),
                     "prompt": prompt,
                     "extra_data": workflow_extra_data("castle-voice-speak-web", character_context, submitted_by, action_id, variant_id),
                 }
@@ -22780,7 +22841,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         payload = {
-            "client_id": CLIENT_ID,
+            "client_id": monitor_client(self, submitted_by),
             "prompt": prompt,
             "extra_data": workflow_extra_data(f"castle-{feature_id}-web", character_context, submitted_by, action_id, variant_id),
         }

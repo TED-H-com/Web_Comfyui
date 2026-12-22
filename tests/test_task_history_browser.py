@@ -53,7 +53,12 @@ def test_open_task_tray_shows_result_when_history_catches_up(test_server):
             ))
             # The queue still reports the same running job after history completes.
             page.route('**/api/queue?*', lambda route: route.fulfill(json={'jobs': [waiting]}))
-            page.route('**/api/events', lambda route: None)
+            page.add_init_script("""
+                window.EventSource = class extends EventTarget {
+                    constructor(url) { super(); this.url = url; }
+                    close() {}
+                };
+            """)
             page.goto(base + '/#/workflows')
             pw.expect(page.get_by_label('搜尋工作流', exact=True)).to_be_visible()
             # Trigger a single normal history refresh at a controlled time.
@@ -64,12 +69,21 @@ def test_open_task_tray_shows_result_when_history_catches_up(test_server):
             pw.expect(title).to_be_disabled()
             row = tray.locator(".consumer-task-row")
             pw.expect(row).to_have_attribute("data-terminal", "false")
+            page.evaluate("""() => {
+              startQueueEvents();
+              queueEventSource.onmessage({data: JSON.stringify({
+                type: "castle_preview", data: {prompt_id: "synthetic-completed",
+                  url:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}
+              })});
+            }""")
+            pw.expect(row.locator("img")).to_have_count(1)
             scope = tray.locator(".task-scope button").first
             scope.focus()
             history_jobs.append(completed)
             page.evaluate('() => refreshHistory()')
             pw.expect(row).to_have_count(1)
             pw.expect(row).to_have_attribute("data-terminal", "true")
+            pw.expect(row.locator("img")).to_have_count(0)
             pw.expect(row.locator("xpath=ancestor::section/h3")).to_have_text("最近 48 小時")
             pw.expect(scope).to_be_focused()
             pw.expect(title).to_be_disabled()
