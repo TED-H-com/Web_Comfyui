@@ -83,6 +83,20 @@ submission_id,render_receipt_json,render_receipt_hash,screening_receipt_sha256,l
 created_at,updated_at"""
 
 
+CLAIM_FIELDS = (
+    "request_id",
+    "lease_token",
+    "payload_hash",
+    "generation_key",
+    "scene_pack_hash",
+    "render_plan_hash",
+    "release_sha256",
+    "variation_index",
+    "seed",
+    "prompt_id",
+)
+
+
 class RenderJournal:
     def __init__(self, database_path: Path) -> None:
         if not database_path.is_absolute() or "\x00" in os.fspath(database_path):
@@ -225,6 +239,14 @@ class RenderJournal:
             ).fetchone()
         return self._row(row)
 
+    def reload(self, previous: Attempt) -> Attempt:
+        current = self.get(previous.job_id)
+        if current is None or current.job_id != previous.job_id or any(
+            getattr(current, key) != getattr(previous, key) for key in CLAIM_FIELDS
+        ):
+            fail("journal_identity_conflict", "Render identity changed during recovery", definite_pre_submit=False)
+        return current
+
     def cleanup_ready(self) -> tuple[Attempt, ...]:
         return self._states(("uploaded",))
 
@@ -322,21 +344,7 @@ class RenderJournal:
                     (job_id, *values, now, now),
                 )
             else:
-                actual = tuple(
-                    existing[key]
-                    for key in (
-                        "request_id",
-                        "lease_token",
-                        "payload_hash",
-                        "generation_key",
-                        "scene_pack_hash",
-                        "render_plan_hash",
-                        "release_sha256",
-                        "variation_index",
-                        "seed",
-                        "prompt_id",
-                    )
-                )
+                actual = tuple(existing[key] for key in CLAIM_FIELDS)
                 if actual != values:
                     fail("journal_identity_conflict", "Existing render identity does not match claim")
             row = connection.execute(

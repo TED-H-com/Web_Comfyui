@@ -475,17 +475,16 @@ class SceneArtWorker:
             }:
                 fail("journal_state_conflict", "Render attempt cannot resume")
 
-            refreshed = self.journal.get(claim.job_id)
-            assert refreshed is not None
-            if refreshed.state == "rejected_cleanup":
-                self._cleanup_rejected(refreshed)
-                self.journal.mark_rejected_cleaned(refreshed.job_id)
-                return self.journal.get(refreshed.job_id)
-            if refreshed.state == "failed":
-                return refreshed
-            if refreshed.state not in {"submitted", "renderer_bound"}:
-                return refreshed
-            if refreshed.state == "submitted":
+            resumed = self.journal.reload(attempt)
+            if resumed.state == "rejected_cleanup":
+                self._cleanup_rejected(resumed)
+                self.journal.mark_rejected_cleaned(resumed.job_id)
+                return self.journal.reload(resumed)
+            if resumed.state == "failed":
+                return resumed
+            if resumed.state not in {"submitted", "renderer_bound"}:
+                return resumed
+            if resumed.state == "submitted":
                 history = self._wait_for_history(
                     claim,
                     compiled,
@@ -506,13 +505,13 @@ class SceneArtWorker:
                 renderer_path = bound.path
                 renderer_data = bound.data
             else:
-                assert refreshed.renderer_output_path is not None
-                assert refreshed.renderer_output_sha256 is not None
-                renderer_path = Path(refreshed.renderer_output_path)
-                renderer_sha256 = refreshed.renderer_output_sha256
+                assert resumed.renderer_output_path is not None
+                assert resumed.renderer_output_sha256 is not None
+                renderer_path = Path(resumed.renderer_output_path)
+                renderer_sha256 = resumed.renderer_output_sha256
                 renderer_data = self._read_bound_file(
-                    refreshed.renderer_output_path,
-                    refreshed.renderer_output_sha256,
+                    resumed.renderer_output_path,
+                    resumed.renderer_output_sha256,
                     None,
                     self.comfy.output_root,
                     maximum=claim.max_output_bytes,
@@ -581,14 +580,13 @@ class SceneArtWorker:
                     render_receipt=receipt,
                     render_receipt_hash=receipt_hash,
                 )
-                return self.journal.get(claim.job_id)
             except SceneArtError as error:
                 self.journal.begin_rejected_cleanup(claim.job_id, error.code)
-                rejected = self.journal.get(claim.job_id)
-                assert rejected is not None
+                rejected = self.journal.reload(attempt)
                 self._cleanup_rejected(rejected)
                 self.journal.mark_rejected_cleaned(claim.job_id)
                 raise
+            return self.journal.reload(attempt)
 
     @staticmethod
     def _relative_parts(root: Path, path_value: str) -> tuple[str, ...]:
@@ -726,8 +724,7 @@ class SceneArtWorker:
         receipt, receipt_hash = self._receipt(current)
         if current.state == "output_staged":
             self.journal.begin_result_intent(current.job_id)
-            current = self.journal.get(current.job_id)
-            assert current is not None
+            current = self.journal.reload(current)
         if current.state == "result_intent":
             self._capability_handshake()
             submission_id, _replayed = self.oracle.create_result_intent(
@@ -738,12 +735,10 @@ class SceneArtWorker:
                 receipt_hash=receipt_hash,
             )
             self.journal.admit_result(current.job_id, submission_id)
-            current = self.journal.get(current.job_id)
-            assert current is not None
+            current = self.journal.reload(current)
         if current.state == "result_admitted":
             self.journal.begin_upload(current.job_id)
-            current = self.journal.get(current.job_id)
-            assert current is not None
+            current = self.journal.reload(current)
         if current.state == "upload_intent":
             self._capability_handshake()
             data = self._read_exact_staged(current)
@@ -759,8 +754,7 @@ class SceneArtWorker:
                 data=data,
             )
             self.journal.mark_uploaded(current.job_id)
-            current = self.journal.get(current.job_id)
-            assert current is not None
+            current = self.journal.reload(current)
         return current
 
     @classmethod
@@ -965,8 +959,7 @@ class SceneArtWorker:
                     sha256=renderer_sha256,
                 )
             except SceneArtError as error:
-                current = self.journal.get(attempt.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
                 if current.state in {"submit_intent", "submitted", "uncertain"}:
                     self.journal.mark_renderer_recovery_pending(current.job_id, error.code)
 
@@ -979,8 +972,7 @@ class SceneArtWorker:
                     "comfy_output_recovery_abandoned",
                 )
             except SceneArtError:
-                current = self.journal.get(attempt.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
                 if current.state == "renderer_bound":
                     # Keep the exact raw binding for the next bounded retry.
                     continue
@@ -989,8 +981,7 @@ class SceneArtWorker:
                 self._cleanup_rejected(attempt)
                 self.journal.mark_rejected_cleaned(attempt.job_id)
             except SceneArtError as error:
-                current = self.journal.get(attempt.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
                 self.journal.record_recovery_error(current.job_id, current.state, error.code)
         for attempt in self.journal.failure_ready():
             try:
@@ -998,8 +989,7 @@ class SceneArtWorker:
             except SceneArtError as error:
                 if error.code in CAPABILITY_FENCE_ERRORS:
                     raise
-                current = self.journal.get(attempt.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
                 self.journal.record_recovery_error(current.job_id, current.state, error.code)
         for attempt in self.journal.delivery_ready():
             try:
@@ -1010,8 +1000,7 @@ class SceneArtWorker:
             except SceneArtError as error:
                 if error.code in CAPABILITY_FENCE_ERRORS:
                     raise
-                current = self.journal.get(attempt.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
                 self.journal.record_recovery_error(current.job_id, current.state, error.code)
 
     def run_once(self) -> str:
@@ -1049,12 +1038,10 @@ class SceneArtWorker:
                 capability_expires,
             )
         except SceneArtError as error:
-            current = self.journal.get(claim.job_id)
-            assert current is not None
+            current = self.journal.reload(attempt)
             if current.state == "claimed":
                 self.journal.begin_failure_intent(claim.job_id, error.code)
-                current = self.journal.get(claim.job_id)
-                assert current is not None
+                current = self.journal.reload(attempt)
             elif current.state == "rejected_cleanup":
                 self.journal.record_recovery_error(current.job_id, current.state, error.code)
                 return "failure_pending"
@@ -1065,8 +1052,7 @@ class SceneArtWorker:
             except SceneArtError as report_error:
                 if report_error.code in CAPABILITY_FENCE_ERRORS:
                     raise
-                pending = self.journal.get(claim.job_id)
-                assert pending is not None
+                pending = self.journal.reload(attempt)
                 self.journal.record_recovery_error(
                     pending.job_id,
                     pending.state,
@@ -1089,8 +1075,7 @@ class SceneArtWorker:
                 except SceneArtError as error:
                     if error.code in CAPABILITY_FENCE_ERRORS:
                         raise
-                    pending = self.journal.get(rendered.job_id)
-                    assert pending is not None
+                    pending = self.journal.reload(rendered)
                     self.journal.record_recovery_error(
                         pending.job_id,
                         pending.state,
@@ -1100,8 +1085,7 @@ class SceneArtWorker:
         if rendered.state == "uploaded":
             self._cleanup_acknowledged(rendered)
             self.journal.mark_completed(rendered.job_id)
-            rendered = self.journal.get(rendered.job_id)
-            assert rendered is not None
+            rendered = self.journal.reload(rendered)
         return rendered.state
 
 
