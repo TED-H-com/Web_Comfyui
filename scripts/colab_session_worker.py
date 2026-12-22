@@ -12,7 +12,18 @@ import re
 from pathlib import Path
 from types import MappingProxyType
 sys.path.insert(0,str(Path(__file__).resolve().parent/'runner'))
-from native_runner import *
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import time
+
+from native_runner import (
+    assemble_private_model, assemble_shipped_model, atomic, bootstrap,
+    compile_request, dependency_probe, file_hash, local_request, output_check,
+    shipped_models, valid_file,
+)
 try:from colab_session_inputs import validate_native_manifest, bindings
 except ImportError:from scripts.colab_session_inputs import validate_native_manifest, bindings
 try:from colab_session_diagnostics import failure_diagnostics, sanitize_diagnostics, atomic_status, plan_id, COMMANDS, command_label, stderr_excerpt, failing_distribution, system_python
@@ -104,7 +115,7 @@ def bootstrap_session(session,selected=None):
                 if valid_file(source,model) and not target.exists():
                     target.parent.mkdir(parents=True,exist_ok=True);os.link(source,target)
             phase={'downloaded':False}
-            def native_stage(value):
+            def native_stage(value, plan=plan, cache=cache, phase=phase):
                 if value=='model_download':
                     prepare_supplement(plan,cache,run,stage)
                     stage('import_ready')
@@ -112,7 +123,7 @@ def bootstrap_session(session,selected=None):
                     phase['downloaded']=True;stage('model_download')
                 elif value in COMMANDS:stage(value)
                 else:stage('runtime_lock' if phase['downloaded'] else 'disk_check')
-            def run(args,**kw):
+            def run(args, *, plan=plan, cache=cache, **kw):
                 if args[0]=='git':stage('node_checkout' if 'custom_nodes' in str(args) else 'core_checkout')
                 elif command_label(args):stage('python_provision' if command_label(args)=='venv_create' else command_label(args))
                 def execute(argv,**options):
@@ -366,8 +377,8 @@ def run_native(root,manifest_sha256,session):
         private['startup_tail']=log_tail(startup_log) or private.get('startup_tail','')
         if getattr(error,'error_code',None) in {'python_mismatch','node_import_failed'}:
             save('failed',done=True,diagnostics=session_failure_diagnostics(error,'runtime_lock'),private_dependency_diagnostics=private_diagnostics(private),message='遠端環境缺少必要元件，尚未開始生成');return 1
-        try:from .remote_job import failure_diagnostics, sanitize_diagnostics
-        except ImportError:from remote_job import failure_diagnostics, sanitize_diagnostics
+        try:from .remote_job import failure_diagnostics
+        except ImportError:from remote_job import failure_diagnostics
         diagnostic={**failure_diagnostics(error,current['stage']),**current,**getattr(error,'native_diagnostics',{})}
         if proc is not None and current['stage'] in {'node_start','execute'} and proc.poll() is not None:diagnostic['exit_code']=proc.poll()
         diagnostic.setdefault('error_code','output_contract_failed' if current['stage']=='ffprobe' else 'stage_failed')

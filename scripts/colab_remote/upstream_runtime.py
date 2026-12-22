@@ -18,9 +18,7 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import time
-import traceback
 import urllib.error
 import urllib.parse
 import urllib.request

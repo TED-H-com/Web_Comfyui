@@ -1,5 +1,7 @@
 """Deterministic frozen bootstrap transport; no permissive tar extraction."""
-import io,tarfile,hashlib,json,inspect
+import inspect
+import io
+import tarfile
 
 def pack(entries):
     stream=io.BytesIO()

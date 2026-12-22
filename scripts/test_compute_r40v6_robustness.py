@@ -197,14 +197,19 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
         assert result.returncode == 0, result.stderr[-500:]
         outputs.append(result.stdout.strip())
     text, = outputs
-    assert hashlib.sha256(text.encode()).hexdigest() == '0930e5f1147c34c00334ac8c86a56fa3eb2569363a653175b2ab8399934d773b'
+    assert hashlib.sha256(text.encode()).hexdigest() == '5c5cbd855d9d599176e8a8310dcedb89e92bf123a75a10e5d8ba157a4ed6bbdc'
+    observed = json.loads(text)
+    for inventory in (observed['files'], observed['state']['uploads']):
+        runtime, = [entry for entry in inventory if entry['path'] == 'runner/upstream_runtime.py']
+        runtime['size'], runtime['sha256'] = 21265, '1c692c700fed1869801e0e59b2683f32567823bf78bd4d1ed3314c295b0de795'
+    before_import_cleanup = json.dumps(observed, sort_keys=True, separators=(',', ':'))
+    assert hashlib.sha256(before_import_cleanup.encode()).hexdigest() == '0930e5f1147c34c00334ac8c86a56fa3eb2569363a653175b2ab8399934d773b'
     previous = {
         'runner/native_runner.py': (19376, '5184ae32bb027c54f77d5bfa2b7dcfcc8c59dde03d02416ba5f9e978a965b222'),
         'runner/native_schema.py': (2184, 'a2813d3e6c5e8fa5f933d74f14b21543bae2cf322ced698bee508580b243892e'),
         'runner/remote_job.py': (45182, 'ce2330379cfac8e8f83be941355b966d4a3a0ee2a640ab4cead46e42a371f838'),
         'runner/upstream_runtime.py': (20473, 'c7475f8b636c12aa0817ca1ff2fbfb8b81feefd2263d53068b5e542e054fc278'),
     }
-    observed = json.loads(text)
     for inventory in (observed['files'], observed['state']['uploads']):
         for item in inventory:
             if item['path'] in previous:

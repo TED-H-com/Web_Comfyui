@@ -29,7 +29,7 @@ def apply_overlay(repository,commit,root,relative,pinned,*,registry=REGISTRY):
             subprocess.run(['git','-C',str(root),'apply',*extra,str(patch)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if digest(target.read_bytes())!=pinned:raise OverlayMismatch()
         return True
-    except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         raise OverlayMismatch('node_overlay_mismatch') from None
 
 def after_checkout(plan,cache,args):

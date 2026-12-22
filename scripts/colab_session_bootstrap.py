@@ -1,5 +1,4 @@
 """Import-safe launch shim. No runner import precedes the initial status."""
-import os
 from pathlib import Path
 import re
 import sys

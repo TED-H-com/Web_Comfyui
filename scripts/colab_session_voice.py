@@ -81,20 +81,28 @@ def import_smoke(expected,cache,label,feature):
             providers=onnxruntime.get_available_providers()
         observed['onnx_providers']=providers
         import pkg_resources
+        if not callable(pkg_resources.get_distribution):
+            raise VoiceEnvironmentMismatch()
         # Exercise metadata access used by transitive job-time imports, including
         # editable VoxCPM's version lookup which the stdlib-only check missed.
         for name,version in expected['dists'].items():
             if importlib.metadata.version(name)!=version:raise VoiceEnvironmentMismatch()
         if label=='voxcpm':
             from voxcpm import VoxCPM
+            if not callable(VoxCPM):
+                raise VoiceEnvironmentMismatch()
             runpy.run_path(str(REGISTRY.parent/'voxcpm_tts.py'),run_name='import_probe')
         elif feature=='voice-speak':
             voice=Path(cache)/'BreezyVoice'
             sys.path[:0]=[str(voice),str(voice/'third_party/Matcha-TTS')]
             os.chdir(voice)
-            import wetext.wetext
+            import wetext
             from g2pw import G2PWConverter
             from single_inference import CustomCosyVoice,single_inference
+            if not all(callable(item) for item in (
+                getattr(wetext, 'Normalizer', None), G2PWConverter, CustomCosyVoice, single_inference
+            )):
+                raise VoiceEnvironmentMismatch()
         else:
             runpy.run_path(str(REGISTRY.parent/'speaker_similarity.py'),run_name='import_probe')
         return {**observed,'imports_ready':True}
@@ -195,7 +203,7 @@ def tools(cache,registry,run,kw):
          'PIP_CONFIG_FILE':'/dev/null','PIP_INDEX_URL':'https://pypi.org/simple','PIP_NO_INPUT':'1','PIP_DISABLE_PIP_VERSION_CHECK':'1','UV_NO_CONFIG':'1','PYTHONDONTWRITEBYTECODE':'1',
          'CC':'gcc -pthread','CXX':'g++ -pthread','AR':'ar'}
     options={**kw,'env':env,'check':True}
-    tool=root/'venv';python=tool/'bin/python';uv=tool/'bin/uv'
+    tool=root/'venv';python=tool/'bin/python'
     source=provision_python(cache,registry['interpreters']['comfy'],run)
     if not python.exists():run([source,'-m','venv',str(tool)],**options)
     verify_python(python,registry['interpreters']['comfy']['version'],run)
