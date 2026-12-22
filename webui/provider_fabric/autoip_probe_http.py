@@ -151,15 +151,14 @@ class AutoIPProbeHttpApi:
             )
             if pricing is not None and not supported_operations:
                 reasons.append("supported_operations_unavailable")
-            ready = (
+            compatibility_receipt = None
+            if (
                 not reasons
                 and balance is not None
                 and pricing is not None
                 and pricing.authoritative is True
                 and bool(supported_operations)
-            )
-            compatibility_receipt = None
-            if ready:
+            ):
                 if self._receipt_recorder is None:
                     raise RuntimeError("autoip readiness receipt store is unavailable")
                 if self._credential_fingerprint_source(reference) != credential_fingerprint:
@@ -192,7 +191,7 @@ class AutoIPProbeHttpApi:
                     offerings,
                     source_revision=receipt_id,
                 )
-            successful = ready and compatibility_receipt is not None
+            successful = compatibility_receipt is not None
             response = HttpResponse(200, {
                 "schema_version": 1,
                 "provider_id": "autoip",

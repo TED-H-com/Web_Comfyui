@@ -244,9 +244,10 @@ def sync_autoip_catalog(
         "credits_spent": 0,
         "provider_urls_persisted": False,
     }
-    snapshot = {**material, "snapshot_hash": _snapshot_hash(material)}
-    persisted = store.put(snapshot)
-    if not hmac.compare_digest(persisted["snapshot_hash"], snapshot["snapshot_hash"]):
+    digest = _snapshot_hash(material)
+    persisted = store.put({**material, "snapshot_hash": digest})
+    saved_digest = persisted.get("snapshot_hash")
+    if not isinstance(saved_digest, str) or not saved_digest.isascii() or not hmac.compare_digest(saved_digest, digest):
         raise AutoIPCatalogSyncError("autoip_catalog_persistence_mismatch")
     return persisted
 

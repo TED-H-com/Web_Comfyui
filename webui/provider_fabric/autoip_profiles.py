@@ -18,6 +18,7 @@ from .models import CapabilityKind, MediaKind, VisualClass
 from .variant_profiles import (
     EXECUTION_BASIS_TECHNICAL_COMPATIBILITY,
     InputSlot,
+    OptionScalar,
     VariantProfile,
 )
 from .quality import GoldenCase, GoldenReceipt, RouteOrigin, evaluate_route_golden
@@ -36,7 +37,7 @@ def _profile(
     visual_class: VisualClass,
     capability: CapabilityKind,
     *,
-    options: Mapping[str, tuple[object, ...]],
+    options: Mapping[str, tuple[OptionScalar, ...]],
     required_option_keys: frozenset[str] | None = None,
     slots: tuple[InputSlot, ...] = (),
 ) -> VariantProfile:
@@ -195,11 +196,12 @@ def qualified_autoip_profiles(
     contract_operations = frozenset(
         profile.capability.value for profile in profiles
     )
-    receipt_id = (
+    raw_id = (
         compatibility_receipt.get("receipt_id")
         if isinstance(compatibility_receipt, Mapping)
         else None
     )
+    receipt_id = raw_id if isinstance(raw_id, str) else None
     raw_operations = (
         compatibility_receipt.get("supported_operations")
         if isinstance(compatibility_receipt, Mapping)
@@ -218,7 +220,7 @@ def qualified_autoip_profiles(
         and compatibility_receipt.get("contract_id") == CONTRACT_ID
         and compatibility_receipt.get("persisted") is True
         and compatibility_receipt.get("current") is True
-        and isinstance(receipt_id, str)
+        and receipt_id is not None
         and _RECEIPT_ID.fullmatch(receipt_id) is not None
         and bool(supported_operations)
         and all(isinstance(item, str) for item in supported_operations)
