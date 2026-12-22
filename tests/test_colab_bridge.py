@@ -21,6 +21,8 @@ import pytest
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts" / "colab_bridge.py"
 SPEC = importlib.util.spec_from_file_location("web_comfyui_colab_bridge", SOURCE)
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Cannot load fixture module for test_colab_bridge")
 bridge = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bridge)
 

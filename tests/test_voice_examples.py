@@ -6,6 +6,8 @@ import hashlib
 import pytest
 
 spec = importlib.util.spec_from_file_location('voice_examples', Path(__file__).resolve().parents[1] / 'scripts/generate_voice_examples.py')
+if spec is None or spec.loader is None:
+    raise ImportError("Cannot load fixture module for test_voice_examples")
 voice = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(voice)
 
