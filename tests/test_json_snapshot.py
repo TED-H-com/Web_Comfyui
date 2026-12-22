@@ -14,8 +14,7 @@ class Mode(IntEnum):
     TEST = 1
 
 
-class Unsupported(Enum):
-    DATA = {"nested": [1]}
+Unsupported = Enum("Unsupported", {"DATA": {"nested": [1]}})
 
 
 def test_json_graph_preserves_the_encoder_contract():

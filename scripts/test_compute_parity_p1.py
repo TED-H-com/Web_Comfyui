@@ -528,7 +528,8 @@ def test_cloud_cdn_no_auth_and_signed_url_not_public(bundle,tmp_path):
         with pytest.raises(ParityError):a._output_link(bad)
     transport=Transport('comfy_cloud','synthetic-provider-key',enabled=True)
     class Response:
-        headers={}
+        def __init__(self):
+            self.headers = {}
         def __enter__(self):return self
         def __exit__(self,*a):pass
         def read(self,*a):return b'download'

@@ -180,7 +180,9 @@ def web_fixture(tmp_path, monkeypatch):
     class Bridge:
         installed = True
         balance = 100
-        calls = []
+
+        def __init__(self):
+            self.calls = []
 
         def __call__(self, operation, directory, **params):
             self.calls.append(operation)
@@ -190,7 +192,6 @@ def web_fixture(tmp_path, monkeypatch):
             return {"authenticated": True, "balance_compute_units": self.balance, "active_assignments": 0}
 
     bridge = Bridge()
-    bridge.calls = []
     service = colab_module.ColabService(tmp_path / "colab", bridge)
     monkeypatch.setattr(service, "start", lambda: None)
     account = service.create_account("alice@example.invalid", "Synthetic")
