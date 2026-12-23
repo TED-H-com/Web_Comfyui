@@ -1,4 +1,8 @@
-"""Filesystem containment for server-selected roots."""
+"""Filesystem containment for server-selected roots.
+
+Each helper ends with a normalise-then-prefix check on the value it returns. Code scanning accepts
+only that form, so keep it when a helper changes and scan again before publishing.
+"""
 import os
 
 
@@ -33,4 +37,11 @@ def contained_entry(root, path, message="Invalid path") -> str:
     parent, name = os.path.split(raw)
     if name in ("", os.curdir, os.pardir):
         raise ValueError(message)
-    return os.path.join(contained_path(root, parent or os.curdir, message), name)
+    parent = contained_path(root, parent or os.curdir, message)
+    # Lexical only, so the entry itself is still not followed. The name holds no separator and is not
+    # a dot name; the prefix check restates on the returned value that it stays under its parent.
+    entry = os.path.normpath(os.path.join(parent, name))
+    prefix = parent if parent.endswith(os.sep) else parent + os.sep
+    if not entry.startswith(prefix):
+        raise ValueError(message)
+    return entry

@@ -5,14 +5,15 @@ SUFFIXES={'.png','.jpg','.jpeg','.webp','.mp4','.mov','.webm','.wav','.mp3','.fl
 def _input_path(root,name,message):
     relative=Path(name)
     if relative.is_absolute() or '..' in relative.parts:raise ValueError(message)
-    p=root/relative
-    target=Path(os.path.realpath(p))
-    if not target.is_relative_to(root) or target==root:raise ValueError(message)
+    base=str(root);target=os.path.realpath(root/relative)
+    if target==base:raise ValueError(message)
+    if not target.startswith(base if base.endswith(os.sep) else base+os.sep):raise ValueError(message)
     current=root
     for part in relative.parts:
         current=current/part
         if current.is_symlink():raise ValueError(message)
-    return p
+    # No link below the root: the resolved path is the requested one, and it is the value that was checked.
+    return Path(target)
 
 def validate_native_manifest(manifest,job_dir,check_files=True):
     try:from native_schema import validate_native_manifest as frozen
