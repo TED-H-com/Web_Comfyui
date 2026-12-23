@@ -333,9 +333,9 @@ def test_voice_design_recipe_matches_real_voxcpm_admission_without_identity_refe
     def admit(value):
         admitted.append(value)
         return {'run': {'id': 'run_synthetic_voice'}}
-    namespace = server_functions({'start_voxcpm_voice_job', 'validate_voice_generation_contract',
+    namespace = server_functions({'start_voxcpm_voice_job', 'validate_voxcpm_voice_request', 'validate_voice_generation_contract',
                                   'clamp_int', 'clamp_float', 'normalize_seed'}, {
-        'math': math, 'random': random, 'time': time, 'secrets': SimpleNamespace(token_hex=lambda size: 'synthetic'),
+        'Path': Path, 'math': math, 'random': random, 'time': time, 'secrets': SimpleNamespace(token_hex=lambda size: 'synthetic'),
         'VOICE_SPEAK_MAX_CHARS': 2400, 'VOXCPM_PROFILES': [], 'VOXCPM_MODEL_PATH': model,
         **{key: runtime_file for key in ('VOXCPM_PYTHON', 'VOXCPM_SCRIPT', 'GPU_QUEUE_SCRIPT',
                                         'VOICE_LAB_PYTHON', 'VOXCPM_SPEAKER_SCRIPT')},

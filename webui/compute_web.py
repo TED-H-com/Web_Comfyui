@@ -147,7 +147,8 @@ class ComputeWeb:
         import http.client
         try:
             queue = self.s.request_json('/queue')
-            if not isinstance(queue, dict):
+            if (not isinstance(queue, dict) or not isinstance(queue.get('queue_running'), list)
+                    or not isinstance(queue.get('queue_pending'), list)):
                 raise ValueError('invalid queue')
         except (OSError, TimeoutError, ValueError, http.client.HTTPException):
             queue = {}

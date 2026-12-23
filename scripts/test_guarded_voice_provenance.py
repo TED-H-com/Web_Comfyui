@@ -111,7 +111,11 @@ def test_start_voice_carries_only_explicit_server_owner(voice_state, tmp_path, m
     assert OWNER['email'] not in json.dumps(result)
 
 
-def test_generation_uses_authenticated_owner_for_both_voice_routes(monkeypatch):
+def test_generation_uses_authenticated_owner_for_both_voice_routes(tmp_path, monkeypatch):
+    executable = tmp_path / 'fixture'
+    executable.touch()
+    monkeypatch.setattr(server, 'VOICE_LAB_PYTHON', executable)
+    monkeypatch.setattr(server, 'GPU_QUEUE_SCRIPT', executable)
     monkeypatch.setattr(server, 'feature_status', lambda: [])
     monkeypatch.setattr(server, 'record_job_attribution', lambda *args: None)
     captured = []

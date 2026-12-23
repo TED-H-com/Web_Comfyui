@@ -196,7 +196,22 @@ OPERATOR_EMAIL = os.environ.get("CASTLE_OPERATOR_EMAIL", "").strip().lower()
 PROJECT_DAG_ADMIN_ENABLED = str(
     os.environ.get("CASTLE_PROJECT_DAG_ADMIN", "")
 ).strip().lower() in {"1", "true", "yes", "on"}
-ALLOWED_ORIGIN_HOSTS = {"127.0.0.1:8190", "localhost:8190"} | {host.strip().lower() for host in os.environ.get("CASTLE_ALLOWED_ORIGIN_HOSTS", "").split(",") if host.strip()}
+CONFIGURED_ORIGIN_HOSTS = {host.strip().lower() for host in os.environ.get("CASTLE_ALLOWED_ORIGIN_HOSTS", "").split(",") if host.strip()}
+LOCAL_WEB_PORT = 8190
+ALLOWED_ORIGIN_HOSTS = CONFIGURED_ORIGIN_HOSTS.copy()
+
+
+def configure_local_origin(port: int) -> None:
+    """Make the loopback origins follow the port this server listens on."""
+    global LOCAL_WEB_PORT
+    old = {f"127.0.0.1:{LOCAL_WEB_PORT}", f"localhost:{LOCAL_WEB_PORT}"}
+    ALLOWED_ORIGIN_HOSTS.difference_update(old - CONFIGURED_ORIGIN_HOSTS)
+    LOCAL_WEB_PORT = int(port)
+    ALLOWED_ORIGIN_HOSTS.update({f"127.0.0.1:{LOCAL_WEB_PORT}", f"localhost:{LOCAL_WEB_PORT}"})
+
+
+configure_local_origin(LOCAL_WEB_PORT)
+
 # sha256(cookie token) -> {expires, created, email, role, displayName}.
 # Raw bearer tokens are deliberately never persisted or kept as dictionary keys.
 SESSIONS: dict[str, dict | float] = {}
@@ -4542,7 +4557,7 @@ def object_info_snapshot() -> dict | None:
     result = None
     try:
         info = request_json("/object_info")
-        if isinstance(info, dict):
+        if isinstance(info, dict) and info:
             result = info
     except (OSError, TimeoutError, ValueError, http.client.HTTPException):
         pass
@@ -5745,7 +5760,7 @@ def orchestrator_job_snapshot() -> list[dict]:
     return jobs
 
 
-def start_guarded_voice_job(settings: dict, *, owner_email: str = "") -> dict:
+def validate_guarded_voice_request(settings: dict) -> tuple[str, list[str]]:
     persona = (settings.get("persona") or "").strip()
     if not persona:
         raise ValueError("請從電腦聲音庫選擇一個聲音")
@@ -5754,6 +5769,11 @@ def start_guarded_voice_job(settings: dict, *, owner_email: str = "") -> dict:
         raise ValueError(f"找不到 voice-lab Python：{VOICE_LAB_PYTHON}")
     if not GPU_QUEUE_SCRIPT.is_file():
         raise ValueError(f"找不到 GPU queue script：{GPU_QUEUE_SCRIPT}")
+    return persona, chunks
+
+
+def start_guarded_voice_job(settings: dict, *, owner_email: str = "") -> dict:
+    persona, chunks = validate_guarded_voice_request(settings)
     prefix = voice_speak_output_prefix(settings, persona)
     output = output_path_from_prefix(prefix, ".wav")
     sidecar = direct_sidecar_path(output)
@@ -6247,7 +6267,7 @@ def resolve_uploaded_audio_path(name: str) -> Path:
     return path
 
 
-def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
+def validate_voxcpm_voice_request(settings: dict, uploads: dict[str, str]) -> tuple[str, str, str, str, Path | None, Path | None, bool]:
     if not VOXCPM_PYTHON.is_file():
         raise ValueError(f"找不到 VoxCPM Python：{VOXCPM_PYTHON}")
     if not VOXCPM_SCRIPT.is_file():
@@ -6310,7 +6330,11 @@ def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
             raise ValueError(f"找不到 speaker gate Python：{VOICE_LAB_PYTHON}")
         if not VOXCPM_SPEAKER_SCRIPT.is_file():
             raise ValueError(f"找不到 speaker gate script：{VOXCPM_SPEAKER_SCRIPT}")
+    return mode, text, prompt_text, profile, lora, reference, speaker_gate
 
+
+def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
+    mode, text, prompt_text, profile, lora, reference, speaker_gate = validate_voxcpm_voice_request(settings, uploads)
     prefix = output_prefix(settings, "voxcpm-tts")
     output = output_path_from_prefix(prefix, ".wav")
     sidecar = direct_sidecar_path(output)
@@ -11646,11 +11670,12 @@ def strip_submitted_by(value):
     return value
 
 
-def _available_character_id(base: str, existing: set[str]) -> str:
-    aliases = wardrobe_aliases()
-    official = set(_official_seed_map())
-    existing = existing | official | set(aliases) | set(aliases.values())
-    existing.update(slug for cid in official if (slug := wardrobe_character_id(cid)))
+def _available_character_id(base: str, existing: set[str], *, reserve_official: bool = False) -> str:
+    if reserve_official:
+        aliases = wardrobe_aliases()
+        official = set(_official_seed_map())
+        existing = existing | official | set(aliases) | set(aliases.values())
+        existing.update(slug for cid in official if (slug := wardrobe_character_id(cid)))
     if base not in existing:
         return base
     for number in range(2, len(existing) + 2):
@@ -17474,10 +17499,10 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def request_origin(self) -> str:
-        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1:8190"
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or f"127.0.0.1:{LOCAL_WEB_PORT}"
         local = self.request_lane() == "local"
         if host.lower() not in ALLOWED_ORIGIN_HOSTS:
-            return CANONICAL_WEB_ORIGIN if CANONICAL_WEB_ORIGIN and not local else "http://127.0.0.1:8190"
+            return CANONICAL_WEB_ORIGIN if CANONICAL_WEB_ORIGIN and not local else f"http://127.0.0.1:{LOCAL_WEB_PORT}"
         proto = "https" if self.headers.get("X-Forwarded-Proto") == "https" or not local else "http"
         return f"{proto}://{host}"
 
@@ -20473,6 +20498,29 @@ class Handler(BaseHTTPRequestHandler):
                 result = castle_orchestrator.create_run_api(
                     self._voiceover_payload(batch_id, segments, batch_dir, candidates=3, idempotency_key=idempotency_key)
                 )
+                run = castle_orchestrator.find_run_by_idempotency_key(idempotency_key)
+                if run is not None and isinstance(run.get("input"), dict):
+                    try:
+                        output_dir = Path(str(run["input"].get("output_dir") or "")).resolve()
+                        existing = output_dir.name
+                        reused = (
+                            output_dir != batch_dir.resolve()
+                            and VOICEOVER_BATCH_ID_RE.fullmatch(existing)
+                            and output_dir == voiceover_batch_dir(existing).resolve()
+                            and output_dir.parent == VOICEOVER_ROOT.resolve()
+                            and output_dir.is_dir()
+                        )
+                    except (OSError, RuntimeError, ValueError):
+                        reused = False
+                    if reused:
+                        (batch_dir / "segments.json").unlink()
+                        (batch_dir / "batch.json").unlink()
+                        try:
+                            batch_dir.rmdir()
+                        except OSError:
+                            pass
+                        self.send_json({"ok": True, "batchId": existing, "runId": run["id"], "reused": True}, 200)
+                        return
                 run_id = str((result.get("run") or {}).get("id") or "")
                 batch["run_id"] = run_id
                 voiceover_atomic_write_json(batch_dir / "batch.json", batch)
@@ -22078,7 +22126,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"ok": False, "error": "超過上傳空間上限"}, 403)
                     return
                 base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
-                cid = _available_character_id(base, {item["id"] for item in current_entries})
+                cid = _available_character_id(base, {item["id"] for item in current_entries}, reserve_official=True)
                 target_dir = Path(contained_path(CHARACTER_USER_ASSET_ROOT, CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid, "Invalid upload path"))
                 target_dir.mkdir(parents=True, exist_ok=True)
                 media = []
@@ -23381,6 +23429,7 @@ class Handler(BaseHTTPRequestHandler):
                 return ({"ok": True, **result, **({"variantId": variant_id} if variant_id else {})})
                 return
             if bool(settings.get("qualityGate")):
+                validate_guarded_voice_request(settings)
                 self._compute_dispatch_started = True
                 result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                 record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voice-speak", action_id, variant_id)
@@ -23392,6 +23441,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(f"不支援的語音引擎：{engine}")
             if engine == "breezy":
                 if bool(settings.get("qualityGate")):
+                    validate_guarded_voice_request(settings)
                     self._compute_dispatch_started = True
                     result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                     record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
@@ -23410,6 +23460,7 @@ class Handler(BaseHTTPRequestHandler):
                     record_job_attribution(result.get("prompt_id") or result.get("promptId"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
                 return ({"ok": True, **result})
                 return
+            validate_voxcpm_voice_request(settings, uploads)
             self._compute_dispatch_started = True
             result = start_voxcpm_voice_job(settings, uploads)
             record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
@@ -24329,6 +24380,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("CASTLE_COMFY_WEB_PORT", "8190")))
     parser.add_argument("--clipmode-photoshoot-worker", default="")
     args = parser.parse_args()
+    configure_local_origin(args.port)
     if args.clipmode_photoshoot_worker:
         try:
             run_clipmode_photoshoot_worker(args.clipmode_photoshoot_worker)
