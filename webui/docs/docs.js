@@ -76,6 +76,14 @@
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
     const method = String(options.method || input?.method || 'GET').toUpperCase();
     await ready;
+    // Placement inspection is a recorded, read-only POST, keyed by the displayed form.
+    if (url.origin === location.origin && method === 'POST' && url.pathname === '/api/compute/preview' && !url.search) {
+      try {
+        const body = options.body !== undefined ? JSON.parse(options.body) : await input.clone().json();
+        const preview = registry.computeDemo?.[`POST /api/compute/preview ${body.request?.featureId}`];
+        if (preview) return reply(preview.body, preview.status);
+      } catch (_) { /* Malformed or unrecorded inspections use the normal refusal. */ }
+    }
     if (url.origin !== location.origin || method !== 'GET') {
       showComputeAction();
       return reply({ok: false, error: window.WebComfyI18n?.t(actionMessage, actionMessageEn) || actionMessage}, 405);
@@ -325,6 +333,10 @@
   document.addEventListener('click', event => {
     const target = event.target.closest('button,input,a');
     if (!target) return;
+    if (target.matches('button') && target.closest('.compute-settings [data-provider="colab"]') &&
+        ['使用 Google 登入', '重新使用 Google 登入'].some(text => target.textContent === (window.WebComfyI18n?.t(text) || text))) {
+      event.preventDefault();event.stopImmediatePropagation();showComputeAction();return;
+    }
     if (target.matches('input[type=file]')) {
       event.preventDefault();event.stopImmediatePropagation();
       if (!window.WebComfyDemoDrive?.openFromFileInput(target)) window.WebComfyDemoDrive?.toast('refuse.drop');
@@ -355,6 +367,8 @@
       if (credential) {input.disabled = true;input.value = '';if (input.placeholder !== placeholder) input.placeholder = placeholder;}
     }
     for (const screen of document.querySelectorAll(computeScreens)) {
+      for (const form of screen.querySelectorAll('form')) form.noValidate = true;
+      const form = screen.closest('form');if (form) form.noValidate = true;
       if (!screen.querySelector(':scope > .docs-compute-notice')) {
         const notice = document.createElement('p');notice.className = 'docs-compute-notice panel-note';
         notice.dataset.i18nZh = '說明站只展示畫面：不會連線、不接受金鑰，也不會保存設定。';

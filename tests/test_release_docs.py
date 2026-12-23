@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Adding any new environment read requires documentation or an explicit review here.
 NON_SECRET_TUNING_ENV = {
     'WEB_COMFYUI_DATA_DIR', 'WEB_COMFYUI_TMP_DIR',
+    'PYTEST_DISK_TMP_ROOT',  # developer test runner scratch root (scripts/dev)
     'CHAMPION', 'COMFYUI_BROWSER_URL', 'COMFYUI_INPUT_DIR',
     'COMFYUI_MODELS_DIR', 'COMFYUI_OUTPUT_DIR', 'COMFYUI_TEMP_DIR',
     'COMFYUI_URL', 'COMFY_HOME', 'FFMPEG_BIN',

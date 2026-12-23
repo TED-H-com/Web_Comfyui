@@ -573,7 +573,10 @@ def test_compute_screens_are_canned_and_read_only(tmp_path, language, width):
                 except playwright.TimeoutError:
                     pytest.fail(f'Compute chooser did not mount: {errors}; {page.locator("body").inner_text()[:2500]}')
                 page.wait_for_function("document.documentElement.lang === " + json.dumps(language))
-                page.locator('.compute-placement > .docs-compute-action').wait_for()
+                expected_lanes = [row['lane'] for row in json.loads((ROOT / 'webui/docs/demo-compute.json').read_text())[
+                    'POST /api/compute/preview text2img']['body']['candidates']]
+                page.wait_for_function("() => document.querySelectorAll('.compute-placement [data-compute-lane]').length === 5")
+                assert page.locator('.compute-placement [data-compute-lane]').evaluate_all("rows => rows.map(row => row.dataset.computeLane)") == expected_lanes
                 page.evaluate("""() => {
                   window.computeReads = [];
                   const original = window.fetch;
@@ -585,6 +588,8 @@ def test_compute_screens_are_canned_and_read_only(tmp_path, language, width):
                 notice = ('Documentation site: screens only. Nothing connects, no keys are accepted and nothing is saved.'
                           if language == 'en' else '說明站只展示畫面：不會連線、不接受金鑰，也不會保存設定。')
                 placeholder = ('Keys are not accepted on the documentation site' if language == 'en' else '說明站不接受金鑰')
+                action = ('This is a documentation site; perform this action in your own WebUI.'
+                          if language == 'en' else '這是功能說明站；請在自己的 WebUI 執行此操作。')
                 def check_screen(selector, name):
                     screen = page.locator(selector)
                     assert screen.locator(':scope > .docs-compute-notice').inner_text() == notice
@@ -625,6 +630,8 @@ def test_compute_screens_are_canned_and_read_only(tmp_path, language, width):
                 if shots:
                     page.locator('.console-exceptions').screenshot(path=str(Path(shots) / f'platform-exceptions-{language}-{width}.png'))
                 check_screen('.compute-settings', 'platforms')
+                page.locator('.compute-settings [data-provider="colab"] button').filter(has_text=page.evaluate("WebComfyI18n.t('使用 Google 登入')")).click()
+                page.wait_for_function("() => document.querySelector('.compute-settings > .docs-compute-action')?.textContent === " + json.dumps(action))
                 tabs = page.locator('.compute-settings > .console-actions button')
                 if tabs.count() == 2:
                     tabs.nth(1).click()
@@ -640,6 +647,12 @@ def test_compute_screens_are_canned_and_read_only(tmp_path, language, width):
                 page.locator('.sheet-close').click()
                 page.locator('.compute-production-entry').click()
                 page.locator('.compute-production form').wait_for()
+                page.locator('.compute-production form button[type=submit]').wait_for(state='visible')
+                page.wait_for_function("() => !document.querySelector('.compute-production form button[type=submit]').disabled")
+                assert page.locator('.compute-production form').evaluate('form => !form.checkValidity()')
+                page.locator('.compute-production form button[type=submit]').click()
+                page.wait_for_function("() => document.querySelector('.compute-production > .docs-compute-action')?.textContent === " + json.dumps(action))
+                assert page.locator('.compute-production form').evaluate('form => form.noValidate')
                 check_screen('.compute-production', 'production')
                 menu('Google Colab 帳號')
                 page.locator('.colab-content select').first.wait_for()
