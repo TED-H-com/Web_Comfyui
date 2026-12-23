@@ -502,6 +502,7 @@ class ColabService:
             return self._submit(owner, body)
 
     def _submit(self, owner, body, *, _native=None):
+        if _native is not None:self.sessions.require_shipped_for_admission(owner)
         admission_deadline=time.monotonic()+8
         self.account(owner,canonical_uuid(body.get("account_id")))
         self.claim_request(owner,body["request_id"])
@@ -650,7 +651,8 @@ class ColabService:
             private_write(staging / "watchdog.py", watchdog)
             state["watchdog_sha256"] = digest(watchdog)
             with self.db() as db:
-                db.execute("BEGIN IMMEDIATE")
+                if _native is not None:self.sessions.begin_admission(db,owner)
+                else:db.execute("BEGIN IMMEDIATE")
                 duplicate = db.execute("SELECT owner,request_hash,state FROM jobs WHERE id=?", (job_id,)).fetchone()
                 if duplicate:
                     if duplicate["owner"] != owner or duplicate["request_hash"] != request_hash:

@@ -52,6 +52,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(ColabService, 'start', lambda self:None)
     def forbidden(*args, **kw): raise AssertionError('network prohibited')
     monkeypatch.setattr(socket.socket, 'connect', forbidden)
+    (tmp_path/'compute-parity/bundles-r29').mkdir(parents=True,exist_ok=True)
     b = Bridge(); clock = [1000000.0]
     s = ColabService(tmp_path/'colab', b, lambda:clock[0])
     account = s.create_account('owner','test')['id']
