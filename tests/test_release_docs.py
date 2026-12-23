@@ -145,6 +145,16 @@ def test_readme_release_sections(filename, headings, verification):
         assert required in text, required
     assert ('admins only' if filename == 'README.md' else '僅管理員') in text
     assert ('never starts on its own' if filename == 'README.md' else '不會自行啟動') in text
+    assert ('[Changelog](CHANGELOG.md)' if filename == 'README.md' else '[更新紀錄](CHANGELOG.md)') in text
+
+
+def test_changelog_records_the_release_boundary():
+    text = (ROOT / 'CHANGELOG.md').read_text()
+    assert re.findall(r'^## \[(.+?)\]', text, re.M) == ['1.0.0']
+    for required in ('Preview / 試演模式', 'Not yet verified:', 'WSL2', '尚未驗證：WSL2', 'administrators only',
+                     'has not been run on real Colab hardware', 'scripts/colab_runner_repin.py --apply',
+                     'https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0'):
+        assert required in text, required
 
 
 class ReleaseHTML(HTMLParser):

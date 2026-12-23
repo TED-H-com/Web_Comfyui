@@ -1,6 +1,6 @@
 # Web_Comfyui
 
-**v1.0.0** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
+**v1.0.0** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [更新紀錄](CHANGELOG.md) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
 
 連接獨立安裝 ComfyUI 的本機 Web UI，在同一控制台管理角色、素材、工作流與生成任務。不附帶模型、自訂節點、帳號或個人素材。介面與說明站支援繁體中文及英文。
 

@@ -1,6 +1,6 @@
 # Web_Comfyui
 
-**v1.0.0** · [Releases](https://github.com/TED-H-com/Web_Comfyui/releases) · [Guide site](https://ted-h-com.github.io/Web_Comfyui/) · [Interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) · [繁體中文](README.zh-TW.md)
+**v1.0.0** · [Releases](https://github.com/TED-H-com/Web_Comfyui/releases) · [Changelog](CHANGELOG.md) · [Guide site](https://ted-h-com.github.io/Web_Comfyui/) · [Interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) · [繁體中文](README.zh-TW.md)
 
 A local Web UI for a separately installed ComfyUI. Manage characters, media, workflows and generation jobs from one console. Models, custom nodes, accounts and personal media are not bundled. The interface and guide site support Traditional Chinese and English.
 

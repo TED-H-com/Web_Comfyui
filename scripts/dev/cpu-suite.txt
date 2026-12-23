@@ -65,3 +65,11 @@ scripts/test_review_r38_faults.py
 scripts/test_review_r38b_edges.py
 scripts/test_session_safety_r35.py
 scripts/test_sqlite_resilience.py
+scripts/test_compute_i18n_coverage.py
+scripts/test_guarded_voice_provenance.py
+scripts/test_minimax_h3_character_qualification.py
+scripts/test_node_pack_manifest.py
+scripts/test_persistent_sessions.py
+scripts/test_presenter_voice_idempotency.py
+scripts/test_provider_quality.py
+scripts/test_request_origin_rules.py
