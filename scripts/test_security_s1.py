@@ -244,7 +244,7 @@ def test_tail_voice_containment(state, monkeypatch, case):
     assert server.VOICE_INDEX.read_bytes() == b'index'
     assert (nested / 'voice.wav').read_bytes() == b'nested'
     assert valid.exists() == (case != 'valid')
-    assert (library / 'link.wav').is_symlink()
+    assert (library / 'link.wav').is_symlink() == (case != 'symlink')
 
 
 def test_tail_voice_preview_is_read_only_and_submission_stages_once(state, monkeypatch):

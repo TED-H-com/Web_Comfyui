@@ -108,10 +108,13 @@ def digest(data):
 
 
 def private_write(path, data, *, root):
-    from safe_paths import contained_path
-    path = Path(contained_path(root, path))
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = Path(contained_path(root, path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")))
+    from safe_paths import contained_entry
+    try:
+        path = Path(contained_entry(root, path))
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = Path(contained_entry(root, path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")))
+    except ValueError as error:
+        raise PermissionError(str(error)) from error
     fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:

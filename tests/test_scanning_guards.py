@@ -74,7 +74,7 @@ def test_voiceover_rejects_escaping_batch_and_file_symlinks(tmp_path):
     (root / 'escaped').symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError): ns['voiceover_batch_dir']('escaped')
     (batch / 'manifest.json').symlink_to(outside / 'batch.json')
-    with pytest.raises(ValueError): ns['voiceover_read_json'](batch / 'manifest.json', {})
+    assert ns['voiceover_read_json'](batch / 'manifest.json', {}) == {}
     with pytest.raises(ValueError): ns['voiceover_atomic_write_json'](batch / 'manifest.json', {})
     assert (outside / 'batch.json').read_text() == '{"outside": true}'
 
@@ -86,7 +86,7 @@ def test_colab_write_cannot_follow_parent_outside_root(tmp_path):
     private_write(root / 'job' / 'input.png', b'valid', root=root)
     assert (root / 'job/input.png').read_bytes() == b'valid'
     (root / 'escape').symlink_to(outside, target_is_directory=True)
-    with pytest.raises(ValueError): private_write(root / 'escape/input.png', b'bad', root=root)
+    with pytest.raises(PermissionError): private_write(root / 'escape/input.png', b'bad', root=root)
     assert not list(outside.iterdir())
 
 

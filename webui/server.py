@@ -2095,7 +2095,7 @@ def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
     return {"filename": target_name, "name": source.name, "size": size, "kind": "image"}
 
 
-def contained_voice_library_file(filename: object) -> Path | None:
+def contained_voice_library_file(filename: object, *, for_delete: bool = False) -> Path | None:
     """Resolve indexed audio without following links or exposing metadata."""
     if not isinstance(filename, str) or not filename or "\\" in filename or "\x00" in filename:
         return None
@@ -2106,10 +2106,16 @@ def contained_voice_library_file(filename: object) -> Path | None:
         root = VOICE_LIBRARY.resolve()
         candidate = root / name
         current = root
-        for part in name.parts:
+        for part in name.parts[:-1] if for_delete else name.parts:
             current = current / part
             if current.is_symlink():
                 return None
+        if for_delete:
+            from safe_paths import contained_entry
+            target = Path(contained_entry(root, candidate))
+            if target.name == "index.json" or target == VOICE_INDEX:
+                return None
+            return target if target.is_symlink() or target.is_file() else None
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root) or resolved == VOICE_INDEX.resolve() or resolved.name == "index.json":
             return None
@@ -2189,6 +2195,7 @@ def _google_drive_url(url: str) -> bool:
 
 
 GUEST_DOWNLOAD_PROTOCOL_RE = r"^(https?|m3u8(_native)?|http_dash_segments(_generator)?)$"
+GUEST_DOWNLOAD_ISOLATION_FLAGS = ("--ignore-config", "--no-plugin-dirs", "--no-cache-dir")
 GUEST_VIDEO_FORMAT = (
     f"best[ext=mp4][protocol~='{GUEST_DOWNLOAD_PROTOCOL_RE}']"
     f"/best[protocol~='{GUEST_DOWNLOAD_PROTOCOL_RE}']"
@@ -2224,7 +2231,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     format_selector = "mp4/best[ext=mp4]/best"
     argv = [binary]
     if not shared_cookies:
-        argv += ["--ignore-config", "--no-plugins", "--no-cache-dir"]
+        argv += GUEST_DOWNLOAD_ISOLATION_FLAGS
         format_selector = GUEST_VIDEO_FORMAT
     argv += [
         "--no-playlist",
@@ -2443,7 +2450,7 @@ def google_drive_file_meta(file_id: str) -> dict:
 
 
 def import_google_drive_file(file_id: str, slot: str) -> dict:
-    from safe_paths import contained_path
+    from safe_paths import contained_entry
     meta = google_drive_file_meta(file_id)
     name = str(meta.get("name") or "drive_video")
     mime_type = str(meta.get("mimeType") or "")
@@ -2454,7 +2461,9 @@ def import_google_drive_file(file_id: str, slot: str) -> dict:
     if size and size > MAX_FETCH_BYTES:
         raise ValueError("Google Drive 影片超過大小上限，請先裁切後再使用")
     target_name = staged_input_name("drive", slot, name, mime_type)
-    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / target_name))
+    target = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / target_name))
+    if target.is_symlink():
+        raise ValueError("Invalid path")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     url = f"{GOOGLE_DRIVE_API}/files/{urllib.parse.quote(file_id)}?" + urllib.parse.urlencode({
         "alt": "media",
@@ -4996,8 +5005,8 @@ def character_wardrobe_upload_dir(character_id: str) -> Path:
     return target
 
 
-def uploaded_wardrobe_asset_path(character_id: str, filename: str) -> Path | None:
-    from safe_paths import contained_path
+def uploaded_wardrobe_asset_path(character_id: str, filename: str, *, for_delete: bool = False) -> Path | None:
+    from safe_paths import contained_entry, contained_path
     name = Path(str(filename or "")).name
     if not name or name != filename or name.startswith("."):
         return None
@@ -5007,10 +5016,15 @@ def uploaded_wardrobe_asset_path(character_id: str, filename: str) -> Path | Non
     candidate = os.path.abspath(base / name)
     if not candidate.startswith(str(base) + os.sep):
         return None
-    if os.path.islink(candidate):
-        return None
     try:
-        target = Path(contained_path(base, candidate))
+        if for_delete:
+            target = Path(contained_entry(base, candidate))
+            if target.is_symlink():
+                return target
+        else:
+            if os.path.islink(candidate):
+                return None
+            target = Path(contained_path(base, candidate))
     except ValueError:
         return None
     if not target.is_file():
@@ -5117,7 +5131,7 @@ def uploaded_wardrobe_storage(character_id: str) -> tuple[int, int]:
 
 
 def wardrobe_thumbnail_cache_path(source: Path) -> Path | None:
-    from safe_paths import contained_path
+    from safe_paths import contained_entry, contained_path
     try:
         for root in (CHARACTER_LOCAL_ASSET_ROOT, WARDROBE_ROOT, ANIME_SCENE_ROOT):
             try:
@@ -5132,13 +5146,17 @@ def wardrobe_thumbnail_cache_path(source: Path) -> Path | None:
         return None
     key = hashlib.sha256(f"{source.resolve()}:{stat.st_mtime_ns}".encode("utf-8")).hexdigest()
     suffix = source.suffix.lower() if source.suffix.lower() in {".jpg", ".jpeg", ".webp"} else ".png"
-    return Path(contained_path(WARDROBE_THUMB_ROOT, WARDROBE_THUMB_ROOT / f"{key}{suffix}"))
+    return Path(contained_entry(WARDROBE_THUMB_ROOT, WARDROBE_THUMB_ROOT / f"{key}{suffix}"))
 
 
 def wardrobe_thumbnail_path(source: Path) -> Path | None:
     target = wardrobe_thumbnail_cache_path(source)
     if target is None:
         return None
+    if target.is_symlink():
+        from safe_paths import contained_path
+        resolved = Path(contained_path(WARDROBE_THUMB_ROOT, target))
+        return resolved if resolved.is_file() else None
     if target.is_file():
         return target
     ffmpeg = shutil.which("ffmpeg")
@@ -5998,7 +6016,10 @@ def voiceover_batch_dir(batch_id: str) -> Path:
 
 def voiceover_read_json(path: Path, fallback):
     from safe_paths import contained_path
-    path = Path(contained_path(VOICEOVER_ROOT, path))
+    try:
+        path = Path(contained_path(VOICEOVER_ROOT, path))
+    except ValueError:
+        return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -6008,10 +6029,14 @@ def voiceover_read_json(path: Path, fallback):
 
 
 def voiceover_atomic_write_json(path: Path, payload: dict | list) -> None:
-    from safe_paths import contained_path
-    path = Path(contained_path(VOICEOVER_ROOT, path))
+    from safe_paths import contained_entry, contained_path
+    path = Path(contained_entry(VOICEOVER_ROOT, path))
+    if path.is_symlink():
+        contained_path(VOICEOVER_ROOT, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(contained_path(VOICEOVER_ROOT, path.with_name(f".{path.name}.tmp-{os.getpid()}")))
+    tmp = Path(contained_entry(VOICEOVER_ROOT, path.with_name(f".{path.name}.tmp-{os.getpid()}")))
+    if tmp.is_symlink():
+        raise ValueError("Invalid path")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -6176,7 +6201,7 @@ def voiceover_strip_old(record: dict) -> dict:
 
 
 def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) -> tuple[dict, dict]:
-    from safe_paths import contained_path
+    from safe_paths import contained_entry
     redo_runs = batch.get("redo_runs")
     if not isinstance(redo_runs, dict):
         redo_runs = {}
@@ -6191,7 +6216,7 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
         status = voiceover_run_status(str(run_id or ""))
         if not voiceover_terminal_status(status):
             continue
-        mini_path = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"manifest.redo_{index:02d}.json"))
+        mini_path = Path(contained_entry(VOICEOVER_ROOT, batch_dir / f"manifest.redo_{index:02d}.json"))
         if not mini_path.exists():
             continue
         mini = voiceover_read_json(mini_path, {})
@@ -6223,13 +6248,14 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
 
 
 def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
-    from safe_paths import contained_path
-    current = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}.wav"))
-    old_file = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}_old.wav"))
-    swap = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}.swap.wav"))
-    if not current.is_file():
+    from safe_paths import contained_entry, contained_path
+    batch_dir = Path(contained_path(VOICEOVER_ROOT, batch_dir))
+    current = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}.wav"))
+    old_file = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}_old.wav"))
+    swap = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}.swap.wav"))
+    if current.is_symlink() or not current.is_file():
         raise ValueError("找不到目前版本音檔")
-    if not old_file.is_file():
+    if old_file.is_symlink() or not old_file.is_file():
         raise ValueError("沒有可還原的上一版")
     manifest_path = batch_dir / "manifest.json"
     manifest = voiceover_read_json(manifest_path, {})
@@ -8741,6 +8767,10 @@ def validate_voice_generation_contract(
     return resolved
 
 
+_INPUT_RECEIPT_PRUNE_CURSOR: dict[tuple[str, str], int] = {}
+_INPUT_RECEIPT_PRUNE_LOCK = threading.Lock()
+
+
 def record_input_upload_owner(filename: str, user: dict | None) -> None:
     """Bind a completed upload/import to its owner and immutable source bytes."""
     from safe_paths import contained_path
@@ -8774,8 +8804,11 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
         scope = (str(input_root), owner)
         count = db.execute("SELECT COUNT(*) FROM inputs WHERE root=? AND owner=?", scope).fetchone()[0]
         if count > 10000:
-            oldest = db.execute("SELECT rowid,name FROM inputs WHERE root=? AND owner=? ORDER BY created,rowid LIMIT 512", scope).fetchall()
-            for rowid, name in oldest:
+            with _INPUT_RECEIPT_PRUNE_LOCK:
+                cursor = _INPUT_RECEIPT_PRUNE_CURSOR.get(scope, 0)
+            rows = db.execute("SELECT rowid,name FROM inputs WHERE root=? AND owner=? AND rowid>? ORDER BY rowid LIMIT 512",
+                              (*scope, cursor)).fetchall()
+            for rowid, name in rows:
                 try:
                     source = (input_root / name).resolve()
                     if source.is_relative_to(input_root) and source.is_file():
@@ -8783,6 +8816,8 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
                 except (OSError, ValueError, RuntimeError):
                     continue
                 db.execute("DELETE FROM inputs WHERE rowid=? AND root=? AND owner=?", (rowid, *scope))
+            with _INPUT_RECEIPT_PRUNE_LOCK:
+                _INPUT_RECEIPT_PRUNE_CURSOR[scope] = rows[-1][0] if len(rows) == 512 else 0
 
 
 def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
@@ -10180,7 +10215,7 @@ def bind_character_capability_files(
 
 
 def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
-    from safe_paths import contained_path
+    from safe_paths import contained_entry, contained_path
     source = None
     for root in [*CHARACTER_ASSET_ALLOWED_ROOTS, WARDROBE_ROOT, ANIME_SCENE_ROOT, COMFY_INPUT]:
         try:
@@ -10198,14 +10233,16 @@ def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
     cid = safe_path_segment(str(character_id or "character"), "character")
     suffix = source.suffix.lower() if source.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else ".png"
     filename = f"castle_character_{cid}_{theme}_{expected_hash[:12]}{suffix}"
-    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / filename, "角色造型暫存路徑無效"))
+    target = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / filename, "角色造型暫存路徑無效"))
     input_root = COMFY_INPUT.resolve()
     if target.exists():
         if not target.resolve().is_relative_to(input_root) or not target.is_file():
             raise ValueError("角色造型暫存路徑無效")
         if sha256_file(target) == expected_hash:
             return filename
-    temporary = Path(contained_path(COMFY_INPUT, COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"))
+    temporary = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"))
+    if temporary.is_symlink():
+        raise ValueError("角色造型暫存路徑無效")
     try:
         shutil.copy2(source, temporary)
         os.replace(temporary, target)
@@ -10607,14 +10644,17 @@ def experimental_email_slug(email: str) -> str:
     return safe_path_segment(normalized.replace("@", "-").replace(".", "-"), "user")
 
 
-def experimental_character_dir(entry: dict) -> Path | None:
-    from safe_paths import contained_path
+def experimental_character_dir(entry: dict, *, for_delete: bool = False) -> Path | None:
+    from safe_paths import contained_entry, contained_path
     owner = normalize_email(str(entry.get("ownerEmail") or ""))
     cid = safe_path_segment(str(entry.get("id") or "").lower(), "")
     if not owner or not cid:
         return None
     try:
-        base = Path(contained_path(CHARACTER_USER_ASSET_ROOT, CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid))
+        directory = CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid
+        if for_delete:
+            return Path(contained_entry(CHARACTER_USER_ASSET_ROOT, directory))
+        base = Path(contained_path(CHARACTER_USER_ASSET_ROOT, directory))
     except (OSError, ValueError):
         return None
     return base
@@ -11811,12 +11851,13 @@ def delete_character(character_id: str) -> bool:
             raise KeyError("Character not found")
         save_character_index(next_entries)
     if removed and is_experimental_character(removed):
-        base = experimental_character_dir(removed)
+        base = experimental_character_dir(removed, for_delete=True)
         if base:
             try:
-                resolved = base.resolve()
-                if resolved.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                    shutil.rmtree(resolved, ignore_errors=True)
+                if base.is_symlink():
+                    base.unlink()
+                else:
+                    shutil.rmtree(base, ignore_errors=True)
             except OSError:
                 pass
     return True
@@ -14890,7 +14931,7 @@ def renamed_gallery_sidecar_data(
 
 def move_file_no_replace(source: Path, destination: Path) -> None:
     """Move a regular file without POSIX rename's overwrite behavior."""
-    os.link(source, destination)
+    os.link(source, destination, follow_symlinks=False)
     try:
         source.unlink()
     except BaseException:
@@ -16614,14 +16655,16 @@ def validate_view_query(query: str) -> str:
     return urllib.parse.urlencode(clean)
 
 
-def resolve_view_path(filename: str, subfolder: str, view_type: str) -> Path | None:
+def resolve_view_path(filename: str, subfolder: str, view_type: str, *, for_mutation: bool = False) -> Path | None:
     """On-disk path for a validated /view item, or None if the bucket is unknown.
     Guards against escaping the bucket dir even though the parts are pre-validated."""
-    from safe_paths import contained_path
+    from safe_paths import contained_entry, contained_path
     base = VIEW_DIRS.get(view_type)
     if base is None:
         return None
     target = (base / subfolder / filename) if subfolder else (base / filename)
+    if for_mutation:
+        return Path(contained_entry(base, target, "Invalid path"))
     target = Path(contained_path(base, target, "Invalid path"))
     return target
 
@@ -21965,14 +22008,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_wardrobe_upload(self, path: str) -> None:
-        from safe_paths import contained_path
+        from safe_paths import contained_entry
         try:
             parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
             if len(parts) != 4 or parts[3] != "wardrobe":
                 self.send_json({"ok": False, "error": "Wardrobe not found"}, 404)
                 return
             character = get_character_entry(parts[2])
-            if not user_can_edit_character(self.current_user(), character, self.is_orchestrator_service_authenticated()):
+            user = self.current_user()
+            service_token = self.is_orchestrator_service_authenticated()
+            if not user_can_edit_character(user, character, service_token):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             body = self.read_json(WARDROBE_REFERENCE_MAX_FILE_BYTES * 2)
@@ -21996,10 +22041,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("參考收藏空間已滿，請先刪除不需要的圖片")
                 target_dir = character_wardrobe_upload_dir(character["id"])
                 target_dir.mkdir(parents=True, exist_ok=True)
-                target = Path(contained_path(target_dir.resolve(), target_dir / target_name, "Invalid wardrobe filename"))
-                temporary = Path(contained_path(target_dir, target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")))
+                target = Path(contained_entry(target_dir.resolve(), target_dir / target_name, "Invalid wardrobe filename"))
+                temporary = Path(contained_entry(target_dir, target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")))
                 try:
-                    temporary.write_bytes(raw)
+                    with temporary.open("xb") as stream:
+                        stream.write(raw)
                     os.chmod(temporary, 0o600)
                     os.replace(temporary, target)
                 finally:
@@ -22009,7 +22055,7 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                 outfits = uploaded_wardrobe_items(character["id"])
                 item = next((entry for entry in outfits if entry.get("filename") == target_name), None)
-                all_outfits = wardrobe_outfits_for_character(character["id"])
+                all_outfits = wardrobe_outfits_for_user(character, user, service_token)
             self.send_json(
                 {"ok": True, "item": item, "outfits": all_outfits},
                 cache_control="private, no-store",
@@ -22028,22 +22074,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Wardrobe reference not found"}, 404)
                 return
             character = get_character_entry(parts[2])
-            if not user_can_edit_character(self.current_user(), character, False):
+            user = self.current_user()
+            service_token = self.is_orchestrator_service_authenticated()
+            if not user_can_edit_character(user, character, False):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             with _WARDROBE_LOCK:
-                target = uploaded_wardrobe_asset_path(character["id"], parts[4])
+                target = uploaded_wardrobe_asset_path(character["id"], parts[4], for_delete=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Wardrobe reference not found"}, 404)
                     return
-                thumbnail = wardrobe_thumbnail_cache_path(target)
+                thumbnail = None if target.is_symlink() else wardrobe_thumbnail_cache_path(target)
                 target.unlink()
                 if thumbnail is not None:
                     try:
                         thumbnail.unlink()
                     except FileNotFoundError:
                         pass
-                outfits = wardrobe_outfits_for_character(character["id"])
+                outfits = wardrobe_outfits_for_user(character, user, service_token)
             self.send_json({"ok": True, "outfits": outfits}, cache_control="private, no-store")
         except KeyError as error:
             self.send_error_json(error, 404)
@@ -22074,7 +22122,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_experimental_create(self) -> None:
-        from safe_paths import contained_path
+        from safe_paths import contained_entry, contained_path
         try:
             user = self.current_user()
             email = normalize_email(str((user or {}).get("email") or ""))
@@ -22132,7 +22180,7 @@ class Handler(BaseHTTPRequestHandler):
                 media = []
                 for item in decoded:
                     target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
-                    target = Path(contained_path(CHARACTER_USER_ASSET_ROOT.resolve(), target_dir / Path(target_name).name, "Invalid upload filename"))
+                    target = Path(contained_entry(CHARACTER_USER_ASSET_ROOT.resolve(), target_dir / Path(target_name).name, "Invalid upload filename"))
                     with target.open("xb") as stream:
                         rollback.callback(target.unlink, missing_ok=True)
                         stream.write(item["raw"])
@@ -22597,7 +22645,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with _GALLERY_MUTATION_LOCK:
-                target = resolve_view_path(filename, subfolder, view_type)
+                target = resolve_view_path(filename, subfolder, view_type, for_mutation=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Invalid type"}, 400)
                     return
@@ -22622,7 +22670,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_history_rename(self) -> None:
-        from safe_paths import contained_path
+        from safe_paths import contained_entry
         try:
             (filename, subfolder, view_type), body = self._view_parts_from_body()
             target = resolve_view_path(filename, subfolder, view_type)
@@ -22645,7 +22693,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with _GALLERY_MUTATION_LOCK:
-                target = resolve_view_path(filename, subfolder, view_type)
+                target = resolve_view_path(filename, subfolder, view_type, for_mutation=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Invalid type"}, 400)
                     return
@@ -22654,7 +22702,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 base = VIEW_DIRS[view_type].resolve()
                 try:
-                    destination = Path(contained_path(base, target.with_name(new_filename), "Invalid path"))
+                    destination = Path(contained_entry(base, target.with_name(new_filename), "Invalid path"))
                 except ValueError:
                     self.send_json({"ok": False, "error": "Invalid path"}, 400)
                     return
@@ -22662,10 +22710,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json({"ok": False, "error": "同名檔案已存在"}, 409)
                     return
                 old_sidecar = direct_sidecar_path(target)
-                new_sidecar_name = os.path.abspath(direct_sidecar_path(destination))
-                if not new_sidecar_name.startswith(str(base) + os.sep):
-                    raise ValueError("Invalid path")
-                new_sidecar = Path(new_sidecar_name)
+                new_sidecar = Path(contained_entry(base, direct_sidecar_path(destination), "Invalid path"))
                 if new_sidecar.exists():
                     self.send_json({"ok": False, "error": "同名素材資料已存在"}, 409)
                     return
@@ -22688,7 +22733,7 @@ class Handler(BaseHTTPRequestHandler):
                     subfolder=subfolder,
                     view_type=view_type,
                 )
-                staging_sidecar = Path(contained_path(base, new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")))
+                staging_sidecar = Path(contained_entry(base, new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")))
                 atomic_write_json(staging_sidecar, sidecar_data, 0o600)
                 try:
                     move_file_no_replace(target, destination)
@@ -23328,6 +23373,7 @@ class Handler(BaseHTTPRequestHandler):
         if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID:
             settings = prepare_clipmode_photoshoot_effective_prompts(settings)
 
+        # Only per-request names belong in rollback. Character and profile caches are shared.
         uploads = {}
         if resolved_voice_reference:
             resolved_voice_reference = resolve_voice_reference(
@@ -23338,7 +23384,6 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if isinstance(file_info, dict) and file_info.get("_characterAssetPath"):
                 uploads[slot] = stage_character_asset_for_comfy(file_info, character_id)
-                staged.add(uploads[slot])
             elif isinstance(file_info, dict) and file_info.get("serverFile"):
                 uploads[slot] = resolve_server_file(file_info["serverFile"])
             elif compute_lane in {"colab", "comfy_cloud", "runninghub"}:
@@ -23362,7 +23407,6 @@ class Handler(BaseHTTPRequestHandler):
 
         if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID and uploads.get("image"):
             uploads["image"] = bind_clipmode_reference_override(settings, uploads["image"])
-            staged.add(uploads["image"])
         if resolved_voice_reference:
             uploads["voice"] = resolved_voice_reference
         if compute_lane in {'comfy_cloud', 'runninghub'}:
@@ -23735,11 +23779,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 refreshed_action = next((action for action in refreshed_actions if action.get("id") == next_action_id), None)
                 if refreshed_action is None:
-                    imported = (COMFY_INPUT / str(result.get("filename") or "")).resolve()
+                    from safe_paths import contained_entry
                     try:
-                        if imported.is_relative_to(COMFY_INPUT.resolve()):
-                            imported.unlink()
-                    except OSError:
+                        imported = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / str(result.get("filename") or "")))
+                        imported.unlink()
+                    except (OSError, ValueError):
                         pass
                     self.send_json({
                         "ok": False,
@@ -24335,7 +24379,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise PermissionError("沒有權限刪除這個聲音")
                 save_voice_index([e for e in entries if e["id"] != voice_id])
                 try:
-                    voice_file = contained_voice_library_file(target.get("filename"))
+                    voice_file = contained_voice_library_file(target.get("filename"), for_delete=True)
                     if voice_file is not None:
                         voice_file.unlink()
                 except OSError:

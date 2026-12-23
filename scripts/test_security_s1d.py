@@ -146,7 +146,7 @@ def test_d2b_guest_format_lock_and_operator_argv_matches_s1c(tmp_path, monkeypat
     assert operator == expected_operator
     assert "env" not in calls[1][1]
     expected_guest = list(expected_operator)
-    expected_guest[1:1] = ["--ignore-config", "--no-plugins", "--no-cache-dir"]
+    expected_guest[1:1] = ["--ignore-config", "--no-plugin-dirs", "--no-cache-dir"]
     expected_guest[expected_guest.index("-f") + 1] = server.GUEST_VIDEO_FORMAT
     dash = expected_guest.index("--")
     expected_guest[dash:dash] = ["--proxy", "http://127.0.0.1:9"]
