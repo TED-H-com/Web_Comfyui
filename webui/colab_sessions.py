@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 GPUS = ('A100', 'H100', 'G4')
 CLOSED = {'closed'}
+CATALOG_UNAVAILABLE = '找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。'
 HEARTBEAT = 300
 FAULT_LIMIT = 2
 FAULT_SPAN = 90
@@ -703,15 +704,29 @@ class WorkSessions:
                 validate_bundle(bundle);bundles.append(bundle)
             return bundles
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
-            raise ColabError('找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。') from None
+            raise ColabError(CATALOG_UNAVAILABLE) from None
+
+    def approved_catalog_bundles(self):
+        """Catalogue bundles for admission. An empty catalogue is refused like a missing one."""
+        from colab_service import ColabError
+        bundles=self._catalog_bundles()
+        if not bundles:raise ColabError(CATALOG_UNAVAILABLE)
+        return bundles
 
     def _require_shipped_sources(self):
         from colab_runner_pins import require_match
-        require_match(self._catalog_bundles())
+        bundles=self.approved_catalog_bundles()
+        require_match(bundles)
+        return bundles
 
-    def require_shipped_for_admission(self,owner):
+    def require_shipped_for_admission(self,owner,bundle=None):
         if any(s['phase']!='closed' for s in self.rows(owner)):return
-        self._require_shipped_sources()
+        bundles=self._require_shipped_sources()
+        if bundle is not None:
+            from colab_service import ColabError
+            from scripts.colab_session_diagnostics import plan,plan_id
+            if plan_id(plan(bundle)) not in {plan_id(plan(b)) for b in bundles}:
+                raise ColabError(CATALOG_UNAVAILABLE)
 
     def freeze(self,state):
         from colab_service import ROOT, private_write, digest, encoded

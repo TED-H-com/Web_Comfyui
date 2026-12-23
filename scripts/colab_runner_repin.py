@@ -21,7 +21,7 @@ from compute_parity.contracts import digest,validate_bundle
 from compute_parity import measurement_mapping as mapping
 from scripts.colab_session_diagnostics import plan,plan_id
 
-DEFAULT_ROOT=Path.home()/'.local/share/castle-comfy-web/colab'
+DEFAULT_ROOT=Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share').expanduser()/'web-comfyui/colab'
 
 def active(root):
     path=root/'state.sqlite3'
@@ -131,24 +131,36 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--catalog',type=Path)
     parser.add_argument('--runner-dir',type=Path,default=RUNNER_DIR)
-    parser.add_argument('--colab-root',type=Path,default=Path(os.environ.get('CASTLE_COLAB_ROOT') or DEFAULT_ROOT))
+    parser.add_argument('--colab-root',type=Path,default=None)
     actions=parser.add_mutually_exclusive_group()
     actions.add_argument('--check',action='store_true',help='compare runner pins (default)')
     actions.add_argument('--apply',action='store_true',help='approve runner and save previous catalogue')
     actions.add_argument('--restore',type=Path,metavar='BACKUP_DIR')
     actions.add_argument('--emit-mapping',type=Path,metavar='FILE')
     args=parser.parse_args(argv)
-    root=args.colab_root.expanduser().absolute()
+    configured=args.colab_root or os.environ.get('CASTLE_COLAB_ROOT')
+    root=Path(configured or DEFAULT_ROOT).expanduser().absolute()
     catalog=(args.catalog or root.parent/'compute-parity/bundles-r29').expanduser().absolute()
     runner_dir=args.runner_dir.expanduser()
+    restore_hint=False
     try:
         if args.apply or args.restore:
-            try:busy=active(root)
+            try:
+                if not configured and not (root/'state.sqlite3').exists():
+                    print('Refused. No Colab state at the default location; pass --colab-root.',file=sys.stderr)
+                    return 4
+                busy=active(root)
             except (OSError,sqlite3.Error,ValueError,KeyError,TypeError):busy=True
             if busy:
                 print('Refused. Active Colab work or unreadable state.',file=sys.stderr)
                 return 4
-        original=read_catalog(catalog)
+        try:catalog.lstat()
+        except FileNotFoundError:
+            if not args.restore:
+                restore_hint=any(catalog.parent.glob('bundles-r29.backup-*'))
+                raise
+            original=None
+        else:original=read_catalog(catalog)
         if args.emit_mapping:
             _,links=repin(original,runner_dir)
             write_private(args.emit_mapping,formatted({'version':1,'links':links}))
@@ -157,7 +169,10 @@ def main(argv=None):
             backup=args.restore.expanduser().absolute()
             if backup.parent!=catalog.parent or not backup.match('bundles-r29.backup-?*'):raise ValueError
             read_catalog(backup)
-            print('Replaced',swap(catalog,backup,'replaced'))
+            if original is None:
+                backup.rename(catalog)
+                print('Restored',catalog)
+            else:print('Replaced',swap(catalog,backup,'replaced'))
         elif args.apply:
             stage=catalog.with_name('bundles-r29.new-'+str(os.getpid()))
             stage.mkdir(mode=0o700)
@@ -174,6 +189,7 @@ def main(argv=None):
         else:
             differs=False
             for name,bundle in original.items():
+                if bundle.get('runner_sources') is None:print(name+': no runner pins')
                 wrong=mismatches(bundle.get('runner_sources'),runner_dir)
                 if wrong:
                     print(name+':',', '.join(wrong))
@@ -184,6 +200,7 @@ def main(argv=None):
         return 0
     except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,sqlite3.Error):
         print('Invalid catalogue or failed runner operation.',file=sys.stderr)
+        if restore_hint:print('Catalogue missing. Restore a backup with --restore BACKUP_DIR.',file=sys.stderr)
         return 5 if args.apply or args.restore or args.emit_mapping else 2
 
 if __name__=='__main__':sys.exit(main())

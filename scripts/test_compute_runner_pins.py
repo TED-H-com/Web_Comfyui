@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -38,6 +39,17 @@ def test_runner_cache(tmp_path,monkeypatch):
     path.write_bytes(b'longer')
     assert mismatches(pins,tmp_path)==[path.name]
 
+def test_runner_cache_restored_mtime(tmp_path):
+    from colab_runner_pins import mismatches
+    path=tmp_path/'main.py';path.write_bytes(b'abc')
+    pins={path.name:pin(b'abc')}
+    info=path.stat()
+    assert mismatches(pins,tmp_path)==[]
+    time.sleep(.02)  # Let the filesystem clock advance before the in-place edit.
+    path.write_bytes(b'xyz');os.utime(path,ns=(info.st_atime_ns,info.st_mtime_ns))
+    assert path.stat().st_ctime_ns!=info.st_ctime_ns
+    assert mismatches(pins,tmp_path)==[path.name]
+
 def test_runner_inventory(tmp_path):
     from colab_runner_pins import mismatches
     target=tmp_path/'real';target.write_bytes(b'a')
@@ -62,9 +74,12 @@ def host(tmp_path,monkeypatch,bundle):
     return svc,bridge,catalog,{'request_id':oid(),'account_id':account,'gpu':'A100'}
 
 def refused(action,host):
-    svc,bridge,_,_=host
     with pytest.raises(ColabError) as exc:action()
     assert exc.value.code==CODE
+    assert_no_admission(host)
+
+def assert_no_admission(host):
+    svc,bridge,_,_=host
     bridge.assert_not_called()
     assert not (svc.root/'jobs').exists()
     with svc.db() as db:
@@ -142,9 +157,9 @@ def test_preview_pin_gate(host,bundle):
     assert runtime.inspect('a','colab',{}, {})=={'eligible':False,'auto_eligible':False,'reasons':[CODE]}
     runtime.materials.read.assert_not_called();bridge.assert_not_called()
 
-def test_product_refusal_before_dispatch(host,bundle,tmp_path):
-    from compute_routing import ComputeRejected
-    svc,bridge,_,body=host
+@pytest.fixture
+def product(host,bundle,tmp_path):
+    svc,_,_,body=host
     runtime=ProductRuntime.__new__(ProductRuntime)
     runtime.web=SimpleNamespace(owner='a',colab=svc)
     runtime.materials=lambda *_:(bundle,files(bundle))
@@ -152,10 +167,128 @@ def test_product_refusal_before_dispatch(host,bundle,tmp_path):
     runtime.evidence=lambda *_:{'quote':{'unit':'CU','amount':10},'account_id':body['account_id']}
     runtime.journal=Journal(tmp_path/'compute-parity/journal.sqlite3')
     runtime.adapters={('a','colab'):ColabNative(svc,runtime.journal)}
+    return runtime
+
+def test_product_refusal_before_dispatch(host,product):
+    from compute_routing import ComputeRejected
+    _,bridge,_,body=host
+    runtime=product
     with pytest.raises(ComputeRejected) as exc:runtime.submit('a','colab',body['request_id'],{},{})
     assert exc.value.code==CODE and str(exc.value)==colab_inputs.ADMISSION_MESSAGES[CODE]
     assert runtime.journal.get('a',body['request_id']) is None
     bridge.assert_not_called()
+
+@pytest.fixture
+def pinned(host,bundle):
+    _,_,catalog,_=host
+    bundle['runner_sources']={'native_runner.py':pin((RUNNER/'native_runner.py').read_bytes())}
+    (catalog/'case.json').write_text(json.dumps(seal(bundle)))
+    return bundle
+
+def test_product_invalid_sibling(host,product,pinned):
+    from compute_routing import ComputeRejected
+    _,_,catalog,body=host
+    (catalog/'notes.json').write_text('{}')
+    for _ in range(2):
+        with pytest.raises(ComputeRejected,match='找不到已驗證的模型目錄') as exc:
+            product.submit('a','colab',body['request_id'],{},{})
+        assert exc.value.code=='admission_unavailable'
+        assert product.journal.get('a',body['request_id']) is None
+        assert_no_admission(host)
+
+def test_product_bridge_error_before_and_after_reserve(host,product,bundle,monkeypatch):
+    from compute_routing import ComputeRejected
+    _,_,_,body=host
+    rid=body['request_id']
+    adapter=product.adapter('a','colab')
+    def submit(*args,**kwargs):
+        if reserve:product.journal.reserve('a',rid,'colab',body['account_id'],bundle['case_id'],'identity',kwargs['quote'])
+        raise colab_service.BridgeError('account_busy')
+    monkeypatch.setattr(adapter,'submit',submit)
+    for reserve in (False,True):
+        with pytest.raises(colab_service.BridgeError if reserve else ComputeRejected) as exc:
+            product.submit('a','colab',rid,{},{})
+        assert exc.value.code=='account_busy'
+        assert bool(product.journal.get('a',rid))==reserve
+        assert_no_admission(host)
+
+@pytest.mark.parametrize('entry',['open','ordinary','native','adapter'])
+def test_index_only_catalog(host,pinned,product,entry,monkeypatch):
+    svc,_,catalog,body=host
+    (catalog/'case.json').unlink()
+    (catalog/'catalog.json').write_text(json.dumps({'schema_version':1,'materials_sha256':'f'*64,'cases':[]}))
+    select=Mock(side_effect=AssertionError('selected account'))
+    claim=Mock(side_effect=AssertionError('claimed request'))
+    monkeypatch.setattr(svc.sessions,'select_account',select)
+    monkeypatch.setattr(svc,'claim_request',claim)
+    with pytest.raises(ColabError,match='找不到已驗證的模型目錄') as exc:
+        if entry=='open':svc.sessions.open('a',body['account_id'])
+        elif entry=='ordinary':svc.submit('a',dict(body,job={'type':'image','prompt':'red square'}))
+        elif entry=='native':submit_native(svc,'a',body,pinned)
+        else:product.adapter('a','colab').submit('a',body['request_id'],pinned,files(pinned),
+            account_id=body['account_id'],quote={'unit':'CU','amount':10})
+    assert exc.value.code=='admission_unavailable'
+    select.assert_not_called();claim.assert_not_called()
+    assert product.journal.get('a',body['request_id']) is None
+    assert_no_admission(host)
+
+def test_native_plan_admission(host,pinned,monkeypatch):
+    svc,bridge,catalog,body=host
+    body['files']=[{'name':Path(i['name']).name,'data':base64.b64encode(i['slot'].encode()).decode()} for i in pinned['inputs']]
+    other=seal({**pinned,'core':{'commit':'d'*40}})
+    validate_bundle(other)
+    (catalog/'case.json').write_text(json.dumps(other))
+    allow_offline(svc,monkeypatch)
+    with pytest.raises(ColabError,match='找不到已驗證的模型目錄') as exc:submit_native(svc,'a',body,pinned)
+    assert exc.value.code=='admission_unavailable'
+    assert_no_admission(host)
+    (catalog/'case.json').write_text(json.dumps(seal({**pinned,'case_id':'same-plan'})))
+    assert submit_native(svc,'a',body,pinned)['phase']=='queued'
+    bridge.assert_not_called()
+
+def test_catalog_expected(tmp_path,monkeypatch):
+    from colab_runner_pins import catalog_expected
+    catalog=tmp_path/'compute-parity/bundles-r29'
+    assert not catalog_expected(catalog)
+    catalog.parent.symlink_to(tmp_path/'missing')
+    assert catalog_expected(catalog)
+    catalog.parent.unlink();catalog.parent.mkdir()
+    Journal(catalog.parent/'journal.sqlite3')
+    (catalog.parent/'bundles-r290.backup-old').touch()
+    assert not catalog_expected(catalog)
+    for suffix in ('.backup-old','.new-123','.replaced-old','.other'):
+        sibling=catalog.with_name(catalog.name+suffix)
+        sibling.touch()
+        assert catalog_expected(catalog)
+        sibling.unlink()
+    catalog.symlink_to(tmp_path/'missing')
+    assert catalog_expected(catalog)
+    catalog.unlink();catalog.mkdir()
+    assert catalog_expected(catalog)
+    catalog.rmdir()
+    monkeypatch.setattr(Path,'lstat',Mock(side_effect=PermissionError))
+    assert catalog_expected(catalog)
+
+@pytest.mark.skipif(hasattr(os,'geteuid') and os.geteuid()==0,reason='root can list unreadable directories')
+def test_catalog_expected_unreadable_parent(tmp_path):
+    from colab_runner_pins import catalog_expected
+    parent=tmp_path/'compute-parity';parent.mkdir(mode=0o100)
+    try:
+        with pytest.raises(FileNotFoundError):(parent/'bundles-r29').lstat()
+        with pytest.raises(PermissionError):list(parent.iterdir())
+        assert catalog_expected(parent/'bundles-r29')
+    finally:parent.chmod(0o700)
+
+def test_ordinary_interrupted_approval(host,monkeypatch):
+    svc,_,catalog,body=host
+    body['job']={'type':'image','prompt':'red square'}
+    backup=catalog.rename(catalog.with_name('bundles-r29.backup-20261222T000000Z'))
+    allow_offline(svc,monkeypatch)
+    with pytest.raises(ColabError,match='找不到已驗證的模型目錄'):svc.submit('a',body)
+    assert_no_admission(host)
+    shutil.rmtree(backup)
+    Journal(catalog.parent/'journal.sqlite3')
+    assert svc.submit('a',body)['phase']=='queued'
 
 def test_reason_translation():
     placement=(ROOT/'webui/static/compute-placement.js').read_text()
@@ -192,6 +325,74 @@ def test_check(catalog,tmp_path,capsys):
     assert out.endswith('MISMATCH\n') and 'native_runner.py' in out
     (catalog/'catalog.json').write_text('{}')
     assert cli(catalog,'--check')==2
+
+def test_check_unpinned(host,pinned,capsys):
+    _,_,catalog,_=host
+    other=seal({k:v for k,v in dict(pinned,case_id='other').items() if k!='runner_sources'})
+    (catalog/'other.json').write_text(json.dumps(other))
+    cases=[{k:b[k] for k in ('case_id','bundle_sha256')} for b in (pinned,other)]
+    (catalog/'catalog.json').write_text(json.dumps({'schema_version':1,'materials_sha256':'f'*64,'cases':cases}))
+    assert cli(catalog,'--check')==0
+    assert capsys.readouterr().out.splitlines()==['other.json: no runner pins','MATCH']
+
+@pytest.mark.parametrize('staged',[False,True])
+def test_restore_missing_catalog(catalog,tmp_path,capsys,staged):
+    before=inventory(catalog)
+    backup=catalog.rename(tmp_path/'bundles-r29.backup-20261222T000000Z')
+    if staged:shutil.copytree(backup,tmp_path/'bundles-r29.new-123')
+    assert cli(catalog,'--restore',tmp_path/'bundles-r29.new-123')==5
+    bad=tmp_path/'bundles-r29.backup-bad';bad.mkdir()
+    assert cli(catalog,'--restore',bad)==5
+    assert not catalog.exists()
+    assert cli(catalog,'--restore',backup)==0
+    assert inventory(catalog)==before and not backup.exists()
+    assert capsys.readouterr().out.splitlines()==['Restored '+str(catalog),'No restart needed']
+
+@pytest.mark.parametrize('action',['--check','--apply','--emit-mapping'])
+def test_missing_catalog_hint(catalog,tmp_path,capsys,action):
+    args=[action]+([tmp_path/'links.json'] if action=='--emit-mapping' else [])
+    backup=catalog.rename(tmp_path/'bundles-r29.backup-20261222T000000Z')
+    code=2 if action=='--check' else 5
+    assert cli(catalog,*args)==code
+    message='Invalid catalogue or failed runner operation.\n'
+    assert capsys.readouterr().err==message+'Catalogue missing. Restore a backup with --restore BACKUP_DIR.\n'
+    backup.rename(tmp_path/'bundles-r29.new-123')
+    assert cli(catalog,*args)==code
+    assert capsys.readouterr().err==message
+
+@pytest.mark.parametrize('action',['--apply','--restore'])
+@pytest.mark.parametrize('source',['option','environment'])
+def test_approval_state_root(catalog,tmp_path,monkeypatch,capsys,action,source):
+    from scripts import colab_runner_repin as tool
+    monkeypatch.setattr(tool,'DEFAULT_ROOT',tmp_path/'default')
+    monkeypatch.delenv('CASTLE_COLAB_ROOT',raising=False)
+    backup=tmp_path/'bundles-r29.backup-original'
+    if action=='--restore':shutil.copytree(catalog,backup)
+    before=inventory(catalog)
+    args=['--catalog',str(catalog),action]+([str(backup)] if action=='--restore' else [])
+    capsys.readouterr()
+    assert tool.main(args)==4
+    assert capsys.readouterr().err=='Refused. No Colab state at the default location; pass --colab-root.\n'
+    assert inventory(catalog)==before and backup.exists()==(action=='--restore')
+    assert not list(tmp_path.glob('bundles-r29.*-*Z'))
+    monkeypatch.setenv('CASTLE_COLAB_ROOT','')
+    assert tool.main(args)==4
+    svc=ColabService(tmp_path/'busy')
+    with svc.db() as db:db.execute('INSERT INTO jobs VALUES (?,?,?,?,?)',(oid(),'a','acct','hash','{"phase":"queued"}'))
+    monkeypatch.setenv('CASTLE_COLAB_ROOT',str(svc.root))
+    assert tool.main(args)==4
+    assert inventory(catalog)==before
+    if source=='environment':monkeypatch.setenv('CASTLE_COLAB_ROOT',str(tmp_path/'explicit'))
+    else:args.extend(['--colab-root',str(tmp_path/'explicit')])
+    assert tool.main(args)==0
+    assert (not backup.exists() if action=='--restore' else inventory(catalog)!=before)
+
+def test_default_root_uses_data_home(tmp_path,monkeypatch):
+    import runpy,sys
+    monkeypatch.setattr(sys,'path',list(sys.path))
+    monkeypatch.setenv('XDG_DATA_HOME',str(tmp_path))
+    tool=runpy.run_path(str(ROOT/'scripts/colab_runner_repin.py'))
+    assert tool['DEFAULT_ROOT']==tmp_path/'web-comfyui/colab'
 
 def test_round_trip(catalog,tmp_path,capsys):
     before=inventory(catalog)

@@ -416,7 +416,7 @@ def test_cloud_voice_blocked_before_io(bundle,tmp_path):
 def test_colab_adapter_full_lifecycle_and_uncertain_recovery(bundle,tmp_path):
     from contextlib import nullcontext
     class Service:
-        sessions=SimpleNamespace(rows=lambda owner:[],_catalog_bundles=lambda:[])
+        sessions=SimpleNamespace(rows=lambda owner:[],approved_catalog_bundles=lambda:[bundle])
         def __init__(self):self.calls=[];self.jobs={};self.timeout=False
         def account(self,owner,account):
             assert owner=='a' and account=='owned'

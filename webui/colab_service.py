@@ -506,7 +506,7 @@ class ColabService:
             return self._submit(owner, body)
 
     def _submit(self, owner, body, *, _native=None):
-        from colab_runner_pins import require_match
+        from colab_runner_pins import catalog_expected,require_match
         from scripts.colab_remote.remote_job import validate_manifest
 
         job_id = canonical_uuid(body.get("request_id"))
@@ -521,15 +521,10 @@ class ColabService:
             return self.public_job(json.loads(existing["state"]))
         if _native is not None:
             require_match([_native['bundle']])
-            self.sessions.require_shipped_for_admission(owner)
+            self.sessions.require_shipped_for_admission(owner,_native['bundle'])
         else:
             catalog=self.root.parent/'compute-parity/bundles-r29'
-            # exists() can mask permission errors. Only a missing directory is optional.
-            try:catalog.lstat()
-            except FileNotFoundError:present=catalog.parent.is_symlink()
-            except OSError:present=True
-            else:present=True
-            if present:require_match(self.sessions._catalog_bundles())
+            if catalog_expected(catalog):require_match(self.sessions.approved_catalog_bundles())
         admission_deadline=time.monotonic()+8
         self.claim_request(owner,job_id)
         if not self.bridge.installed:

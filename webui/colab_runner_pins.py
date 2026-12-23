@@ -9,6 +9,22 @@ RUNNER_DIR=Path(__file__).resolve().parents[1]/'scripts/colab_remote'
 _cache: dict[tuple,str]={}
 _lock=threading.Lock()
 
+def catalog_expected(catalog) -> bool:
+    """True when a verified catalogue is, or was, installed at this path.
+
+    A path with no catalogue and no approval leftovers is an install without a catalogue. A missing
+    catalogue next to a `bundles-r29.*` backup or staging directory is an interrupted approval.
+    """
+    try:catalog.lstat()
+    except FileNotFoundError:pass
+    except OSError:return True
+    else:return True
+    try:
+        if catalog.parent.is_symlink():return True
+        return any(entry.name.startswith(catalog.name+'.') for entry in catalog.parent.iterdir())
+    except FileNotFoundError:return False
+    except OSError:return True
+
 def plain_name(name):
     return isinstance(name,str) and bool(name) and not name.startswith('.') and not any(c in name for c in '/\\\0')
 
@@ -19,7 +35,7 @@ def _matches(path,pin):
     try:
         info=path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_size!=pin['bytes']:return False
-        key=(path,info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+        key=(path,info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
         with _lock:
             if key not in _cache:
                 if len(_cache)>=64:_cache.pop(next(iter(_cache)))

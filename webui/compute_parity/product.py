@@ -106,7 +106,7 @@ class ProductRuntime(Runtime):
         # Exceptions after reserve are ambiguous, not retry permission.
         try:job=a.submit(owner,rid,b,files,**kwargs)
         except ColabError as error:
-            if lane=='colab' and error.code=='runner_pin_mismatch' and not self.journal.get(owner,rid):
+            if lane=='colab' and not self.journal.get(owner,rid):
                 raise ComputeRejected(str(error),code=error.code) from None
             raise
         except ParityError as error:

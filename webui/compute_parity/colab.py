@@ -40,7 +40,7 @@ class ColabNative:
             require_match([bundle])
             sessions=self.service.sessions
             if not any(s['phase']!='closed' for s in sessions.rows(owner)):
-                require_match(sessions._catalog_bundles())
+                require_match(sessions.approved_catalog_bundles())
             self.service.claim_request(owner,request_id)
         job,new=self.journal.reserve(owner,request_id,'colab',account_id,bundle['case_id'],ident,quote,cap)
         if not new:return None

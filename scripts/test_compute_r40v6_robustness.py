@@ -23,6 +23,7 @@ import compute_parity.journal as journal_mod
 import compute_parity.private_assets as private_assets
 import hosted_compute
 from scripts.colab_rpc_transport import Budget, scoped
+from colab_test_catalog import write_admission_bundle
 
 R40V5_SUBMIT_PROBE_SHA256 = '6c1447f4f4092412d6f6ef7fdf0c46466bca0174330c71657648a56039c9bc5e'
 R40V5_RESERVE_JOB = '{"account":"acct","artifacts":[],"case_id":"voice.demo","cost":{"amount":1,"unit":"CU"},"created_at":1700000000.0,"epoch":"legacy","identity":"ident","lane":"colab","owner":"owner","request_id":"88888888-8888-4888-8888-888888888888","reserved_amount":1,"state":"reserved"}'
@@ -37,9 +38,10 @@ class Bridge:
         raise AssertionError('provider access forbidden')
 
 
-def service(tmp_path):
+def service(tmp_path, *, empty_catalog=False):
     clock = [CLOCK]
-    (tmp_path / 'compute-parity' / 'bundles-r29').mkdir(parents=True, exist_ok=True)
+    if empty_catalog:(tmp_path / 'compute-parity' / 'bundles-r29').mkdir(parents=True, exist_ok=True)
+    else:write_admission_bundle(tmp_path)
     root = tmp_path / 'colab'
     svc = ColabService(root, Bridge(), clock=lambda: clock[0])
     svc.start = lambda: None
@@ -66,7 +68,7 @@ def image_body(account, request_id=None):
 
 
 def native_spec():
-    return {'type': 'image', 'bundle': {'models': [{'private': True, 'target': 'weights.safetensors'}]}}
+    return {'type': 'image', 'bundle': {'feature': 'dance', 'models': [{'private': True, 'target': 'weights.safetensors'}]}}
 
 
 def names(root):
@@ -925,7 +927,7 @@ def test_provision_checks_real_cached_checkout_before_package_install(tmp_path):
 @pytest.mark.parametrize('kind', ['missing','file','symlink','unreadable','invalid','unreadable_bundle','no_identity','invalid_bundle','bundle_symlink','invalid_index','ancestor_symlink','invalid_model'])
 @pytest.mark.parametrize('entry', ['open','native','freeze'])
 def test_catalog_admission_fails_closed(tmp_path, monkeypatch, kind, entry):
-    svc, _clock, owner, account = service(tmp_path)
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
     catalog = tmp_path / 'compute-parity' / 'bundles-r29'
     if kind in {'missing','file','symlink','ancestor_symlink'}:
         catalog.rmdir()
@@ -964,10 +966,12 @@ def test_catalog_admission_fails_closed(tmp_path, monkeypatch, kind, entry):
         assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0
 
 
-def test_empty_catalog_is_valid_for_admission(tmp_path):
-    svc, _clock, owner, account = service(tmp_path)
-    svc.sessions._require_shipped_sources()
+def test_empty_catalog_requires_bundle_for_admission(tmp_path):
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):svc.sessions._require_shipped_sources()
     (tmp_path / 'compute-parity/bundles-r29/catalog.json').write_text(json.dumps({'schema_version':1,'materials_sha256':'a'*64,'cases':[]}))
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):svc.sessions._require_shipped_sources()
+    write_admission_bundle(tmp_path)
     svc.sessions._require_shipped_sources()
     with svc.db() as db:
         svc.sessions.begin_admission(db, owner)
@@ -1010,7 +1014,7 @@ def test_session_input_paths_proven_before_file_access(tmp_path, monkeypatch, ru
 
 
 def test_binding_rechecks_catalog_after_close_race(tmp_path, monkeypatch):
-    svc, _clock, owner, account = service(tmp_path)
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
     patch_native_manifest(monkeypatch)
     monkeypatch.setattr(private_assets, 'freeze_private_models', lambda *a, **kw: [])
     state = svc.sessions.new_state(owner, account, SUBJECT, svc.sessions.settings(owner))
