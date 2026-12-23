@@ -130,7 +130,7 @@ def test_get_and_collector_never_overlap(rig, monkeypatch):
     monkeypatch.setattr(compute_web, 'ComputeWeb', lambda *args: NS(router=rig.router, owner=OWNER, user=rig.user))
     monkeypatch.setattr(compute_parity.http, 'handle', lambda *args: False)
     received = []
-    h = NS(send_json=lambda value, *args: received.append(value))
+    h = NS(send_json=lambda value, *args, **kwargs: received.append(value))
     entered, release = threading.Event(), threading.Event()
     def slow(*args):
         entered.set()

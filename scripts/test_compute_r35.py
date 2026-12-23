@@ -461,6 +461,7 @@ def test_real_authenticated_session_routes_are_owner_scoped(rig,action):
     scope={'get_colab_service':lambda:s,'colab_service':colab_service,'urllib':urllib,'RequestBodyError':type('RequestBodyError',(Exception,),{})}
     exec(compile(module,'session-route','exec'),scope)
     class Handler:
+        def _provider_console(self):return type('Console',(),{'gate':lambda *a:None})()
         def current_user(self):return {'email':OWNER}
         def read_provider_json(self,*a):return {'idle_minutes':10} if action=='settings' else {}
         def send_json(self,result,status=200,**kw):self.result=result;self.status=status

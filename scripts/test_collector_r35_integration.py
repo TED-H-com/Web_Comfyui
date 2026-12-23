@@ -81,7 +81,7 @@ def test_admin_health_is_read_only_and_reports_real_thread(monkeypatch,enabled,a
     monkeypatch.setenv('CASTLE_COMPUTE_RECEIPT_COLLECTOR','1' if enabled else '0')
     collector=NS(_thread=NS(is_alive=lambda:alive)) if exists else None
     method=method_scope(collector);sent=[]
-    handler=NS(current_user=lambda:{'role':'admin'},send_json=lambda value,**kw:sent.append(value))
+    handler=NS(current_user=lambda:{'role':'admin'},send_json=lambda value,*args,**kw:sent.append(value))
     forbidden=Mock(side_effect=AssertionError('Health must not assemble adapters'))
     monkeypatch.setattr('compute_web.ComputeWeb',forbidden)
     method(handler,'/api/compute/collector-health',False)
@@ -91,7 +91,7 @@ def test_admin_health_is_read_only_and_reports_real_thread(monkeypatch,enabled,a
 
 @pytest.mark.parametrize('user',[None,{'role':'member'},{'role':'operator'}])
 def test_health_denies_non_admin(user):
-    sent=[];handler=NS(current_user=lambda:user,send_json=lambda value,code:sent.append((value,code)))
+    sent=[];handler=NS(current_user=lambda:user,send_json=lambda value,code,**kw:sent.append((value,code)))
     method_scope(None)(handler,'/api/compute/collector-health',False)
     assert sent==[({'ok':False},403)]
 

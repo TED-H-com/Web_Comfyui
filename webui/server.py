@@ -4452,16 +4452,79 @@ def prepare_voice_reference_text(raw: str) -> str:
     return text
 
 
-def model_options(class_name: str, input_name: str) -> list[str]:
+_OBJECT_INFO_LOCK = threading.Lock()
+_OBJECT_INFO_CACHE: dict | None = None
+_OBJECT_INFO_EXPIRES = 0.0
+_OBJECT_INFO_FLIGHT: SimpleNamespace | None = None
+
+
+def invalidate_object_info_cache() -> None:
+    global _OBJECT_INFO_CACHE, _OBJECT_INFO_EXPIRES, _OBJECT_INFO_FLIGHT
+    with _OBJECT_INFO_LOCK:
+        _OBJECT_INFO_CACHE = None
+        _OBJECT_INFO_EXPIRES = 0.0
+        # A fetch begun before this state change must not repopulate the cache.
+        _OBJECT_INFO_FLIGHT = None
+
+
+def object_info_warm() -> dict | None:
+    """The cached node catalogue while it is fresh; never fetches."""
+    with _OBJECT_INFO_LOCK:
+        if _OBJECT_INFO_CACHE is not None and time.monotonic() < _OBJECT_INFO_EXPIRES:
+            return _OBJECT_INFO_CACHE
+    return None
+
+
+def object_info_snapshot() -> dict | None:
+    """One in-flight fetch; only successful object documents live for five seconds.
+
+    The document is several megabytes and shared between callers: treat it as read-only.
+    """
+    import http.client
+    global _OBJECT_INFO_CACHE, _OBJECT_INFO_EXPIRES, _OBJECT_INFO_FLIGHT
+    with _OBJECT_INFO_LOCK:
+        if _OBJECT_INFO_CACHE is not None and time.monotonic() < _OBJECT_INFO_EXPIRES:
+            return _OBJECT_INFO_CACHE
+        flight = _OBJECT_INFO_FLIGHT
+        fetch = flight is None
+        if flight is None:
+            flight = SimpleNamespace(event=threading.Event(), result=None)
+            _OBJECT_INFO_FLIGHT = flight
+    if not fetch:
+        flight.event.wait()
+        return flight.result
+    result = None
     try:
-        info = request_json(f"/object_info/{urllib.parse.quote(class_name)}")
+        info = request_json("/object_info")
+        if isinstance(info, dict):
+            result = info
+    except (OSError, TimeoutError, ValueError, http.client.HTTPException):
+        pass
+    finally:
+        with _OBJECT_INFO_LOCK:
+            flight.result = result
+            if _OBJECT_INFO_FLIGHT is flight:
+                _OBJECT_INFO_CACHE = result
+                _OBJECT_INFO_EXPIRES = time.monotonic() + 5.0 if result is not None else 0.0
+                _OBJECT_INFO_FLIGHT = None
+            flight.event.set()
+    return result
+
+
+def model_options(class_name: str, input_name: str, object_info: dict | None = None) -> list[str]:
+    try:
+        info = object_info if object_info is not None else object_info_warm()
+        if info is None:
+            # One class costs a few milliseconds; the whole catalogue is megabytes.
+            info = request_json(f"/object_info/{urllib.parse.quote(class_name)}")
         field = info[class_name]["input"]["required"][input_name]
         return list(field[0]) if field and isinstance(field[0], list) else []
     except Exception:
         return []
 
 
-def available_model_names() -> set[str]:
+def available_model_names(object_info: dict | None = None) -> set[str]:
+    info = object_info if object_info is not None else object_info_warm()
     names: set[str] = set()
     for class_name, input_name in [
         ("UNETLoader", "unet_name"),
@@ -4480,7 +4543,7 @@ def available_model_names() -> set[str]:
         ("IPAdapterModelLoader", "ipadapter_file"),
         ("InstantIDModelLoader", "instantid_file"),
     ]:
-        names.update(model_options(class_name, input_name))
+        names.update(model_options(class_name, input_name, info))
     return names
 
 
@@ -6685,18 +6748,23 @@ def require_minimax_h3_contract(feature_id: str, visual_class: str | None) -> st
 
 
 def feature_status() -> list[dict]:
-    object_info = request_json("/object_info")
+    snapshot = object_info_snapshot()
+    comfy_available = snapshot is not None
+    object_info = snapshot if snapshot is not None else {}
     available_nodes = set(object_info)
-    available_models = available_model_names()
+    available_models = available_model_names(object_info)
     statuses = []
     for feature in FEATURES:
-        missing_nodes = [n for n in feature.get("requiredNodes", []) if n not in available_nodes]
+        missing_nodes = [n for n in feature.get("requiredNodes", []) if n not in available_nodes] if comfy_available else []
         missing_models = [m for m in feature.get("requiredModels", []) if not model_is_ready(m, available_models)]
         missing_paths = [p for p in feature.get("requiredPaths", []) if not (MODELS_DIR / p).exists()]
         missing_models = missing_models + missing_paths
         is_voice_batch = feature.get("id") == "voice-batch"
         runnable = feature.get("builder") is not None or is_voice_batch
         runtime_ready, runtime_reason = voiceover_environment_readiness() if is_voice_batch else (True, "")
+        if not comfy_available and feature.get("builder") not in (None, "voxcpm_direct"):
+            runtime_ready = False
+            runtime_reason = "影像生成服務暫時無法連線，請稍後再試。"
         ready = not missing_nodes and not missing_models and runtime_ready
         h3_contract_ids = H3_FEATURE_CONTRACTS.get(str(feature.get("id") or ""), ())
         h3_ready_contracts = list(h3_contract_ids) if ready and runnable else []
@@ -21137,6 +21205,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = (console.write_credential if method == 'PUT' else console.delete_credential)(parts[1], body)
             elif len(parts) == 3 and parts[0] == 'connections' and parts[2] == 'test' and method == 'POST':
                 result = console.test(parts[1], body)
+                if parts[1] == 'local': invalidate_object_info_cache()
             elif parts == ['platform-admin'] and method == 'GET':
                 result = console.admin_snapshot(load_users())
             elif parts == ['platform-admin','local-grant'] and method == 'PATCH':
@@ -21159,18 +21228,19 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def api_compute(self, path: str, mutate: bool) -> None:
+        def respond(payload, status=200):
+            self.send_json(payload, status, cache_control='private, no-store')
         if path == '/api/compute/collector-health' and not mutate:
             # Deployment smoke only: no adapter construction, polling or start.
             user = self.current_user()
             if not user or user.get('role') != 'admin':
-                self.send_json({'ok': False}, 403)
+                respond({'ok': False}, 403)
                 return
             from compute_collector import enabled
             collector = _RECEIPT_COLLECTOR
             thread = collector._thread if collector is not None else None
-            self.send_json({'ok': True, 'enabled': enabled(),
-                            'thread_alive': bool(thread and thread.is_alive())},
-                           cache_control='no-store')
+            respond({'ok': True, 'enabled': enabled(),
+                            'thread_alive': bool(thread and thread.is_alive())})
             return
         from compute_web import ComputeWeb
         from compute_routing import ComputeRoutingError
@@ -21289,9 +21359,9 @@ class Handler(BaseHTTPRequestHandler):
             elif mutate and len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
                 result = web.router.cancel(web.owner, parts[1])
             else:
-                self.send_json({"ok": False, "error": {"code": "compute_request_not_found", "message": "找不到這項運算操作"}}, 404)
+                respond({"ok": False, "error": {"code": "compute_request_not_found", "message": "找不到這項運算操作"}}, 404)
                 return
-            self.send_json({"ok": True, **result})
+            respond({"ok": True, **result})
         except ComputeRoutingError as error:
             code = "compute_request_not_found" if error.code == "not_found" else error.code
             payload = {"ok": False, "error": {"code": code, "message": str(error)}}
@@ -21307,18 +21377,18 @@ class Handler(BaseHTTPRequestHandler):
                 # These typed engine errors occur before its retry transaction
                 # commits. Unknown transport/server failures remain ambiguous.
                 payload['submission_state'] = 'not_submitted'
-            self.send_json(payload, error.status)
+            respond(payload, error.status)
         except HostedComputeError as error:
-            self.send_json({'ok': False, 'error': {'code': error.code, 'message': str(error)}}, error.status)
+            respond({'ok': False, 'error': {'code': error.code, 'message': str(error)}}, error.status)
         except PermissionError:
-            self.send_json({'ok': False, 'error': {'code': 'forbidden', 'message': '目前帳號沒有這項操作權限'}}, 403)
+            respond({'ok': False, 'error': {'code': 'forbidden', 'message': '目前帳號沒有這項操作權限'}}, 403)
         except (RequestBodyError, ValueError):
             payload = {"ok": False, "error": {"code": "compute_request_invalid", "message": "運算請求格式不正確"}}
             if mutate and path == '/api/compute/pipelines' and not pipeline_creation_started:
                 payload['submission_state'] = 'not_submitted'
-            self.send_json(payload, 400)
+            respond(payload, 400)
         except Exception:
-            self.send_json({"ok": False, "error": {"code": "compute_unavailable", "message": "運算狀態暫時無法確認；請查詢原任務"}}, 503)
+            respond({"ok": False, "error": {"code": "compute_unavailable", "message": "運算狀態暫時無法確認；請查詢原任務"}}, 503)
 
     def api_colab(self, path: str, mutate: bool) -> None:
         owner = str((self.current_user() or {}).get("email") or "")
@@ -21338,6 +21408,9 @@ class Handler(BaseHTTPRequestHandler):
             elif not mutate and parts == ["session"]:
                 result = service.sessions.snapshot(owner)
             elif mutate and parts == ["session", "open"]:
+                from provider_console import REASONS
+                reason = self._provider_console().gate("colab")
+                if reason: raise colab_service.ColabError(REASONS.get(reason, "平台暫時不可用"))
                 service.sessions.open(owner)
                 result = service.sessions.snapshot(owner)
             elif mutate and parts == ["session", "close"]:

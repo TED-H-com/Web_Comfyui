@@ -144,7 +144,16 @@ class ComputeWeb:
         except ComputeRejected as error:
             return {'eligible': False, 'reasons': [error.code]}
         status = next((x for x in self.s.feature_status() if x['id'] == feature['id']), {})
-        queue = self.s.request_json('/queue')
+        import http.client
+        try:
+            queue = self.s.request_json('/queue')
+            if not isinstance(queue, dict):
+                raise ValueError('invalid queue')
+        except (OSError, TimeoutError, ValueError, http.client.HTTPException):
+            queue = {}
+            getattr(self.s, 'invalidate_object_info_cache', lambda: None)()
+            if feature.get('builder') != 'voxcpm_direct':
+                status = {**status, 'ready': False}
         active = {str(item[1]): True for key in ('queue_running', 'queue_pending')
                   for item in queue.get(key) or [] if isinstance(item, (list, tuple)) and len(item) > 1}
         for job in getattr(self.s, 'local_job_snapshot', lambda: [])():

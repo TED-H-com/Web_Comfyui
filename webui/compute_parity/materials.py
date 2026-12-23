@@ -3,7 +3,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
-from .contracts import fail, validate_bundle
+from .contracts import ParityError, fail, validate_bundle
 
 class Materials:
     def __init__(self, web, root): self.web,self.root=web,Path(root)
@@ -95,19 +95,24 @@ class Materials:
         character = self.character(character_id)
         settings = dict(bundle['material_settings'])
         binding = {}
-        if bundle['feature'] == 'voice-speak' and bundle.get('voice_selection'):
-            fail('voice_selection_unsupported','此版本不支援借用聲音的校準案例')
-        elif bundle['feature'] == 'voice-speak':
-            capability = self.web.s.resolve_character_capability(character, 'voice-speak', 'voice-speak', 'voice-speak.persona.v1')
-            settings = self.web.s.apply_character_capability_settings(character, capability, settings)
-            verify_persona(bundle, settings['persona'])
-            binding = {'action':capability['actionId'],'variantId':capability['variantId']}
-        else:
-            # Resolve the current server capability rather than browser metadata.
-            capability = next((c for c in self.web.s.character_capabilities(character)
-                if c['featureId']==bundle['feature'] and c['actionId']==bundle['feature'] and c.get('enabled')), None)
-            if not capability:fail('parity_material_owner','角色功能未啟用')
-            binding = {'action':capability['actionId'],'variantId':capability['variantId']}
+        try:
+            if bundle['feature'] == 'voice-speak' and bundle.get('voice_selection'):
+                fail('voice_selection_unsupported','此版本不支援借用聲音的校準案例')
+            elif bundle['feature'] == 'voice-speak':
+                capability = self.web.s.resolve_character_capability(character, 'voice-speak', 'voice-speak', 'voice-speak.persona.v1')
+                settings = self.web.s.apply_character_capability_settings(character, capability, settings)
+                verify_persona(bundle, settings['persona'])
+                binding = {'action':capability['actionId'],'variantId':capability['variantId']}
+            else:
+                # Resolve the current server capability rather than browser metadata.
+                capability = next((c for c in self.web.s.character_capabilities(character)
+                    if c['featureId']==bundle['feature'] and c['actionId']==bundle['feature'] and c.get('enabled')), None)
+                if not capability:fail('parity_material_owner','角色功能未啟用')
+                binding = {'action':capability['actionId'],'variantId':capability['variantId']}
+        except ParityError:
+            raise
+        except ValueError:
+            fail('parity_material_owner','角色功能未啟用')
         self.read(bundle['character_original_image'])
         return {'featureId':bundle['feature'],'characterId':character_id,**binding,'settings':settings,
             'files':{i['slot']:{'name':Path(i['name']).name,'dataUrl':'data:'+ (mimetypes.guess_type(i['name'])[0] or 'application/octet-stream')+';base64,'+base64.b64encode(files[i['slot']]).decode()} for i in bundle['inputs'] if i.get('node_id') is not None}}

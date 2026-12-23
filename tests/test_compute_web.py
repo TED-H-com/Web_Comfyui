@@ -88,7 +88,7 @@ def test_history_api_pages_owned_rows_and_rejects_foreign_cursor(tmp_path, monke
     def call(query=''):
         responses = []
         handler = types.SimpleNamespace(path='/api/compute/jobs' + query,
-            send_json=lambda body, status=200: responses.append((status, body)))
+            send_json=lambda body, status=200, **kwargs: responses.append((status, body)))
         namespace['api_compute'](handler, '/api/compute/jobs', False)
         return responses[0]
 
