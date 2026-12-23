@@ -1126,6 +1126,18 @@ def list_reel_reviews_api(limit: int = 80) -> dict:
         }
 
 
+def find_run_by_idempotency_key(key: str) -> dict | None:
+    """Read-only lookup of the run created for an idempotency key, in the public run shape."""
+    initialize()
+    with connect() as conn:
+        row = conn.execute("select * from workflow_runs where idempotency_key = ?", (key,)).fetchone()
+        if row is None:
+            return None
+        run = _run_public(conn, row)
+        run["events"] = list_events(conn, after=0, limit=100, run_id=run["id"])
+        return run
+
+
 def get_run_api(run_id: str) -> dict:
     initialize()
     with connect() as conn:

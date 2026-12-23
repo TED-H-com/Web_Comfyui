@@ -20368,9 +20368,39 @@ class Handler(BaseHTTPRequestHandler):
 
             with _VOICEOVER_LOCK:
                 VOICEOVER_ROOT.mkdir(parents=True, exist_ok=True)
-                existing = self._presenter_voice_existing_batch(request_id)
+                idempotency_key = f"presenter-voice-{request_id}"
+                run = castle_orchestrator.find_run_by_idempotency_key(idempotency_key)
+                if run is not None:
+                    output_dir = Path(str((run.get("input") or {}).get("output_dir") or "")).resolve()
+                    existing = output_dir.name
+                    if (
+                        not VOICEOVER_BATCH_ID_RE.fullmatch(existing)
+                        or output_dir != voiceover_batch_dir(existing).resolve()
+                        or output_dir.parent != VOICEOVER_ROOT.resolve()
+                        or not output_dir.is_dir()
+                    ):
+                        raise ValueError("Invalid job id")
+                    batch = voiceover_read_json(output_dir / "batch.json", {})
+                    if not isinstance(batch, dict):
+                        batch = {}
+                    if batch.get("run_id") != run["id"] or batch.get("presenter_request_id") != request_id or batch.get("integration") != "presenter-voice":
+                        batch.setdefault("created", int(time.time()))
+                        batch.setdefault("count", 1)
+                        batch.setdefault("redo_runs", {})
+                        batch.update({"run_id": run["id"], "integration": "presenter-voice", "presenter_request_id": request_id})
+                        voiceover_atomic_write_json(output_dir / "batch.json", batch)
+                else:
+                    existing = self._presenter_voice_existing_batch(request_id)
                 if existing:
-                    batch = voiceover_read_json(voiceover_batch_dir(existing) / "batch.json", {})
+                    batch_dir = voiceover_batch_dir(existing)
+                    batch = voiceover_read_json(batch_dir / "batch.json", {})
+                    if not batch.get("run_id"):
+                        stored_segments = validate_voiceover_segments(voiceover_read_json(batch_dir / "segments.json", []))
+                        result = castle_orchestrator.create_run_api(
+                            self._voiceover_payload(existing, stored_segments, batch_dir, candidates=3, idempotency_key=idempotency_key)
+                        )
+                        batch["run_id"] = str((result.get("run") or {}).get("id") or "")
+                        voiceover_atomic_write_json(batch_dir / "batch.json", batch)
                     self.send_json({
                         "ok": True,
                         "batchId": existing,
@@ -20383,18 +20413,21 @@ class Handler(BaseHTTPRequestHandler):
                 batch_dir = voiceover_batch_dir(batch_id)
                 batch_dir.mkdir(parents=True, exist_ok=False)
                 voiceover_atomic_write_json(batch_dir / "segments.json", segments)
-                result = castle_orchestrator.create_run_api(
-                    self._voiceover_payload(batch_id, segments, batch_dir, candidates=3)
-                )
-                run_id = str((result.get("run") or {}).get("id") or "")
-                voiceover_atomic_write_json(batch_dir / "batch.json", {
-                    "run_id": run_id,
+                batch = {
+                    "run_id": "",
                     "created": int(time.time()),
                     "count": 1,
                     "redo_runs": {},
                     "integration": "presenter-voice",
                     "presenter_request_id": request_id,
-                })
+                }
+                voiceover_atomic_write_json(batch_dir / "batch.json", batch)
+                result = castle_orchestrator.create_run_api(
+                    self._voiceover_payload(batch_id, segments, batch_dir, candidates=3, idempotency_key=idempotency_key)
+                )
+                run_id = str((result.get("run") or {}).get("id") or "")
+                batch["run_id"] = run_id
+                voiceover_atomic_write_json(batch_dir / "batch.json", batch)
             self.send_json({"ok": True, "batchId": batch_id, "runId": run_id, "reused": False}, 202)
         except ValueError as error:
             self.send_json({"ok": False, "error": str(error)}, 400)
@@ -20451,11 +20484,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             self.send_error_json(error, 500)
 
-    def _voiceover_payload(self, batch_id: str, segments: list[dict], output_dir: Path, *, candidates: int = 0, redo: bool = False) -> dict:
+    def _voiceover_payload(self, batch_id: str, segments: list[dict], output_dir: Path, *, candidates: int = 0, redo: bool = False, idempotency_key: str = "") -> dict:
         return {
             "workflow_type": "castle.voxcpm_tts_batch",
             "title": f"簡報配音 {len(segments)} 段",
-            "idempotency_key": f"voiceover-{batch_id}-{int(time.time())}-{secrets.token_hex(4)}",
+            "idempotency_key": idempotency_key or f"voiceover-{batch_id}-{int(time.time())}-{secrets.token_hex(4)}",
             "input": {
                 "mode": "lora",
                 "segments": segments,

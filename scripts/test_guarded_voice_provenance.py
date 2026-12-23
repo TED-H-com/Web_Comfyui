@@ -18,6 +18,8 @@ RUN_ID = '00000000-0000-4000-8000-000000000001'
 def voice_state(tmp_path, monkeypatch):
     output = tmp_path / 'output'
     output.mkdir()
+    # Other test modules execute fresh copies of server.py and each copy registers its own issuer.
+    monkeypatch.setattr(tasks, '_OUTPUT_PROVENANCE_ISSUER', server.issue_output_provenance_receipt)
     monkeypatch.setattr(server, 'COMFY_OUTPUT', output)
     monkeypatch.setattr(server, 'VIEW_DIRS', {'output': output})
     monkeypatch.setattr(server, 'JOB_INDEX_PATH', tmp_path / 'jobs.json')
@@ -164,6 +166,8 @@ def test_legacy_voice_sidecar_keeps_existing_index_access(voice_state):
 def test_worker_uses_the_issuer_handed_over_by_the_web_process(voice_state, tmp_path, monkeypatch):
     source = Path(tasks.__file__).read_text()
     assert 'import server' not in source
+    # The web process hands its own issuer over when the module loads.
+    assert 'castle_orchestrator.tasks.set_output_provenance_issuer(issue_output_provenance_receipt)' in Path(server.__file__).read_text()
     assert tasks._OUTPUT_PROVENANCE_ISSUER is server.issue_output_provenance_receipt
     seen = []
     monkeypatch.setattr(tasks, '_OUTPUT_PROVENANCE_ISSUER', lambda path, job, indexed: seen.append((path.name, job, dict(indexed))) or None)
