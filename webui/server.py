@@ -2079,13 +2079,35 @@ def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
     return {"filename": target_name, "name": source.name, "size": size, "kind": "image"}
 
 
-def resolve_voice_reference(
+def contained_voice_library_file(filename: object) -> Path | None:
+    """Resolve indexed audio without following links or exposing metadata."""
+    if not isinstance(filename, str) or not filename or "\\" in filename or "\x00" in filename:
+        return None
+    name = Path(filename)
+    if name.is_absolute() or ".." in name.parts or re.match(r"^[A-Za-z]:", filename):
+        return None
+    try:
+        root = VOICE_LIBRARY.resolve()
+        candidate = root / name
+        current = root
+        for part in name.parts:
+            current = current / part
+            if current.is_symlink():
+                return None
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root) or resolved == VOICE_INDEX.resolve() or resolved.name == "index.json":
+            return None
+        return resolved if resolved.is_file() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def lookup_voice_reference(
     voice_id: str,
     user: dict | None = None,
     service_token: bool = False,
-) -> str:
-    """Copy a Voice Library entry into ComfyUI's input dir so LoadAudio can read
-    it, returning the bare filename."""
+) -> Path:
+    """Look up and validate an owned voice without staging any audio."""
     with _VOICE_LOCK:
         voices = load_voice_index()
         entry = next((e for e in voices if e["id"] == voice_id), None)
@@ -2094,10 +2116,20 @@ def resolve_voice_reference(
         available = ", ".join(str(e.get("id") or "") for e in visible[:8] if e.get("id"))
         suffix = f"；目前可用：{available}" if available else "；目前聲音庫是空的"
         raise ValueError(f"找不到聲音庫項目「{voice_id}」{suffix}")
-    source = VOICE_LIBRARY / entry["filename"]
-    if not source.is_file():
+    source = contained_voice_library_file(entry.get("filename"))
+    if source is None:
         raise ValueError("聲音庫檔案遺失")
-    target_name = staged_input_name("voice", "voice", entry["filename"])
+    return source
+
+
+def resolve_voice_reference(
+    voice_id: str,
+    user: dict | None = None,
+    service_token: bool = False,
+) -> str:
+    """Stage a validated voice for a real generation request."""
+    source = lookup_voice_reference(voice_id, user, service_token)
+    target_name = staged_input_name("voice", "voice", source.name)
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     (COMFY_INPUT / target_name).write_bytes(source.read_bytes())
     return target_name
@@ -4827,7 +4859,9 @@ def wardrobe_aliases() -> dict[str, str]:
     return aliases
 
 
-def wardrobe_character_id(character_id: str) -> str | None:
+def wardrobe_character_id(character_id: str, character: dict | None = None) -> str | None:
+    if character is not None and is_experimental_character(character):
+        return None
     cid = safe_path_segment(str(character_id).lower(), "")
     if not cid:
         return None
@@ -5021,7 +5055,9 @@ def wardrobe_outfits_for_user(
     user: dict | None,
     service_token: bool = False,
 ) -> list[dict]:
-    outfits = wardrobe_outfits_for_character(str(character.get("id") or ""))
+    cid = str(character.get("id") or "")
+    outfits = (uploaded_wardrobe_items(cid) if wardrobe_character_id(cid, character) is None
+               else wardrobe_outfits_for_character(cid))
     if user_can_edit_character(user, character, service_token):
         return outfits
     return [item for item in outfits if item.get("approved") is True and not item.get("custom")]
@@ -8673,7 +8709,19 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
         db.execute("CREATE TABLE IF NOT EXISTS inputs (root TEXT NOT NULL, name TEXT NOT NULL, owner TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(root,name))")
         db.execute("INSERT OR REPLACE INTO inputs VALUES (?,?,?,?,?,?)",
                    (str(COMFY_INPUT.resolve()), bare, owner, size, digest, time.time()))
-        db.execute("DELETE FROM inputs WHERE rowid NOT IN (SELECT rowid FROM inputs ORDER BY created DESC LIMIT 10000)")
+        input_root = COMFY_INPUT.resolve()
+        scope = (str(input_root), owner)
+        count = db.execute("SELECT COUNT(*) FROM inputs WHERE root=? AND owner=?", scope).fetchone()[0]
+        if count > 10000:
+            oldest = db.execute("SELECT rowid,name FROM inputs WHERE root=? AND owner=? ORDER BY created,rowid LIMIT 512", scope).fetchall()
+            for rowid, name in oldest:
+                try:
+                    source = (input_root / name).resolve()
+                    if source.is_relative_to(input_root) and source.is_file():
+                        continue
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                db.execute("DELETE FROM inputs WHERE rowid=? AND root=? AND owner=?", (rowid, *scope))
 
 
 def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
@@ -8829,7 +8877,7 @@ def plan_colab_generation_request(raw_body, submitted_by: dict | None, service_t
     if provider != 'colab' and settings.get('voiceId'):
         if files.get('voice'):
             raise ValueError('聲音庫與上傳音檔不能同時使用')
-        resolve_voice_reference(str(settings['voiceId']), submitted_by, service_token)
+        lookup_voice_reference(str(settings['voiceId']), submitted_by, service_token)
         files = {**files, 'voice': {'_plannedServerBound': True}}
         if provider in {'comfy_cloud', 'runninghub'}:
             settings = {key: value for key, value in settings.items() if key != 'voiceId'}
@@ -11552,6 +11600,10 @@ def strip_submitted_by(value):
 
 
 def _available_character_id(base: str, existing: set[str]) -> str:
+    aliases = wardrobe_aliases()
+    official = set(_official_seed_map())
+    existing = existing | official | set(aliases) | set(aliases.values())
+    existing.update(slug for cid in official if (slug := wardrobe_character_id(cid)))
     if base not in existing:
         return base
     for number in range(2, len(existing) + 2):
@@ -21658,6 +21710,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             target = None
+            if kind in {"outfit", "pose"} and wardrobe_character_id(character["id"], character) is None:
+                self.send_json({"ok": False, "error": "Character asset not found"}, 404)
+                return
             if kind == "outfit":
                 theme = str((params.get("theme") or [""])[0] or "")
                 if theme not in WARDROBE_THEMES:
@@ -22820,6 +22875,44 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 400)
 
     def _generate_result(self, raw_body, *, compute_lane="local", compute_limits=None, request_id=None):
+        # Preserve every pre-existing name, including reused character inputs. Names only: the
+        # input folder holds thousands of files and this runs for every request.
+        input_root = COMFY_INPUT.resolve()
+        try:
+            existing = set(os.listdir(COMFY_INPUT))
+        except FileNotFoundError:
+            existing = set()
+        except OSError:
+            existing = None
+        staged, receipts = set(), set()
+        self._compute_dispatch_started = False
+        try:
+            return self._generate_staged_result(raw_body, compute_lane=compute_lane,
+                compute_limits=compute_limits, request_id=request_id, staged=staged, receipts=receipts)
+        except Exception:
+            if not self._compute_dispatch_started and existing is not None:
+                for filename in staged:
+                    try:
+                        source = COMFY_INPUT / filename
+                        resolved = source.resolve()
+                        if (Path(filename).name != filename or filename in existing or source.is_symlink()
+                                or not resolved.is_relative_to(input_root)):
+                            continue
+                        source.unlink(missing_ok=True)
+                        if filename in receipts:
+                            import sqlite3
+                            from contextlib import closing
+                            database = JOB_INDEX_PATH.parent / ".input-ownership" / "receipts.sqlite3"
+                            if database.is_file() and not database.is_symlink() and not database.parent.is_symlink():
+                                with closing(sqlite3.connect(database, timeout=5)) as db, db:
+                                    owner = normalize_email(str((self.current_user() or {}).get("email") or ""))
+                                    db.execute("DELETE FROM inputs WHERE root=? AND name=? AND owner=?",
+                                               (str(COMFY_INPUT.resolve()), filename, owner))
+                    except Exception:
+                        pass
+            raise
+
+    def _generate_staged_result(self, raw_body, *, compute_lane="local", compute_limits=None, request_id=None, staged, receipts):
         from provider_console import REASONS
         reason = self._provider_console().gate(compute_lane)
         if reason:
@@ -22958,11 +23051,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("請從聲音庫挑選或上傳要對嘴的語音")
         resolved_voice_reference = ""
         if voice_id:
-            resolved_voice_reference = resolve_voice_reference(
-                voice_id,
-                submitted_by,
-                self.is_orchestrator_service_authenticated(),
-            )
+            resolved_voice_reference = voice_id
         if character_context:
             settings["_characterId"] = character_context["id"]
             settings["_characterName"] = character_context["name"]
@@ -22986,6 +23075,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if compute_lane in {'comfy_cloud', 'runninghub'}:
             from compute_routing import ComputeRejected
+            if resolved_voice_reference:
+                lookup_voice_reference(voice_id, submitted_by, self.is_orchestrator_service_authenticated())
             settings = {key: value for key, value in settings.items() if key != 'voiceId'}
             if body.get('computeVisualClass'):
                 visual = body['computeVisualClass']
@@ -23040,37 +23131,47 @@ class Handler(BaseHTTPRequestHandler):
             settings = prepare_clipmode_photoshoot_effective_prompts(settings)
 
         uploads = {}
+        if resolved_voice_reference:
+            resolved_voice_reference = resolve_voice_reference(
+                voice_id, submitted_by, self.is_orchestrator_service_authenticated())
+            staged.add(resolved_voice_reference)
         for slot, file_info in submitted_files.items():
             if not file_info:
                 continue
             if isinstance(file_info, dict) and file_info.get("_characterAssetPath"):
                 uploads[slot] = stage_character_asset_for_comfy(file_info, character_id)
+                staged.add(uploads[slot])
             elif isinstance(file_info, dict) and file_info.get("serverFile"):
                 uploads[slot] = resolve_server_file(file_info["serverFile"])
             elif compute_lane in {"colab", "comfy_cloud", "runninghub"}:
                 uploads[slot] = stage_colab_uploaded_file(file_info, slot)
+                staged.add(uploads[slot])
                 if (submitted_by or {}).get("email"):
                     try:
                         record_input_upload_owner(uploads[slot], submitted_by)
+                        receipts.add(uploads[slot])
                     except Exception as error:
                         print(f"input_receipt_failed exception={type(error).__name__}", flush=True)
             else:
                 uploads[slot] = save_uploaded_file(file_info, slot)
+                staged.add(uploads[slot])
                 if (submitted_by or {}).get("email"):
                     try:
                         record_input_upload_owner(uploads[slot], submitted_by)
+                        receipts.add(uploads[slot])
                     except Exception as error:
                         print(f"input_receipt_failed exception={type(error).__name__}", flush=True)
 
         if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID and uploads.get("image"):
             uploads["image"] = bind_clipmode_reference_override(settings, uploads["image"])
+            staged.add(uploads["image"])
         if resolved_voice_reference:
             uploads["voice"] = resolved_voice_reference
         if compute_lane in {'comfy_cloud', 'runninghub'}:
             effective = {'featureId': feature.get('referenceFeatureId', feature_id), 'settings': settings, 'files': {slot: {} for slot in uploads}}
             resolved = {slot: (COMFY_INPUT / filename).resolve() for slot, filename in uploads.items()}
-            self._compute_dispatch_started = True
             service = get_hosted_compute_service()
+            self._compute_dispatch_started = True
             result = service.submit(str((submitted_by or {}).get('email') or ''), compute_lane,
                 request_id, effective, compute_limits or {}, resolved_files=resolved)
             service.start()
@@ -23085,8 +23186,8 @@ class Handler(BaseHTTPRequestHandler):
                 request_id=request_id, account_id=limits.get("account_id"),
                 gpu=limits.get("gpu", "L4"), max_units=limits.get("max_units", 20),
                 max_minutes=limits.get("max_minutes", 60))
-            self._compute_dispatch_started = True
             service = get_colab_service()
+            self._compute_dispatch_started = True
             owner = str((submitted_by or {}).get("email") or "")
             try:
                 return service.submit(owner, colab_body)
@@ -24032,7 +24133,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise PermissionError("沒有權限刪除這個聲音")
                 save_voice_index([e for e in entries if e["id"] != voice_id])
                 try:
-                    (VOICE_LIBRARY / target["filename"]).unlink()
+                    voice_file = contained_voice_library_file(target.get("filename"))
+                    if voice_file is not None:
+                        voice_file.unlink()
                 except OSError:
                     pass
             self.send_json({"ok": True})
@@ -24057,8 +24160,8 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
-        path = (VOICE_LIBRARY / entry["filename"]).resolve()
-        if not path.is_relative_to(VOICE_LIBRARY.resolve()) or not path.is_file():
+        path = contained_voice_library_file(entry.get("filename"))
+        if path is None:
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
         self.send_local_file(

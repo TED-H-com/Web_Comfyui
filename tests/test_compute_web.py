@@ -159,7 +159,8 @@ def load_server_functions(namespace):
     nodes.extend(copy.deepcopy(functions[name]) for name in selected)
     handler = next(node for node in source.body if isinstance(node, ast.ClassDef) and
                    any(isinstance(child, ast.FunctionDef) and child.name == "_generate_result" for child in node.body))
-    nodes.append(copy.deepcopy(next(node for node in handler.body if isinstance(node, ast.FunctionDef) and node.name == "_generate_result")))
+    for name in ("_generate_result", "_generate_staged_result"):
+        nodes.append(copy.deepcopy(next(node for node in handler.body if isinstance(node, ast.FunctionDef) and node.name == name)))
     module = ast.fix_missing_locations(ast.Module(body=nodes, type_ignores=[]))
     exec(compile(module, str(ROOT / "webui/server.py"), "exec"), namespace)
 
@@ -272,6 +273,7 @@ def web_fixture(tmp_path, monkeypatch):
 
     class Handler:
         _generate_result = namespace["_generate_result"]
+        _generate_staged_result = namespace["_generate_staged_result"]
         _compute_dispatch_started = False
 
         def current_user(self):
