@@ -52,6 +52,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory .site
 
 ## 資料如何產生
 
+- `webui/docs/favicon.svg` 是首頁與互動示範共用的網站圖示，建置時複製到 `assets/favicon.svg`。
 - `scripts/app_guide_catalog.py` 靜態解析 `webui/server.py`、H3 product/native 與 Qwen 模組的 AST，取得工作室、23 項 feature、完整欄位、選項、圖示、模型載入器與預設值。它不匯入或執行伺服器，不讀環境變數、憑證、模型或使用者資料。語音欄位的環境設定只使用程式中的文字預設值。
 - `manifests/app_guides/catalog.json` 維護每個實際 feature 的用途、流程、技巧與來源對應；產物為 `app-guide.json`。程式 builder 與官方參考 JSON 分別標示，無固定 checkpoint 的語音／API 工具不虛構模型路徑。
 - `scripts/app_graph_catalog.py` 從核准來源建立節點／流程檢視資料；`scripts/demo_catalog.py` 為 23 項 feature 與建立角色提供繁中／英文提示詞、來源步驟、實跑成果或未驗證狀態與揭露文字。`webui/docs/tour.js` 將範例接到原有表單，`webui/docs/explorers.js` 顯示節點與實跑紀錄；它們不執行生成。

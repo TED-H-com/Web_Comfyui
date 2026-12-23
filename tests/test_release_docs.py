@@ -150,7 +150,7 @@ def test_readme_release_sections(filename, headings, verification):
 
 def test_changelog_records_the_release_boundary():
     text = (ROOT / 'CHANGELOG.md').read_text()
-    assert re.findall(r'^## \[(.+?)\]', text, re.M) == ['1.0.0']
+    assert re.findall(r'^## \[(.+?)\]', text, re.M) == ['Unreleased', '1.0.0']
     for required in ('Preview / 試演模式', 'Not yet verified:', 'WSL2', '尚未驗證：WSL2', 'administrators only',
                      'has not been run on real Colab hardware', 'scripts/colab_runner_repin.py --apply',
                      'https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0'):

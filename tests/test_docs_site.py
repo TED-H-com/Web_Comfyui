@@ -8,7 +8,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
+from xml.etree import ElementTree
 
 import pytest
 
@@ -301,6 +302,30 @@ def test_static_shell_preserves_app_navigation_and_loads_adapter_first(source, t
         asset = output / 'demo' / urlsplit(url).path
         assert urlsplit(url).query == 'v=' + hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
     assert {'assets/app.js', 'assets/login-return.js', 'assets/provider-fabric.js', 'assets/project-preview.js'} <= artifact_files(output)
+
+
+def test_homepage_and_demo_share_site_icon(source, tmp_path):
+    output = tmp_path / 'site'
+    build_docs.build(source, output)
+    class IconLinks(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.hrefs = []
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == 'link' and 'icon' in (values.get('rel') or '').lower().split():
+                self.hrefs.append(values.get('href'))
+    icon = output / 'assets/favicon.svg'
+    for page in (output / 'index.html', output / 'demo/index.html'):
+        parsed = IconLinks()
+        parsed.feed(page.read_text(encoding='utf-8'))
+        assert len(parsed.hrefs) == 1, page
+        href = parsed.hrefs[0]
+        assert href and not urlsplit(href).scheme
+        assert urljoin(page.as_uri(), href) == icon.as_uri()
+    assert icon.is_file()
+    assert icon.read_bytes() == (source / 'webui/docs/favicon.svg').read_bytes()
+    assert ElementTree.parse(icon).getroot().tag == '{http://www.w3.org/2000/svg}svg'
 
 
 def test_project_homepage_is_separate_from_simulated_app(source, tmp_path):
