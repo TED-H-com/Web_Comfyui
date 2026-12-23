@@ -16746,6 +16746,36 @@ def get_pipeline_execution():
         return _PIPELINE_EXECUTION
 
 
+_ACCESS_STATUS_CACHE: dict[str, tuple[float, str | None]] = {}
+_ACCESS_STATUS_LOCK = threading.Lock()
+_ACCESS_STATUS_FETCHES = threading.BoundedSemaphore(2)
+
+
+def _status_access_email(handler: Handler) -> str | None:
+    address = str(handler.headers.get("Cf-Access-Authenticated-User-Email") or "")
+    cookie = parse_cookies(handler.headers.get("Cookie")).get("CF_Authorization", "")
+    if not normalize_email(address) or not cookie:
+        return None
+    key = hashlib.sha256((cookie + "\0" + address).encode("utf-8")).hexdigest()
+    with _ACCESS_STATUS_LOCK:
+        cached = _ACCESS_STATUS_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        _ACCESS_STATUS_CACHE.pop(key, None)
+    if not _ACCESS_STATUS_FETCHES.acquire(blocking=False):
+        return None
+    try:
+        email = handler.verified_access_email()
+        with _ACCESS_STATUS_LOCK:
+            _ACCESS_STATUS_CACHE.pop(key, None)
+            while len(_ACCESS_STATUS_CACHE) >= 256:
+                _ACCESS_STATUS_CACHE.pop(next(iter(_ACCESS_STATUS_CACHE)))
+            _ACCESS_STATUS_CACHE[key] = (time.monotonic() + (60 if email else 15), email)
+        return email
+    finally:
+        _ACCESS_STATUS_FETCHES.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CastleComfyWeb/0.1"
     MAX_CHUNK_LINE = 4096
@@ -16904,16 +16934,31 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def client_ip(self) -> str:
-        # Behind the public tunnel every peer is loopback, so prefer the real
-        # client IP the tunnel forwards. CF-Connecting-IP is set by Cloudflare
-        # and not attacker-controllable for tunneled requests.
-        cf = self.headers.get("CF-Connecting-IP")
-        if cf:
-            return cf.strip()
-        forwarded = self.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return self.client_address[0] if self.client_address else "unknown"
+        import ipaddress
+        peer = self.client_address[0] if self.client_address else "unknown"
+        def address(value):
+            value = str(value or "")
+            if "\r" in value or "\n" in value:
+                return None
+            value = value.strip()
+            if value.startswith("[") and value.endswith("]"):
+                value = value[1:-1]
+            try:
+                return ipaddress.ip_address(value)
+            except ValueError:
+                return None
+        parsed_peer = address(peer)
+        if not parsed_peer or not (parsed_peer.is_loopback or (
+            isinstance(parsed_peer, ipaddress.IPv6Address)
+            and parsed_peer.ipv4_mapped and parsed_peer.ipv4_mapped.is_loopback
+        )):
+            return peer
+        for value in (self.headers.get("CF-Connecting-IP"),
+                      str(self.headers.get("X-Forwarded-For") or "").rsplit(",", 1)[-1]):
+            candidate = address(value)
+            if candidate is not None:
+                return str(candidate)
+        return str(parsed_peer)
 
     def send_json(self, data: dict, status: int = 200, cache_control: str | None = None, *, nosniff: bool = False) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -17241,12 +17286,11 @@ class Handler(BaseHTTPRequestHandler):
             return "tunnel-legacy"
         return "local"
 
-    def access_identity(self) -> str | None:
+    def verified_access_email(self) -> str | None:
         email = normalize_email(str(self.headers.get("Cf-Access-Authenticated-User-Email") or ""))
         cookies = parse_cookies(self.headers.get("Cookie"))
         cf_auth = cookies.get("CF_Authorization", "")
         if not CASTLE_ACCESS_TEAM_DOMAIN or not email or not cf_auth:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         try:
             url = f"https://{CASTLE_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/get-identity"
@@ -17255,19 +17299,39 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(response.read().decode("utf-8"))
             confirmed = normalize_email(str(data.get("email") or ""))
         except Exception:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         if confirmed != email:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         return email
 
+    def access_identity(self) -> str | None:
+        email = self.verified_access_email()
+        if email is None:
+            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
+        return email
+
     def origin_allowed(self) -> bool:
-        origin = str(self.headers.get("Origin") or "").strip()
-        if not origin:
-            return True
-        host = (urllib.parse.urlparse(origin).netloc or "").lower()
-        return host in ALLOWED_ORIGIN_HOSTS
+        import ipaddress
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return str(self.headers.get("Sec-Fetch-Site") or "").strip().lower() != "cross-site"
+        try:
+            parsed = urllib.parse.urlsplit(str(origin).strip())
+            if (parsed.scheme not in ("http", "https") or parsed.username is not None
+                or parsed.password is not None or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment or parsed.netloc.lower() not in ALLOWED_ORIGIN_HOSTS):
+                return False
+            if parsed.scheme == "https":
+                return True
+            host = parsed.hostname or ""
+            try:
+                literal = ipaddress.ip_address(host)
+                loopback = literal.is_loopback
+            except ValueError:
+                loopback = host == "localhost"
+            return loopback or self.headers.get("X-Forwarded-Proto") in (None, "http")
+        except ValueError:
+            return False
 
     def require_auth(self) -> bool:
         if self.is_authenticated():
@@ -17348,21 +17412,25 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def set_session_cookie(self, token: str, max_age: int = 60 * 60 * 24 * 30) -> None:
-        secure = self.headers.get("X-Forwarded-Proto") == "https"
+        secure = self.headers.get("X-Forwarded-Proto") == "https" or self.request_lane() != "local"
         cookie = f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
         if secure:
             cookie += "; Secure"
         self.send_header("Set-Cookie", cookie)
 
     def clear_session_cookie(self) -> None:
+        secure = self.headers.get("X-Forwarded-Proto") == "https" or self.request_lane() != "local"
         self.send_header(
             "Set-Cookie",
-            f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+            f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + ("; Secure" if secure else ""),
         )
 
     def request_origin(self) -> str:
-        proto = self.headers.get("X-Forwarded-Proto") or "http"
         host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1:8190"
+        local = self.request_lane() == "local"
+        if host.lower() not in ALLOWED_ORIGIN_HOSTS:
+            return CANONICAL_WEB_ORIGIN if CANONICAL_WEB_ORIGIN and not local else "http://127.0.0.1:8190"
+        proto = "https" if self.headers.get("X-Forwarded-Proto") == "https" or not local else "http"
         return f"{proto}://{host}"
 
     def google_redirect_uri(self) -> str:
@@ -17401,7 +17469,7 @@ class Handler(BaseHTTPRequestHandler):
         access_email = None
         needs_setup = False
         if lane == "access" and not user:
-            access_email = normalize_email(str(self.headers.get("Cf-Access-Authenticated-User-Email") or ""))
+            access_email = _status_access_email(self)
             access_user = user_for_email(access_email) if access_email else None
             needs_setup = bool(access_user and not access_user.get("disabled") and (access_user.get("mustSetPassword") or not access_user.get("passwordHash")))
         self.send_json({
