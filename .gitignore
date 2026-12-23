@@ -59,3 +59,7 @@ HANDOFF*
 SOUL.md
 USER.md
 IDENTITY.md
+
+.ruff_cache/
+
+.mypy_cache/

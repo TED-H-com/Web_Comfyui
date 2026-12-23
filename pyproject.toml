@@ -1,0 +1,26 @@
+# core-correctness gate; style-only rule families are intentionally not selected
+[tool.ruff]
+target-version = "py312"
+# Ruff also respects .gitignore; these trees are vendored or generated.
+extend-exclude = ["third_party", ".site", "runtime", ".venv", "node_modules", ".cache", ".local", "data", "output", "input", "temp", "tmp", "downloads", "models", "webui/characters", "webui/voices", "webui/dance_templates", "workflows/user-saved", ".openclaw", "memory", "V3", "workflows/webui-library"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+    "E401", # Compact existing imports are retained.
+    "E402", # Standalone scripts bootstrap sys.path before local imports.
+    "E701", # Existing one-line compound statements are intentional.
+    "E702", # Existing semicolon-separated statements are intentional.
+    "E731", # Existing assigned lambdas are retained.
+]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+follow_imports = "skip"
+ignore_missing_imports = true
+files = ["webui", "scripts", "tests"]
+
+# Keep this checkout unmanaged by uv; use uv run --no-project for ad hoc tests.
+[tool.uv]
+managed = false
