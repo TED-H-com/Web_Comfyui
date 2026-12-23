@@ -90,9 +90,14 @@ def test_project_homepage_and_demo_entry(tmp_path):
                         assert not page.locator('#workspace').count(), 'Homepage must introduce the project'
                         assert not any(url.endswith('/app.js') or '/app-guide.json' in url for url in requests)
                         assert page.evaluate('document.documentElement.scrollWidth') <= width + 1
+                        assert '尚未驗證：WSL2' in page.locator('#release').inner_text()
+                        assert '僅管理員' in page.locator('#release').inner_text()
                         page.select_option('#languageSelect', 'en')
                         page.wait_for_timeout(80)
                         assert page.locator('html').get_attribute('lang') == 'en'
+                        assert 'Not yet verified: WSL2' in page.locator('#release').inner_text()
+                        assert 'admins only' in page.locator('#release').inner_text()
+                        assert page.get_by_role('link', name='Tool guide index', exact=True).get_attribute('href').endswith('#/about')
                         if width == 390:
                             assert_mobile_install_handoff(page, tmp_path)
                         assert page.evaluate('document.documentElement.scrollWidth') <= width + 1
@@ -131,6 +136,18 @@ def test_project_homepage_and_demo_entry(tmp_path):
                         assert any('inviteCode=qqgzxufp' in href for href in hrefs)
                         assert page.locator('#hardwareSelect').count()
                         assert not any('/api/' in url or urlsplit(url).netloc != urlsplit(base).netloc for url in requests)
+                        page.locator('#docsHelpButton').click()
+                        page.wait_for_selector('[data-guide-index]')
+                        assert page.locator('[data-guide-index] a').count() == 24
+                        assert 'Not yet verified: WSL2' in page.locator('[data-release-notes]').inner_text()
+                        assert 'admins only' in page.locator('[data-release-notes]').inner_text()
+                        page.locator('.sheet-close').click()
+                        page.select_option('#languageSelect', 'zh-Hant')
+                        page.locator('#docsHelpButton').click()
+                        page.wait_for_selector('[data-guide-index]')
+                        assert '尚未驗證：WSL2' in page.locator('[data-release-notes]').inner_text()
+                        assert '僅管理員' in page.locator('[data-release-notes]').inner_text()
+                        assert page.evaluate('document.documentElement.scrollWidth') <= width + 1
                         assert not errors, errors
                 with browser.new_context(viewport={'width': 390, 'height': 900}) as context:
                     page = context.new_page()

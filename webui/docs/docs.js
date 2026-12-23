@@ -261,6 +261,21 @@
   function openHelp(opener = document.activeElement) {
     const content = el('div', '', 'workflow-details');
     content.append(el('p', '這是 Web ComfyUI 的互動說明版，使用與本機版相同的頁面、按鈕和表單。', 'workflow-summary'));
+    const release = el('section', '', 'workflow-guide-section');release.dataset.releaseNotes = 'v1.0.0';
+    const releaseTitle = el('h3');releaseTitle.append(label('v1.0.0 · 版本更新', 'v1.0.0 · What’s new'));release.append(releaseTitle);
+    {const note = el('p');note.append(label('圖片、影片、本機聲音、角色、運算安排與工作庫整合於本機控制台；音樂條目包含上游參考。', 'Images, video, local voice, characters, compute placement and a workflow library share the local console; music entries include upstream references.'));release.append(note);}
+    {const note = el('p');note.append(label('已驗證：原生 Linux 上的自動化 CPU 測試與瀏覽器測試。尚未驗證：WSL2，以及本版本在真實 GPU 上的完整執行。在後續版本說明更新之前，請將這兩項視為未驗證。', 'Verified on native Linux with the automated CPU test suite and browser tests. Not yet verified: WSL2, and end-to-end runs on a real GPU for this exact release. Treat both as unverified until a later release note says otherwise.'));release.append(note);}
+    {const note = el('p');note.append(label('Colab 託管 VOICE 為 Preview / 試演模式，尚未通過資格驗證；控制台已標示，僅管理員可使用，不會自行啟動。本機語音生成是一般功能，仍需安裝對應依賴。', 'The Colab-hosted VOICE lane is Preview / 試演模式: it has not passed qualification, is labelled in the console, is available to admins only, and never starts on its own. Local voice generation is a regular feature with its own dependencies.'));release.append(note);}
+    content.append(release);
+    const guides = el('section', '', 'workflow-guide-section');guides.dataset.guideIndex = '';
+    const guideTitle = el('h3');guideTitle.append(label('工具說明索引', 'Tool guide index'));guides.append(guideTitle);
+    const guideLinks = el('div', '', 'workflow-actions');
+    for (const feature of [...registry.features, {id: 'character-create', title: '建立角色'}]) {
+      const destination = new URL('./#/studio/' + encodeURIComponent(feature.id) + '?guide=1', demoBase);
+      destination.searchParams.set('lang', window.WebComfyI18n?.language || 'zh-Hant');
+      const item = link('', destination.href);item.append(label(feature.title));guideLinks.append(item);
+    }
+    guides.append(guideLinks);content.append(guides);
     rows(content, '怎麼看這個介面', [
       '從「創作」切換文生圖、改圖、影片或聲音工具；點工具名稱或「查看流程與模型」會說明真正使用的模型與 template。',
       label('表單已填入示範案例；有 GPU 實測記錄的工具會分開展示原始輸入、實測設定與成果，未實測工具明示尚無成果。修改文字或預覽檔案不會觸發生成或上傳。', 'Forms are prefilled with examples. Tools with recorded GPU runs show original inputs, tested settings and results separately; untested tools explicitly show no result. Editing text or previewing files does not generate or upload anything.'),
@@ -271,6 +286,14 @@
     rows(content, '開始實際使用', ['先安裝並啟動 ComfyUI。', '下載 Web_Comfyui、安裝 Python 依賴並設定 .env。', '執行 run.py --check，確認連線後啟動 run.py；首次登入設定自己的密碼。'], true);
     const actions = el('div', '', 'workflow-actions');
     actions.append(link('完整安裝步驟', sourceLink('README.zh-TW.md')), link('來源與授權', sourceLink('docs/workflow-coverage.md')), link('公開 Repo', 'https://github.com/TED-H-com/Web_Comfyui'));
+    for (const [zh, en, destination] of [
+      ['專案介紹', 'Project overview', new URL('../', demoBase)],
+      ['工作流說明', 'Workflow guides', new URL('./#/workflows', demoBase)],
+      ['互動示範', 'Interactive demo', new URL('./#/studio/text2img', demoBase)],
+    ]) {
+      destination.searchParams.set('lang', window.WebComfyI18n?.language || 'zh-Hant');
+      const item = link('', destination.href);item.append(label(zh, en));actions.append(item);
+    }
     content.append(actions);
     window.openSheet({id: 'app-docs-help', title: '互動說明與安裝', opener, content, className: 'catalogue-detail-sheet'});
   }

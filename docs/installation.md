@@ -10,6 +10,8 @@ The demo hardware selector uses planning estimates for no NVIDIA GPU, 8/12/16/24
 
 ## Supported starting point
 
+Verified on native Linux with the automated CPU test suite and browser tests. Not yet verified: WSL2, and end-to-end runs on a real GPU for this exact release. Treat both as unverified until a later release note says otherwise.
+
 Use Linux, or a Linux distribution under WSL2, with Python 3.11 or newer. Descriptor locking has a cross-platform backend, but the launcher and protected stores still use POSIX directory descriptors, ownership/mode checks and process controls. Native Windows is not supported by the complete launcher. Under WSL, install and run both applications inside the same Linux distribution so local files and paths agree. Use a Linux filesystem for application state and disk temporary files.
 
 Install ComfyUI separately using its [official installation instructions](https://docs.comfy.org/installation/manual_install), environment, models, and GPU drivers. Keep it bound to `127.0.0.1`. Web_Comfyui does not choose PyTorch/CUDA wheels for an existing ComfyUI installation.
