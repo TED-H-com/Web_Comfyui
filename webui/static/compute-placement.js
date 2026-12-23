@@ -112,7 +112,14 @@
     const candidates=el('ul',{class:'compute-candidates','aria-label':'各執行方式的可用條件'});
     const recipe=el('p',{class:'compute-note'});
     const differences=el('ul',{class:'compute-warnings'});
-    const refresh=button('更新可用狀態',()=>refreshAll());
+    const refresh=button('更新可用狀態',async()=>{
+      const scroll=[];
+      for(let node=form;node;node=node.parentElement)scroll.push([node,node.scrollTop,node.scrollLeft]);
+      await refreshAll();if(!live())return;
+      root.getBoundingClientRect();
+      for(const [node,top,left] of scroll){node.scrollTop=top;node.scrollLeft=left;}
+      form.dispatchEvent(new Event('compute-recheck'));
+    });
     const retry=button('確認並重試原請求',()=>send().catch(()=>{}));retry.hidden=true;
     const controls=el('details',{class:'compute-limits'},[
       el('summary',{text:'執行上限與 Colab 帳號'}),

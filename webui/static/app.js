@@ -8650,6 +8650,27 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
     btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? (target.kind === "audio" ? "生成語音" : "開始生成") : "請選擇可用的執行方式");
   };
   form.computeSync = sync;
+  let prerequisiteTurn = 0;
+  form.addEventListener("compute-recheck", async () => {
+    const turn = ++prerequisiteTurn, session = captureSessionContext(), target = currentFeature();
+    try {
+      const data = await api("/api/features");
+      if (!form.isConnected || turn !== prerequisiteTurn || !sessionContextIsCurrent(session) || currentFeature().id !== target.id) return;
+      const latest = (data.features || []).find(item => item.id === target.id);
+      if (!latest) return;
+      const scroll = [];
+      for (let node = form; node; node = node.parentElement) scroll.push([node, node.scrollTop, node.scrollLeft]);
+      const previous = form.querySelector('[data-prerequisite-feature]');
+      if (featureReadyForContext(latest)) previous?.remove();
+      else {
+        const warning = renderMissing(latest);
+        if (previous) previous.replaceWith(warning);
+        else form.insertBefore(warning, form.querySelector('button[type="submit"]'));
+      }
+      form.getBoundingClientRect();
+      for (const [node, top, left] of scroll) { node.scrollTop = top; node.scrollLeft = left; }
+    } catch (_) { /* Keep the last local warning when its status cannot be read. */ }
+  });
   window.ComputePlacement.mount(form, feature, {api, getRequest: request, onOpenSettings: opener => openComputeSettings(opener, "preferences"), onAvailability: value => {
     if (onAvailability) onAvailability(value);
     else sync();
@@ -10457,7 +10478,7 @@ async function assistImageReferences(kind) {
 
 // ---- gated / storage / missing panels -------------------------------------
 function renderMissing(feature) {
-  const box = h("div", { class: "missing-box" });
+  const box = h("div", { class: "missing-box", dataset: { prerequisiteFeature: feature.id } });
   const reason = featureUnavailableReason(feature);
   const missingNodes = featureMissingNodesForContext(feature);
   if (feature.runtimeReason || feature.genericRuntimeReason || (feature.operatorOnly && !isOperator())) {
