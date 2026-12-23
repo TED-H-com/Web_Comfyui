@@ -65,9 +65,51 @@ def test_object_info_outage_survives_readiness_and_http(monkeypatch,catalog,repl
         class Handler(server.Handler):
             def log_message(self,*a):pass
             def do_GET(self):self.api_features()
+        # The studio's recovery panel depends on this refusal; the rows above stay for internal readers.
         with serving(Handler) as app:
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(app+'/api/features',timeout=5)
+            with refused.value as answer:
+                assert answer.code==502 and json.load(answer)['ok'] is False
+
+
+def test_empty_object_info_lists_unavailable_features_and_is_never_cached(monkeypatch,catalog):
+    calls=[]
+    def fetch(path):calls.append(path);return {}
+    monkeypatch.setattr(server,'request_json',fetch)
+    class Handler(server.Handler):
+        def log_message(self,*a):pass
+        def do_GET(self):self.api_features()
+    with serving(Handler) as app:
+        for _ in range(2):
             with urllib.request.urlopen(app+'/api/features',timeout=5) as response:
-                assert response.status==200 and not json.load(response)['features'][0]['ready']
+                rows=json.load(response)['features']
+            assert response.status==200 and not rows[0]['ready'] and rows[0]['runtimeReason'] and rows[1]['ready']
+    assert calls==['/object_info']*2 and server.object_info_warm() is None
+
+
+def test_joined_callers_get_an_empty_answer_as_given(monkeypatch,catalog):
+    calls=[];entered=threading.Event();release=threading.Event();waiting=threading.Event();lock=threading.Lock()
+    class ObservedLock:
+        count=0
+        def __enter__(self):lock.acquire()
+        def __exit__(self,*a):
+            self.count+=1
+            if self.count==2:waiting.set()
+            lock.release()
+    monkeypatch.setattr(server,'_OBJECT_INFO_LOCK',ObservedLock(),raising=False)
+    def fetch(path):
+        calls.append(path);entered.set();assert release.wait(5)
+        return {}
+    monkeypatch.setattr(server,'request_json',fetch)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fetching=pool.submit(server.object_info_snapshot)
+        assert entered.wait(5)
+        joined=pool.submit(server.object_info_answer)
+        try:assert waiting.wait(5)
+        finally:release.set()
+        assert fetching.result(5) is None and joined.result(5)=={}
+    assert calls==['/object_info'] and server.object_info_warm() is None
 
 
 def test_object_info_single_document_ttl_and_invalidation(monkeypatch,catalog):

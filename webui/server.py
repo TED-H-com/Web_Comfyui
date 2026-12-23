@@ -4545,9 +4545,10 @@ def object_info_warm() -> dict | None:
     return None
 
 
-def object_info_snapshot() -> dict | None:
-    """One in-flight fetch; only successful object documents live for five seconds.
+def object_info_answer() -> dict | None:
+    """ComfyUI's node catalogue answer, or None when it gave no object. One in-flight fetch.
 
+    Only a non-empty document lives for five seconds.
     The document is several megabytes and shared between callers: treat it as read-only.
     """
     import http.client
@@ -4566,7 +4567,7 @@ def object_info_snapshot() -> dict | None:
     result = None
     try:
         info = request_json("/object_info")
-        if isinstance(info, dict) and info:
+        if isinstance(info, dict):
             result = info
     except (OSError, TimeoutError, ValueError, http.client.HTTPException):
         pass
@@ -4574,11 +4575,16 @@ def object_info_snapshot() -> dict | None:
         with _OBJECT_INFO_LOCK:
             flight.result = result
             if _OBJECT_INFO_FLIGHT is flight:
-                _OBJECT_INFO_CACHE = result
-                _OBJECT_INFO_EXPIRES = time.monotonic() + 5.0 if result is not None else 0.0
+                _OBJECT_INFO_CACHE = result or None
+                _OBJECT_INFO_EXPIRES = time.monotonic() + 5.0 if result else 0.0
                 _OBJECT_INFO_FLIGHT = None
             flight.event.set()
     return result
+
+
+def object_info_snapshot() -> dict | None:
+    """The node catalogue, or None while ComfyUI offers none. An empty answer counts as none."""
+    return object_info_answer() or None
 
 
 def model_options(class_name: str, input_name: str, object_info: dict | None = None) -> list[str]:
@@ -6870,10 +6876,12 @@ def require_minimax_h3_contract(feature_id: str, visual_class: str | None) -> st
     return contract_id
 
 
-def feature_status() -> list[dict]:
-    snapshot = object_info_snapshot()
-    comfy_available = snapshot is not None
-    object_info = snapshot if snapshot is not None else {}
+def feature_status(snapshot: dict | None = None) -> list[dict]:
+    """Readiness of every feature, judged on the given node catalogue answer or on the shared one."""
+    if snapshot is None:
+        snapshot = object_info_snapshot()
+    comfy_available = bool(snapshot)
+    object_info = snapshot or {}
     available_nodes = set(object_info)
     available_models = available_model_names(object_info)
     statuses = []
@@ -21766,7 +21774,12 @@ class Handler(BaseHTTPRequestHandler):
     def api_features(self) -> None:
         try:
             invalidate_object_info_cache()
-            self.send_json({"ok": True, "studios": STUDIOS, "features": feature_status()})
+            answer = object_info_answer()
+            if answer is None:
+                # The studio shows its recovery panel on this refusal. A list built without any
+                # answer would report every model as missing while ComfyUI is only unreachable.
+                raise RuntimeError("影像生成服務暫時無法連線，請稍後再試。")
+            self.send_json({"ok": True, "studios": STUDIOS, "features": feature_status(answer)})
         except Exception as error:
             self.send_error_json(error, 502)
 

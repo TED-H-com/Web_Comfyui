@@ -48,9 +48,10 @@ and English interfaces and a static guide and demo site.
   unreadable, linked or malformed verified catalogue refuses sessions and native jobs. A runner that
   differs from the approved bundles is refused. An interrupted approval refuses all Colab work
   until the backup is restored.
-- Readiness and compute routes survive truncated, malformed, empty and failed answers from ComfyUI.
-  Opening the page and the readiness refresh button always read the current node list. Every
-  `/api/compute` answer is `private, no-store`.
+- Compute routes keep answering when ComfyUI returns a truncated, malformed, empty or failed node
+  list, and show Local as unavailable. The tool list answers such a failure with a plain refusal,
+  and the studio offers a retry instead of a reload. Opening the page and the readiness refresh
+  button always read the current node list. Every `/api/compute` answer is `private, no-store`.
 - Voice library files, experimental wardrobes and refused uploads are contained and cleaned up. A
   failed request removes only the files it created itself.
 - Guarded voice results carry a signed ownership receipt.
