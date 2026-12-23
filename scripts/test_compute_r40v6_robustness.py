@@ -927,7 +927,8 @@ def test_provision_checks_real_cached_checkout_before_package_install(tmp_path):
 @pytest.mark.parametrize('kind', ['missing','file','symlink','unreadable','invalid','unreadable_bundle','no_identity','invalid_bundle','bundle_symlink','invalid_index','ancestor_symlink','invalid_model'])
 @pytest.mark.parametrize('entry', ['open','native','freeze'])
 def test_catalog_admission_fails_closed(tmp_path, monkeypatch, kind, entry):
-    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
+    # A valid bundle stays next to every defective file, so the defect is the only reason for the refusal.
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=kind in {'missing','file','symlink','ancestor_symlink'})
     catalog = tmp_path / 'compute-parity' / 'bundles-r29'
     if kind in {'missing','file','symlink','ancestor_symlink'}:
         catalog.rmdir()
@@ -1038,3 +1039,29 @@ def test_binding_rechecks_catalog_after_close_race(tmp_path, monkeypatch):
     with svc.db() as db:
         assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0
         assert db.execute('SELECT COUNT(*) FROM work_sessions').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('listed', [False, True])
+def test_binding_rechecks_plan_after_close_race(tmp_path, monkeypatch, listed):
+    svc, _clock, owner, account = service(tmp_path)
+    patch_native_manifest(monkeypatch)
+    monkeypatch.setattr(private_assets, 'freeze_private_models', lambda *a, **kw: [])
+    state = svc.sessions.new_state(owner, account, SUBJECT, svc.sessions.settings(owner))
+    with svc.db() as db:db.execute('INSERT INTO work_sessions VALUES (?,?,?)', (state['id'],owner,cs.encoded(state)))
+    admission = svc.admission_account
+    def close_between_checks(*args, **kwargs):
+        svc.sessions.save(state['id'], phase='closed', released=True)
+        return admission(*args, **kwargs)
+    monkeypatch.setattr(svc, 'admission_account', close_between_checks)
+    spec = native_spec()
+    if not listed:spec['bundle']['feature'] = 'not-in-catalogue'
+    def counts():
+        with svc.db() as db:
+            return [db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in ('jobs', 'work_sessions')]
+    if listed:
+        svc._submit(owner, image_body(account), _native=spec)
+        assert counts() == [1, 2]
+    else:
+        with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):
+            svc._submit(owner, image_body(account), _native=spec)
+        assert counts() == [0, 1]

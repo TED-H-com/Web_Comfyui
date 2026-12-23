@@ -330,13 +330,16 @@ def test_server_startup_starts_collector_even_without_routing_database(rig, monk
     factory = Mock(return_value=NS(start=Mock()))
     monkeypatch.setattr(compute_collector, 'ReceiptCollector', factory)
     http = NS(serve_forever=Mock())
+    monkeypatch.delenv('CASTLE_COMFY_WEB_PORT', raising=False)
+    local_origin = Mock()
     namespace = dict(argparse=argparse, os=os, sys=sys, Path=Path, __name__=__name__,
-                     _CASTLE_DATA_HOME=rig.path.parent, DEFAULT_COMFY='unused',
+                     _CASTLE_DATA_HOME=rig.path.parent, DEFAULT_COMFY='unused', configure_local_origin=local_origin,
                      CastleThreadingHTTPServer=Mock(return_value=http), Handler=object,
                      library_service=NS(start_indexer=Mock()), library_server_context=lambda: NS(),
                      castle_orchestrator=NS(initialize=Mock(), start_worker_once=Mock()))
     exec(compile(ast.Module(body=[main], type_ignores=[]), str(source), 'exec'), namespace)
     namespace['main']()
+    local_origin.assert_called_once_with(8190)
     factory.assert_called_once_with(sys.modules[__name__], rig.path.parent / 'fresh' / 'compute-routing.sqlite3')
     factory.return_value.start.assert_called_once_with()
     assert namespace['_RECEIPT_COLLECTOR'] is factory.return_value

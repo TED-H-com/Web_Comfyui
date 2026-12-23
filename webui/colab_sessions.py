@@ -231,7 +231,7 @@ class WorkSessions:
                 'attempts':0, 'gpu_index':0, 'retry_at':0, 'units_observed':0, 'session_units':0,
                 'job_units':0, 'last_tick':self.s.clock(), 'released':False}
 
-    def begin_admission(self,db,owner):
+    def begin_admission(self,db,owner,bundle=None):
         """Verify a replacement outside the write lock, then bind its snapshot."""
         verified=False
         while True:
@@ -239,7 +239,7 @@ class WorkSessions:
             rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM work_sessions')]
             if verified or any(r['phase']!='closed' and r['owner']==owner for r in rows):return
             db.rollback()
-            self._require_shipped_sources()
+            self._require_admission_sources(bundle)
             verified=True
 
     def bind_admission(self, db, owner, job):
@@ -719,14 +719,19 @@ class WorkSessions:
         require_match(bundles)
         return bundles
 
-    def require_shipped_for_admission(self,owner,bundle=None):
-        if any(s['phase']!='closed' for s in self.rows(owner)):return
+    def _require_admission_sources(self,bundle=None):
+        """open()'s check; a native job's setup plan must also be one the catalogue lists."""
         bundles=self._require_shipped_sources()
         if bundle is not None:
             from colab_service import ColabError
             from scripts.colab_session_diagnostics import plan,plan_id
             if plan_id(plan(bundle)) not in {plan_id(plan(b)) for b in bundles}:
                 raise ColabError(CATALOG_UNAVAILABLE)
+
+    def require_shipped_for_admission(self,owner,bundle=None):
+        """bind_admission() creates a session without open(); run open()'s check first."""
+        if any(s['phase']!='closed' for s in self.rows(owner)):return
+        self._require_admission_sources(bundle)
 
     def freeze(self,state):
         from colab_service import ROOT, private_write, digest, encoded

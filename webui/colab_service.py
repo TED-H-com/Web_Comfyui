@@ -660,7 +660,7 @@ class ColabService:
             private_write(staging / "watchdog.py", watchdog, root=self.root)
             state["watchdog_sha256"] = digest(watchdog)
             with self.db() as db:
-                if _native is not None:self.sessions.begin_admission(db,owner)
+                if _native is not None:self.sessions.begin_admission(db,owner,_native['bundle'])
                 else:db.execute("BEGIN IMMEDIATE")
                 duplicate = db.execute("SELECT owner,request_hash,state FROM jobs WHERE id=?", (job_id,)).fetchone()
                 if duplicate:
