@@ -408,6 +408,19 @@ def test_tail_partial_staging_cleanup_before_dispatch(state, monkeypatch, failur
         assert db.execute('SELECT COUNT(*) FROM inputs').fetchone()[0] == 0
 
 
+def test_colab_runner_refusal_reaches_form(state, monkeypatch):
+    from colab_inputs import ADMISSION_MESSAGES
+    from colab_service import ColabError
+    from compute_routing import ComputeRejected
+    h = generation_stubs(state, monkeypatch, 'colab')
+    message = ADMISSION_MESSAGES['runner_pin_mismatch']
+    service = SimpleNamespace(submit=Mock(side_effect=ColabError(message)), job=Mock(side_effect=ColabError('missing')))
+    monkeypatch.setattr(server, 'get_colab_service', lambda: service)
+    with pytest.raises(ComputeRejected) as exc:
+        h._generate_result({'featureId': 's1-test', 'settings': {}, 'files': {}}, compute_lane='colab')
+    assert exc.value.code == 'runner_pin_mismatch' and str(exc.value) == message
+
+
 @pytest.mark.parametrize('lane', ['local', 'colab'])
 def test_a5_inline_upload_receipt_and_failure_is_nonfatal(state, monkeypatch, lane, capsys):
     h = generation_stubs(state, monkeypatch, lane)

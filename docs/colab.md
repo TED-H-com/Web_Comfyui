@@ -103,3 +103,13 @@ Web 表單每次提交一個任務；遠端執行器另外支援有順序、可�
 目前是社群 PRISM／P-H3 配方，含上游預設啟用的社群 LoRA，並非官方基礎 H3 的純預設組合。模型與節點 Git／HF 版本已固定，15 個模型檔案使用 SHA256 驗證；Python 間接依賴尚未全部建立雜湊鎖定，仍需要實機驗證。
 
 Skill 是 MIT、Google CLI 是 Apache-2.0；T8 與 MotionContext 使用 GPL，SelfLift 在研究版本沒有明示再散布授權，因此只由執行環境取回固定上游版本，不把它的程式碼包進專案。模型有獨立授權；MiniMax H3 的一般授權地域及商業條件見[固定版本授權](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/0919fb684102ef115126612f3fbb84d1027e7317/LICENSE)。這些資訊留在維護文件，不加入生成表單的來源條款區塊。
+
+## Colab runner approval
+
+若顯示「Colab 執行器尚未經管理員核准」，表示本機執行器與校準套件記錄的版本不符。系統已在本機拒絕這次請求，未配置 GPU，也不會扣 CU。
+
+1. 在專案根目錄執行 `python3 scripts/colab_runner_repin.py --check`，查看有差異的檔案。
+2. 管理員審核變更後，確認所有 Colab 工作階段都已關閉、所有任務都已結束，再執行 `python3 scripts/colab_runner_repin.py --apply`。工具會保留備份並印出完整的還原指令，不必重新啟動服務。
+3. 如需還原，請在沒有執行中任務或工作階段時，使用工具印出的 `python3 scripts/colab_runner_repin.py --restore BACKUP_DIR` 指令。
+
+若出現缺少測量對應的警告，核准後須重新測量。v1.0.0 執行器尚未在真實 Colab 上執行。核准後的第一筆實際 Colab 任務才會驗證新版執行器，屆時可能產生費用。

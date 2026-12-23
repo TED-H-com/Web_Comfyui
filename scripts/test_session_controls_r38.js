@@ -3,7 +3,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 const source=fs.readFileSync(path.join(__dirname,'../webui/static/compute-settings.js'),'utf8');
 const fn=source.slice(source.indexOf('    function sessionControls(){'),source.indexOf('    async function run('));
 function render(snapshot){
- const ctx={colabSession:snapshot,el:(tag,props,children=[])=>({tag,...props,children}),button:(text,click,props)=>({tag:'button',text,...props}),label:(text,child)=>({tag:'label',text,children:[child]}),run:()=>{throw Error('no operations')},api:()=>{throw Error('no network')}};
+ const ctx={ui:String.raw,colabSession:snapshot,el:(tag,props,children=[])=>({tag,...props,children}),button:(text,click,props)=>({tag:'button',text,...props}),label:(text,child)=>({tag:'label',text,children:[child]}),run:()=>{throw Error('no operations')},api:()=>{throw Error('no network')}};
  vm.runInNewContext(fn+';result=sessionControls()',ctx);
  return {status:ctx.result.children[0].text,open:ctx.result.children[1].children[0]};
 }

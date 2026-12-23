@@ -26,6 +26,7 @@
     parity_case_required:'請選擇核准的校準素材',parity_material_owner:'此帳號沒有素材權限',parity_voice_gap:'這名角色尚未提供自己的聲音',
     parity_models_missing:'帳號缺少原模型或節點；請查看平台就緒清單',quote_changed:'報價已變更，請重新確認',
     quote_unavailable:'供應商未提供可確認的報價',input_hash_mismatch:'素材已變更，請重新固定版本',
+    runner_pin_mismatch:'Colab 執行器尚未經管理員核准，暫不可用（不會配置 GPU）',
     parity_input_or_consent_required:'需確認素材權限與本次語音上傳同意',parity_probe_quote_required:'需先確認此帳號模型與正確單位報價',
     adapter_unavailable:'尚未設定此執行方式',operation_unavailable:'此功能目前不支援',unsupported_feature:'此功能目前不支援',
     feature_unsupported:'此功能目前不支援',unsupported_inputs:'參考素材不符合此方式的要求',input_unsupported:'參考素材不符合此方式的要求',

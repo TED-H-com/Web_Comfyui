@@ -329,6 +329,8 @@ def test_colab_server_hook_uses_original_lifecycle(bundle,tmp_path,monkeypatch):
             if op=='account_status':return {'authenticated':True,'balance_compute_units':100}
             raise AssertionError(op)
     service=colab_service.ColabService(tmp_path/'colab',bridge=Bridge())
+    catalog=tmp_path/'compute-parity/bundles-r29';catalog.mkdir(parents=True)
+    (catalog/(bundle['case_id']+'.json')).write_text(json.dumps(bundle))
     account=service.create_account('a','fake')
     monkeypatch.setattr(service,'start',lambda:None)
     monkeypatch.setattr(colab_service,'validate_media',lambda p,**kw:{'kind':'video'})
@@ -414,6 +416,7 @@ def test_cloud_voice_blocked_before_io(bundle,tmp_path):
 def test_colab_adapter_full_lifecycle_and_uncertain_recovery(bundle,tmp_path):
     from contextlib import nullcontext
     class Service:
+        sessions=SimpleNamespace(rows=lambda owner:[],_catalog_bundles=lambda:[])
         def __init__(self):self.calls=[];self.jobs={};self.timeout=False
         def account(self,owner,account):
             assert owner=='a' and account=='owned'

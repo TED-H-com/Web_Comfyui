@@ -22,7 +22,7 @@ def measurement_from_journal(path,owner,bundle):
     if not path.is_file():return None
     with sqlite3.connect('file:'+str(path)+'?mode=ro',uri=True) as db:
         rows=db.execute("SELECT body FROM jobs WHERE owner=? AND lane='local' AND case_id=? AND state='completed' ORDER BY rowid DESC",(owner,bundle['case_id'])).fetchall()
-    from .measurement_mapping import sources,VERSION as MAPPING_VERSION
+    from .measurement_mapping import sources
     accepted=sources(bundle)
     for row in rows:
         j=json.loads(row[0])
@@ -30,7 +30,7 @@ def measurement_from_journal(path,owner,bundle):
         return {'case_id':j['case_id'],'wall_seconds':j['wall_seconds'],'request_id':j['request_id'],
                 'measured_at':datetime.fromtimestamp(j['completed_at'],timezone.utc).isoformat(),
                 'evidence':'owner_local_journal','measurement_version':j.get('measurement_version'),
-                'source_bundle':j['bundle_sha256'],'mapping_version':MAPPING_VERSION if j['bundle_sha256'] in accepted else 'exact_bundle',
+                'source_bundle':j['bundle_sha256'],'mapping_version':accepted[j['bundle_sha256']]['version'] if j['bundle_sha256'] in accepted else 'exact_bundle',
                 'limitation':'Local wall 含佇列與輪詢；跨 GPU 耗時為估計'}
     return None
 

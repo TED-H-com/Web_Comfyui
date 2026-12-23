@@ -502,19 +502,13 @@ class ColabService:
 
     def submit(self, owner, body):
         self.account(owner, canonical_uuid(body.get("account_id")))
-        self.claim_request(owner,body["request_id"])
         with self.account_guard(body["account_id"]):
             return self._submit(owner, body)
 
     def _submit(self, owner, body, *, _native=None):
-        if _native is not None:self.sessions.require_shipped_for_admission(owner)
-        admission_deadline=time.monotonic()+8
-        self.account(owner,canonical_uuid(body.get("account_id")))
-        self.claim_request(owner,body["request_id"])
+        from colab_runner_pins import require_match
         from scripts.colab_remote.remote_job import validate_manifest
 
-        if not self.bridge.installed:
-            raise BridgeError("not_installed")
         job_id = canonical_uuid(body.get("request_id"))
         account_id = canonical_uuid(body.get("account_id"))
         self.account(owner, account_id)
@@ -525,6 +519,21 @@ class ColabService:
             if existing["owner"] != owner or existing["request_hash"] != request_hash:
                 raise ColabError("同一請求識別碼不能用於不同內容")
             return self.public_job(json.loads(existing["state"]))
+        if _native is not None:
+            require_match([_native['bundle']])
+            self.sessions.require_shipped_for_admission(owner)
+        else:
+            catalog=self.root.parent/'compute-parity/bundles-r29'
+            # exists() can mask permission errors. Only a missing directory is optional.
+            try:catalog.lstat()
+            except FileNotFoundError:present=catalog.parent.is_symlink()
+            except OSError:present=True
+            else:present=True
+            if present:require_match(self.sessions._catalog_bundles())
+        admission_deadline=time.monotonic()+8
+        self.claim_request(owner,job_id)
+        if not self.bridge.installed:
+            raise BridgeError("not_installed")
         gpu = str(body.get("gpu", "L4"))
         if gpu not in GPU_TYPES:
             raise ColabError("不支援這個 GPU 選項")

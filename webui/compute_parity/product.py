@@ -67,7 +67,10 @@ class ProductRuntime(Runtime):
             if lane=='colab':
                 from colab_inputs import preflight
                 from colab_service import ColabError
-                try:preflight(b,{i['slot']:self.materials.read(i) for i in b['inputs']},self.web.colab.root)
+                from colab_runner_pins import require_match
+                try:
+                    require_match([b])
+                    preflight(b,{i['slot']:self.materials.read(i) for i in b['inputs']},self.web.colab.root)
                 except ColabError as error:return {'eligible':False,'auto_eligible':False,'reasons':[error.code]}
             voice_gate(b,lane,self.voice_consent(owner,request))
             if lane_description(b['feature'],lane)['recipe_mode']=='impossible':fail('voice_node_contract_required','聲音執行環境尚未支援')
@@ -99,8 +102,13 @@ class ProductRuntime(Runtime):
             elif lane=='colab':kwargs.update(account_id=entry['account_id'],quote=entry['quote'],max_minutes=limits.get('max_minutes',60))
             elif lane=='local':kwargs={'request':self.materials.local_request(b,files),'limits':limits}
         except ParityError as e:raise ComputeRejected(str(e),code=e.code) from None
+        from colab_service import ColabError
         # Exceptions after reserve are ambiguous, not retry permission.
         try:job=a.submit(owner,rid,b,files,**kwargs)
+        except ColabError as error:
+            if lane=='colab' and error.code=='runner_pin_mismatch' and not self.journal.get(owner,rid):
+                raise ComputeRejected(str(error),code=error.code) from None
+            raise
         except ParityError as error:
             # A reserve race may reject after preview. Only absence of the durable
             # journal plus a known admission code proves that dispatch never began.

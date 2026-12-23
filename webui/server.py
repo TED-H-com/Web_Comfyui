@@ -23433,10 +23433,12 @@ class Handler(BaseHTTPRequestHandler):
             owner = str((submitted_by or {}).get("email") or "")
             try:
                 return service.submit(owner, colab_body)
-            except colab_service.ColabError:
+            except colab_service.ColabError as error:
                 try:
                     existing = service.job(owner, request_id)
                 except colab_service.ColabError:
+                    if error.code == "runner_pin_mismatch":
+                        raise ComputeRejected(str(error), code=error.code) from None
                     raise ComputeRejected("Colab 執行前檢查未通過，尚未申請 GPU", code="colab_admission_rejected") from None
                 return service.public_job(existing)
         if compute_lane != "local":

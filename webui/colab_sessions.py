@@ -706,7 +706,8 @@ class WorkSessions:
             raise ColabError('找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。') from None
 
     def _require_shipped_sources(self):
-        self._catalog_bundles()
+        from colab_runner_pins import require_match
+        require_match(self._catalog_bundles())
 
     def require_shipped_for_admission(self,owner):
         if any(s['phase']!='closed' for s in self.rows(owner)):return

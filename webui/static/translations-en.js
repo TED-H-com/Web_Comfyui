@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const pairs = `
+Colab 執行器與已核准的校準套件版本不符，尚未配置 GPU，也不會扣 CU。請通知管理員核准新版執行器。|The Colab runner does not match the approved calibration bundle. No GPU was allocated and no compute units were charged. Ask the administrator to approve the new runner.
+Colab 執行器尚未經管理員核准，暫不可用（不會配置 GPU）|The Colab runner has not been approved by the administrator yet (no GPU will be allocated)
 角色|Characters
 角色卡片牆|Character gallery
 選一個角色開始創作。|Choose a character to start creating.
