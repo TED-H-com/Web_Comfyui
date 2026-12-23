@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import NoReturn, Sequence
 
 from download_pinned_ranges import (
     DownloadError,
@@ -78,7 +78,7 @@ FL2VA = Artifact(
 )
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise DownloadError(code, message)
 
 

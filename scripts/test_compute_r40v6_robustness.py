@@ -23,6 +23,7 @@ import compute_parity.journal as journal_mod
 import compute_parity.private_assets as private_assets
 import hosted_compute
 from scripts.colab_rpc_transport import Budget, scoped
+from colab_test_catalog import write_admission_bundle
 
 R40V5_SUBMIT_PROBE_SHA256 = '6c1447f4f4092412d6f6ef7fdf0c46466bca0174330c71657648a56039c9bc5e'
 R40V5_RESERVE_JOB = '{"account":"acct","artifacts":[],"case_id":"voice.demo","cost":{"amount":1,"unit":"CU"},"created_at":1700000000.0,"epoch":"legacy","identity":"ident","lane":"colab","owner":"owner","request_id":"88888888-8888-4888-8888-888888888888","reserved_amount":1,"state":"reserved"}'
@@ -37,8 +38,10 @@ class Bridge:
         raise AssertionError('provider access forbidden')
 
 
-def service(tmp_path):
+def service(tmp_path, *, empty_catalog=False):
     clock = [CLOCK]
+    if empty_catalog:(tmp_path / 'compute-parity' / 'bundles-r29').mkdir(parents=True, exist_ok=True)
+    else:write_admission_bundle(tmp_path)
     root = tmp_path / 'colab'
     svc = ColabService(root, Bridge(), clock=lambda: clock[0])
     svc.start = lambda: None
@@ -65,7 +68,7 @@ def image_body(account, request_id=None):
 
 
 def native_spec():
-    return {'type': 'image', 'bundle': {'models': [{'private': True, 'target': 'weights.safetensors'}]}}
+    return {'type': 'image', 'bundle': {'feature': 'dance', 'models': [{'private': True, 'target': 'weights.safetensors'}]}}
 
 
 def names(root):
@@ -191,12 +194,52 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
         env['PYTHONDONTWRITEBYTECODE'] = '1'
         env['CASTLE_COLAB_DB_NESTING'] = 'strict'
         result = subprocess.run(
-            [sys.executable, '-B', str(script), str(dest)],
+            [sys.executable, '-B', str(script), str(dest)], check=False,
             cwd=tmp_path, env=env, text=True, capture_output=True, timeout=180,
         )
         assert result.returncode == 0, result.stderr[-500:]
         outputs.append(result.stdout.strip())
-    assert [hashlib.sha256(text.encode('utf-8')).hexdigest() for text in outputs] == [R40V5_SUBMIT_PROBE_SHA256]
+    text, = outputs
+    observed = json.loads(text)
+    # Validate the complete submitted manifest plus every changed runner byte.
+    transitions = {
+        'runner/native_runner.py': (
+            (19473, 'fb4b61d6d232b7ced8142d037c9b41689ccd3cae4a7055badbf631a99137921c'),
+            (19424, 'cdf42d98eb2be4ee40aa7abc85bdb2456517e45a4c96068f17f54dbe856ca269'),
+        ),
+        'runner/upstream_runtime.py': (
+            (21340, '41c7bde021ec036f2f5b5a777c16efe01a112282ed1611557f969250eda23270'),
+            (21237, '06fe851d07ff7cecfbe7a28a5897fef58bcb1823f2ccc46910292f28d7f42cf2'),
+        ),
+        'runner/remote_job.py': (
+            (45831, '666414a909a8734761baa56bfe866c983f62202b7611f15e926f067dbcf8414e'),
+            (45309, '24fe1f33cd185874b49d9daf6e1e844b977816e2d55d1f8de7cafc337c7bc4e2'),
+        ),
+    }
+    for inventory in (observed["files"], observed["state"]["uploads"]):
+        for path, (current, baseline) in transitions.items():
+            entry, = [item for item in inventory if item["path"] == path]
+            assert (entry["size"], entry["sha256"]) == current
+            entry["size"], entry["sha256"] = baseline
+    pre_timeout = json.dumps(observed, sort_keys=True, separators=(",", ":"))
+    assert hashlib.sha256(pre_timeout.encode()).hexdigest() == '5c5cbd855d9d599176e8a8310dcedb89e92bf123a75a10e5d8ba157a4ed6bbdc'
+    for inventory in (observed['files'], observed['state']['uploads']):
+        runtime, = [entry for entry in inventory if entry['path'] == 'runner/upstream_runtime.py']
+        runtime['size'], runtime['sha256'] = 21265, '1c692c700fed1869801e0e59b2683f32567823bf78bd4d1ed3314c295b0de795'
+    before_import_cleanup = json.dumps(observed, sort_keys=True, separators=(',', ':'))
+    assert hashlib.sha256(before_import_cleanup.encode()).hexdigest() == '0930e5f1147c34c00334ac8c86a56fa3eb2569363a653175b2ab8399934d773b'
+    previous = {
+        'runner/native_runner.py': (19376, '5184ae32bb027c54f77d5bfa2b7dcfcc8c59dde03d02416ba5f9e978a965b222'),
+        'runner/native_schema.py': (2184, 'a2813d3e6c5e8fa5f933d74f14b21543bae2cf322ced698bee508580b243892e'),
+        'runner/remote_job.py': (45182, 'ce2330379cfac8e8f83be941355b966d4a3a0ee2a640ab4cead46e42a371f838'),
+        'runner/upstream_runtime.py': (20473, 'c7475f8b636c12aa0817ca1ff2fbfb8b81feefd2263d53068b5e542e054fc278'),
+    }
+    for inventory in (observed['files'], observed['state']['uploads']):
+        for item in inventory:
+            if item['path'] in previous:
+                item['size'], item['sha256'] = previous[item['path']]
+    restored = json.dumps(observed, sort_keys=True, separators=(',', ':'))
+    assert hashlib.sha256(restored.encode()).hexdigest() == R40V5_SUBMIT_PROBE_SHA256
 
 
 def test_rb1_duplicate_removes_staging(tmp_path, monkeypatch):
@@ -219,7 +262,7 @@ def test_rb1_inner_duplicate_removes_staging(tmp_path, monkeypatch):
     real = cs.private_write
     once = []
 
-    def wrapped(path, data):
+    def wrapped(path, data, **kwargs):
         if '.staging-' in str(path) and not once:
             once.append(1)
             with svc.db() as db:
@@ -227,7 +270,7 @@ def test_rb1_inner_duplicate_removes_staging(tmp_path, monkeypatch):
                     'INSERT INTO jobs VALUES (?,?,?,?,?)',
                     (job_id, owner, account, request_hash, cs.encoded({'id': job_id, 'phase': 'queued', 'account_id': account, 'gpu': 'L4'})),
                 )
-        return real(path, data)
+        return real(path, data, **kwargs)
 
     monkeypatch.setattr(cs, 'private_write', wrapped)
     result = svc._submit(owner, body)
@@ -246,7 +289,7 @@ def test_rb1_failed_paths_leave_no_directory(tmp_path, monkeypatch, kind):
     real = cs.private_write
     once = []
 
-    def wrapped(path, data):
+    def wrapped(path, data, **kwargs):
         if '.staging-' in str(path) and not once:
             once.append(1)
             if kind == 'staging':
@@ -269,7 +312,7 @@ def test_rb1_failed_paths_leave_no_directory(tmp_path, monkeypatch, kind):
                     state = svc.sessions.new_state(owner, account, SUBJECT, {'idle_minutes': 20, 'hard_hours': 6, 'max_units': 120})
                     state.update(phase='ready', deadline_epoch=CLOCK + 1000)
                     db.execute('INSERT INTO work_sessions VALUES (?,?,?)', (state['id'], owner, cs.encoded(state)))
-        return real(path, data)
+        return real(path, data, **kwargs)
 
     monkeypatch.setattr(cs, 'private_write', wrapped)
     with pytest.raises((RuntimeError, ColabError)):
@@ -477,7 +520,7 @@ def test_rb2_without_contention_matches_base_and_one_attempt(tmp_path, monkeypat
 
 def test_rb2_states_outside_reserve_keep_defaults(tmp_path):
     svc, journal = _parity(tmp_path)
-    assert states.__defaults__ is None or True
+    assert states.__defaults__ is None
     import inspect
     assert inspect.signature(states).parameters['timeout'].default == 30
     assert inspect.signature(journal._session_capable).parameters['timeout'].default == 5.0
@@ -771,18 +814,36 @@ def test_rb7_one_segment_matches_previous_artifacts(tmp_path, monkeypatch):
     ]
 
 
-def test_point_monitor_pause_ignores_a_patched_shared_sleep(monkeypatch):
-    """The monitor thread outlives the test that started it; its pause must not call time.sleep."""
+def test_point_monitor_pause_ignores_a_patched_shared_sleep(monkeypatch, tmp_path):
+    """Exercise a real pending calibration, then retire its thread before unpatching."""
     import types
     import compute_parity.lifecycle as lifecycle
+    from compute_parity.journal import Journal
+
     calls, ticked = [], threading.Event()
-    monkeypatch.setattr(lifecycle.time, 'sleep', _record_sleep(calls))
-    monkeypatch.setattr(lifecycle, 'tick', lambda console, journal: ticked.set())
-    console = types.SimpleNamespace(test=lambda *args, **kwargs: None, owner='monitor-pause-owner')
-    lifecycle.start_monitor(console, types.SimpleNamespace(path='monitor-pause-journal'))
-    assert ticked.wait(2)
-    threading.Event().wait(0.3)
-    assert calls == []
+    journal = Journal(tmp_path / "observations.sqlite3")
+    owner, rid = "monitor-pause-owner", str(uuid.uuid4())
+    journal.reserve(owner, rid, "runninghub", "account", "case", "id", {"unit":"POINT", "amount":10})
+    journal.update(owner, rid, state="completed", lifecycle_monitor={"state":"pending"})
+    console = types.SimpleNamespace(test=lambda *args, **kwargs: None, owner=owner)
+    monkeypatch.setattr(lifecycle.time, "sleep", _record_sleep(calls))
+    monkeypatch.setattr(lifecycle, "tick", lambda console, journal: ticked.set())
+    key = (str(journal.path), owner)
+    lifecycle.start_monitor(console, journal)
+    try:
+        assert ticked.wait(2)
+        threading.Event().wait(0.3)
+        assert calls == [] and key in lifecycle._workers
+    finally:
+        journal.update(owner, rid, lifecycle_monitor={"state":"verified"})
+        with lifecycle._lock:
+            if key in lifecycle._workers:
+                lifecycle._workers[key].set()
+        for _ in range(100):
+            if key not in lifecycle._workers:
+                break
+            threading.Event().wait(0.02)
+        assert key not in lifecycle._workers
 
 
 def test_native_input_check_proves_containment_before_reading(tmp_path, monkeypatch):
@@ -813,3 +874,194 @@ def test_native_input_check_proves_containment_before_reading(tmp_path, monkeypa
         inputs.validate_native_manifest(manifest('input/a.png', data[:-1] + b'1'), job)
     with pytest.raises(FileNotFoundError):
         inputs.validate_native_manifest(manifest('input/missing.png'), job)
+
+
+def test_session_worker_imports_with_its_own_runner(tmp_path):
+    import shutil
+
+    scripts = Path(__file__).resolve().parent
+    for module in scripts.glob('colab_session_*.py'):
+        shutil.copyfile(module, tmp_path / module.name)
+    runner = tmp_path / 'runner'
+    runner.mkdir()
+    for module in (scripts / 'colab_remote').glob('*.py'):
+        shutil.copyfile(module, runner / module.name)
+    result = subprocess.run(
+        [sys.executable, '-ISB', '-c',
+         "import sys; sys.path.insert(0, '.'); import colab_session_worker as worker; "
+         "assert callable(worker.bootstrap_session) and callable(worker.compile_request)"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_provision_checks_real_cached_checkout_before_package_install(tmp_path):
+    from unittest.mock import Mock
+    from scripts.colab_remote.remote_job import Runner, ValidationError
+
+    checkout = tmp_path / "runtime" / "ComfyUI"
+    checkout.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True, timeout=15)
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture"],
+                   check=True, timeout=15)
+    revision = subprocess.run([*git, "rev-parse", "HEAD"], check=True,
+                              capture_output=True, text=True, timeout=15).stdout.strip()
+    runner = object.__new__(Runner)
+    runner.root = tmp_path
+    runner.python = tmp_path / "runtime" / "venv" / "bin" / "python"
+    runner.save = Mock()
+    runner.command = Mock(side_effect=RuntimeError("venv boundary"))
+    source = {"directory": "ComfyUI", "revision": "0" * 40}
+    runner.lock = {"templates": [], "git": [source]}
+    with pytest.raises(ValidationError, match="pinned revision"):
+        runner.provision()
+    runner.command.assert_not_called()
+    source["revision"] = revision
+    with pytest.raises(RuntimeError, match="venv boundary"):
+        runner.provision()
+    assert runner.command.call_args.kwargs["stage"] == "venv"
+
+
+@pytest.mark.parametrize('kind', ['missing','file','symlink','unreadable','invalid','unreadable_bundle','no_identity','invalid_bundle','bundle_symlink','invalid_index','ancestor_symlink','invalid_model'])
+@pytest.mark.parametrize('entry', ['open','native','freeze'])
+def test_catalog_admission_fails_closed(tmp_path, monkeypatch, kind, entry):
+    # A valid bundle stays next to every defective file, so the defect is the only reason for the refusal.
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=kind in {'missing','file','symlink','ancestor_symlink'})
+    catalog = tmp_path / 'compute-parity' / 'bundles-r29'
+    if kind in {'missing','file','symlink','ancestor_symlink'}:
+        catalog.rmdir()
+        if kind == 'file':catalog.write_text('not a directory')
+        if kind == 'symlink':
+            target = tmp_path / 'other-catalog';target.mkdir();catalog.symlink_to(target, target_is_directory=True)
+        if kind == 'ancestor_symlink':
+            catalog.parent.rmdir();target = tmp_path / 'other-catalog';(target / 'bundles-r29').mkdir(parents=True);catalog.parent.symlink_to(target, target_is_directory=True)
+    elif kind == 'unreadable':
+        original = Path.iterdir
+        def iterdir(path):
+            if path == catalog:raise PermissionError('fixture')
+            return original(path)
+        monkeypatch.setattr(Path, 'iterdir', iterdir)
+    else:
+        bundle = catalog / ('catalog.json' if kind == 'invalid_index' else 'bundle.json')
+        bundle.write_text('{' if kind == 'invalid' else json.dumps({'bundle_sha256':'a'*64} if kind == 'invalid_bundle' else {}))
+        if kind == 'invalid_model':
+            from scripts.colab_remote.native_contracts import digest
+            body = {'schema_version':1,'feature':'dance','graph':{'1':{'class_type':'Demo','inputs':{}}},'inputs':[],'models':[0]}
+            body['graph_sha256'] = digest(body['graph']);body['bundle_sha256'] = digest(body);bundle.write_text(json.dumps(body))
+        if kind == 'unreadable_bundle':
+            original = Path.read_text
+            def read_text(path, *args, **kwargs):
+                if path == bundle:raise PermissionError('fixture')
+                return original(path, *args, **kwargs)
+            monkeypatch.setattr(Path, 'read_text', read_text)
+        if kind == 'bundle_symlink':
+            bundle.unlink();target = tmp_path / 'bundle.json';target.write_text('{}');bundle.symlink_to(target)
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。'):
+        if entry == 'open':svc.sessions.open(owner, account)
+        elif entry == 'native':svc._submit(owner, image_body(account), _native=native_spec())
+        else:svc.sessions.freeze({'id':str(uuid.uuid4())})
+    with svc.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM work_sessions').fetchone()[0] == 0
+        assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0
+
+
+def test_empty_catalog_requires_bundle_for_admission(tmp_path):
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):svc.sessions._require_shipped_sources()
+    (tmp_path / 'compute-parity/bundles-r29/catalog.json').write_text(json.dumps({'schema_version':1,'materials_sha256':'a'*64,'cases':[]}))
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):svc.sessions._require_shipped_sources()
+    write_admission_bundle(tmp_path)
+    svc.sessions._require_shipped_sources()
+    with svc.db() as db:
+        svc.sessions.begin_admission(db, owner)
+        job = {'account_id':account, 'subject_key':SUBJECT}
+        svc.sessions.bind_admission(db, owner, job)
+    assert svc.sessions.get(job['session_id'])['phase'] == 'requesting'
+
+
+@pytest.mark.parametrize('runner', [False, True])
+@pytest.mark.parametrize('name', ['../outside.bin','a/../../outside.bin','a/../ok.bin','linked/ok.bin','inward/ok.bin','ok.bin','absolute'])
+def test_session_input_paths_proven_before_file_access(tmp_path, monkeypatch, runner, name):
+    import types
+    import scripts.colab_session_inputs as inputs
+    monkeypatch.setitem(sys.modules, 'native_schema', types.SimpleNamespace(validate_native_manifest=lambda *a, **kw: None))
+    root = tmp_path / 'job';root.mkdir()
+    base = root / 'runner' if runner else root;base.mkdir(exist_ok=True)
+    (base / 'a').mkdir()
+    payload = b'fixture';identity = hashlib.sha256(payload).hexdigest()
+    (base / 'ok.bin').write_bytes(payload)
+    (tmp_path / 'outside.bin').write_bytes(payload)
+    (base / 'linked').symlink_to(tmp_path, target_is_directory=True)
+    (base / 'inward').symlink_to(base, target_is_directory=True)
+    if name == 'absolute':name = str(tmp_path / 'outside.bin')
+    bundle = {'inputs':[], 'runner_sources':{name:{'bytes':len(payload), 'sha256':identity}}} if runner else {'inputs':[{'name':name,'bytes':len(payload),'sha256':identity}]}
+    manifest = {'jobs':[{'bundle':bundle}], 'input_files':[] if runner else [{'path':name,'size':len(payload),'sha256':identity}]}
+    if name != 'ok.bin':
+        read = Path.read_bytes
+        def forbidden(path, *args, **kwargs):
+            if path.is_relative_to(root) or path == tmp_path / 'outside.bin':raise AssertionError('Unsafe file accessed')
+            return read(path, *args, **kwargs)
+        monkeypatch.setattr(Path, 'read_bytes', forbidden)
+        stat = Path.stat
+        def checked_stat(path, *, follow_symlinks=True):
+            if follow_symlinks and (path.is_relative_to(root) or path == tmp_path / 'outside.bin'):raise AssertionError('Unsafe metadata accessed')
+            return stat(path, follow_symlinks=follow_symlinks)
+        monkeypatch.setattr(Path, 'stat', checked_stat)
+        with pytest.raises(ValueError):inputs.validate_native_manifest(manifest, root)
+    else:assert inputs.validate_native_manifest(manifest, root) == manifest
+
+
+
+def test_binding_rechecks_catalog_after_close_race(tmp_path, monkeypatch):
+    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
+    patch_native_manifest(monkeypatch)
+    monkeypatch.setattr(private_assets, 'freeze_private_models', lambda *a, **kw: [])
+    state = svc.sessions.new_state(owner, account, SUBJECT, svc.sessions.settings(owner))
+    with svc.db() as db:db.execute('INSERT INTO work_sessions VALUES (?,?,?)', (state['id'],owner,cs.encoded(state)))
+    admission = svc.admission_account
+    def close_between_checks(*args, **kwargs):
+        svc.sessions.save(state['id'], phase='closed', released=True)
+        (tmp_path / 'compute-parity/bundles-r29').rmdir()
+        return admission(*args, **kwargs)
+    monkeypatch.setattr(svc, 'admission_account', close_between_checks)
+    checks = []
+    verify = svc.sessions._require_shipped_sources
+    def unlocked_check():
+        with sqlite3.connect(svc.root / 'state.sqlite3', timeout=0) as other:other.execute('BEGIN IMMEDIATE')
+        checks.append(True)
+        return verify()
+    monkeypatch.setattr(svc.sessions, '_require_shipped_sources', unlocked_check)
+    with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):
+        svc._submit(owner, image_body(account), _native=native_spec())
+    assert checks == [True]
+    with svc.db() as db:
+        assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0] == 0
+        assert db.execute('SELECT COUNT(*) FROM work_sessions').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('listed', [False, True])
+def test_binding_rechecks_plan_after_close_race(tmp_path, monkeypatch, listed):
+    svc, _clock, owner, account = service(tmp_path)
+    patch_native_manifest(monkeypatch)
+    monkeypatch.setattr(private_assets, 'freeze_private_models', lambda *a, **kw: [])
+    state = svc.sessions.new_state(owner, account, SUBJECT, svc.sessions.settings(owner))
+    with svc.db() as db:db.execute('INSERT INTO work_sessions VALUES (?,?,?)', (state['id'],owner,cs.encoded(state)))
+    admission = svc.admission_account
+    def close_between_checks(*args, **kwargs):
+        svc.sessions.save(state['id'], phase='closed', released=True)
+        return admission(*args, **kwargs)
+    monkeypatch.setattr(svc, 'admission_account', close_between_checks)
+    spec = native_spec()
+    if not listed:spec['bundle']['feature'] = 'not-in-catalogue'
+    def counts():
+        with svc.db() as db:
+            return [db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in ('jobs', 'work_sessions')]
+    if listed:
+        svc._submit(owner, image_body(account), _native=spec)
+        assert counts() == [1, 2]
+    else:
+        with pytest.raises(ColabError, match='找不到已驗證的模型目錄'):
+            svc._submit(owner, image_body(account), _native=spec)
+        assert counts() == [0, 1]

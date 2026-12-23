@@ -53,6 +53,9 @@
   --catalogue-radius: 12px;
 }
 
+/* Shared marker for Preview / 試演模式 entries (compute lanes and Studio simulations). */
+.preview-badge { display: inline-block; margin-inline-start: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--blue-soft); color: var(--blue-dark); font-size: 12px; font-weight: 600; line-height: 1.5; vertical-align: middle; white-space: nowrap; }
+
 /* The library puts media first; filters remain visible beside the cover wall. */
 .catalogue-heading { padding-bottom: var(--space-3); }
 .character-library-heading { padding: var(--space-3) var(--space-5); }

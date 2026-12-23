@@ -73,7 +73,7 @@ def h3_readiness_by_variant(snapshot: object, *, source_revision: str) -> dict[s
 
     contracts = getattr(snapshot, "contracts", ())
     by_id = {getattr(item, "contract_id", ""): item for item in contracts}
-    result = {}
+    result: dict[str, dict[str, Any]] = {}
     for variant_id, contract_id in H3_VARIANT_CONTRACTS.items():
         item = by_id.get(contract_id)
         if item is None:

@@ -39,6 +39,7 @@ from .platform_service_account import (
 from .platform_service_auth import (
     AuthorizedServiceRequest,
     ROUTE_RULES,
+    RouteRule,
     ServiceRequestDenied,
 )
 from .protocol import RENDER_REQUEST_SCHEMA, WORKFLOW_CONTRACT_REVISION
@@ -53,11 +54,20 @@ MAX_PLATFORM_OUTPUT_BYTES = 12 * 1024 * 1024
 _HASH = re.compile(r"^[a-f0-9]{64}$", re.ASCII)
 _PUBLIC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$", re.ASCII)
 _KEY_ID = re.compile(r"^[a-z][a-z0-9._-]{2,63}$", re.ASCII)
-_SUBMIT_KEYS = frozenset(EXPECTED_SUBMIT_SCHEMA_DEFINITION["root_exact_fields"])
-_RENDER_REQUEST_KEYS = frozenset(
-    EXPECTED_SUBMIT_SCHEMA_DEFINITION["render_request_exact_fields"]
-)
-_ACK_KEYS = frozenset(EXPECTED_ACK_SCHEMA_DEFINITION["root_exact_fields"])
+
+
+def _schema_fields(schema: Mapping[str, object], name: str = "root_exact_fields") -> frozenset[str]:
+    fields = schema[name]
+    if not isinstance(fields, list) or not all(isinstance(field, str) for field in fields):
+        raise ValueError("Invalid scene request schema")
+    if len(set(fields)) != len(fields):
+        raise ValueError("Duplicate scene request field")
+    return frozenset(fields)
+
+
+_SUBMIT_KEYS = _schema_fields(EXPECTED_SUBMIT_SCHEMA_DEFINITION)
+_RENDER_REQUEST_KEYS = _schema_fields(EXPECTED_SUBMIT_SCHEMA_DEFINITION, "render_request_exact_fields")
+_ACK_KEYS = _schema_fields(EXPECTED_ACK_SCHEMA_DEFINITION)
 _STATES = frozenset(EXPECTED_STATE_VALUES.values())
 _RULES_BY_TEMPLATE = {rule.path_template: rule for rule in ROUTE_RULES}
 
@@ -99,12 +109,8 @@ class PlatformStorageCapacityExhausted(RuntimeError):
     """A durable storage quota required by the operation is exhausted."""
 
 
-def _is_digest(value: object) -> bool:
-    return isinstance(value, str) and _HASH.fullmatch(value) is not None
-
-
 def _require_digest(value: object, label: str) -> str:
-    if not _is_digest(value):
+    if not isinstance(value, str) or _HASH.fullmatch(value) is None:
         raise ValueError(f"{label} is invalid")
     return value
 
@@ -190,18 +196,18 @@ def _release_integrity(release: RenderRelease) -> None:
         revision = item.get("identity_pack_revision")
         if not isinstance(persona_id, str) or not isinstance(revision, str):
             raise ValueError("release public identity key is invalid")
-        key = (persona_id, revision)
-        if key in public_identities:
+        identity_key = (persona_id, revision)
+        if identity_key in public_identities:
             raise ValueError("release public identities are duplicated")
-        public_identities[key] = dict(item)
+        public_identities[identity_key] = dict(item)
     if set(release.identities) != set(public_identities):
         raise ValueError("release identity lookup is inconsistent")
-    for key, identity in release.identities.items():
+    for identity_key, identity in release.identities.items():
         if (
-            getattr(identity, "persona_id", None) != key[0]
-            or getattr(identity, "revision", None) != key[1]
+            getattr(identity, "persona_id", None) != identity_key[0]
+            or getattr(identity, "revision", None) != identity_key[1]
             or not isinstance(getattr(identity, "public_identity", None), Mapping)
-            or dict(identity.public_identity) != public_identities[key]
+            or dict(identity.public_identity) != public_identities[identity_key]
         ):
             raise ValueError("release identity lookup binding is invalid")
 
@@ -670,7 +676,7 @@ class NovelSceneArtPlatformHttpController:
         path: object,
         query: object,
         body: object,
-    ) -> tuple[object, bytes]:
+    ) -> tuple[RouteRule, bytes]:
         if type(authorized) is not AuthorizedServiceRequest:
             raise _InvalidAuthorizedContext()
         if not isinstance(authorized.route_template, str):
@@ -684,8 +690,9 @@ class NovelSceneArtPlatformHttpController:
             or not isinstance(authorized.key_id, str)
             or _KEY_ID.fullmatch(authorized.key_id) is None
             or authorized.scope != rule.scope
+            or type(authorized.max_body_bytes) is not int
             or authorized.max_body_bytes != rule.max_body_bytes
-            or authorized.atomic_owner_lookup_required != rule.existing_owner_required
+            or authorized.atomic_owner_lookup_required is not rule.existing_owner_required
         ):
             raise _InvalidAuthorizedContext()
         if rule.existing_owner_required:
@@ -850,17 +857,17 @@ class NovelSceneArtPlatformHttpController:
                 )
             if template.endswith("/output-ack"):
                 acknowledgement = parse_output_ack(raw_body)
-                result = self._service.acknowledge_output(authorized, acknowledgement)
-                if result is None:
+                ack = self._service.acknowledge_output(authorized, acknowledgement)
+                if ack is None:
                     return _missing()
                 if (
-                    type(result) is not OutputAckResult
-                    or (result.owner_principal, result.job_id) != key
-                    or result.output_sha256 != acknowledgement.output_sha256
-                    or result.output_version != acknowledgement.output_version
+                    type(ack) is not OutputAckResult
+                    or (ack.owner_principal, ack.job_id) != key
+                    or ack.output_sha256 != acknowledgement.output_sha256
+                    or ack.output_version != acknowledgement.output_version
                 ):
                     raise ValueError("service returned an invalid acknowledgement")
-                return JsonHttpResponse(200, _output_ack_public_dict(result))
+                return JsonHttpResponse(200, _output_ack_public_dict(ack))
 
             job = self._service.read_job(authorized)
             return _missing() if job is None else self._job_response(job, key)

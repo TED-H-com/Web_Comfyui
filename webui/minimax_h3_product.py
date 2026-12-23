@@ -15,9 +15,9 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
-from typing import Final, Mapping
+from typing import NoReturn, Final, Mapping, TYPE_CHECKING, TypedDict
 
-try:  # Package import in tests/tools; script-style import in Castle server.
+if TYPE_CHECKING or __package__:
     from .minimax_h3_native import (
         AUDIO_VAE,
         FL2VA_MODEL,
@@ -31,7 +31,7 @@ try:  # Package import in tests/tools; script-style import in Castle server.
         build_ref2va_prompt,
         build_t2v_prompt,
     )
-except ImportError:  # pragma: no cover - exercised by server.py script startup.
+else:  # Script-style import in server.py.
     from minimax_h3_native import (
         AUDIO_VAE,
         FL2VA_MODEL,
@@ -89,7 +89,15 @@ _REFERENCE_TAG_LIKE = re.compile(
     r"<\s*(?:Picture|Audio|Video|Subject)\b[^>]*(?:>|$)", re.IGNORECASE
 )
 
-_ASPECT_OPTIONS: Final = (
+
+class _Aspect(TypedDict):
+    value: str
+    label: str
+    width: int
+    height: int
+
+
+_ASPECT_OPTIONS: Final[tuple[_Aspect, ...]] = (
     {"value": "portrait", "label": "原生直式 9:16", "width": 768, "height": 1344},
     {"value": "landscape", "label": "原生橫式 16:9", "width": 1344, "height": 768},
     {"value": "square", "label": "原生方形 1:1", "width": 992, "height": 992},
@@ -97,6 +105,7 @@ _ASPECT_OPTIONS: Final = (
     {"value": "landscape-preview", "label": "預覽橫式 16:9", "width": 864, "height": 480},
     {"value": "square-preview", "label": "預覽方形 1:1", "width": 640, "height": 640},
 )
+ASPECT_VALUES: Final = tuple(option["value"] for option in _ASPECT_OPTIONS)
 
 _ACCELERATION_FIELDS: Final = [
     {"value": "stock", "label": "Stock · 官方 20 步"},
@@ -382,7 +391,7 @@ class MiniMaxH3ProductError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise MiniMaxH3ProductError(code, message)
 
 
@@ -599,7 +608,7 @@ def compile_product_prompt(
         aspect = _exact_option(
             settings,
             "aspect",
-            tuple(option["value"] for option in _ASPECT_OPTIONS),
+            ASPECT_VALUES,
         )
         prompt = _section_prompt(
             settings,
@@ -620,7 +629,7 @@ def compile_product_prompt(
         aspect = _exact_option(
             settings,
             "aspect",
-            tuple(option["value"] for option in _ASPECT_OPTIONS),
+            ASPECT_VALUES,
         )
         body = _section_prompt(
             settings,
@@ -647,7 +656,7 @@ def compile_product_prompt(
         aspect = _exact_option(
             settings,
             "aspect",
-            tuple(option["value"] for option in _ASPECT_OPTIONS),
+            ASPECT_VALUES,
         )
         prompt = _section_prompt(
             settings,
@@ -687,7 +696,7 @@ def compile_product_prompt(
     composed = f"{guardrail}\n\nMotion: {motion}.\n\nScene and audio: {description}"
 
     expected_slot = variant.server_bound_uploads[0]
-    allowed_upload_sets = ({expected_slot},)
+    allowed_upload_sets: tuple[set[str], ...] = ({expected_slot},)
     if feature_id == "h3-image-video":
         allowed_upload_sets = ({expected_slot}, {expected_slot, "last_frame"})
     if set(uploads) not in allowed_upload_sets:

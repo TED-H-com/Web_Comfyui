@@ -68,7 +68,7 @@ def test_cli_uses_explicit_receipt_root_and_suppresses_helper_output(context, ca
 
 def _admission_blocks():
     tree = ast.parse((ROOT / 'webui/server.py').read_text())
-    function = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == '_generate_result')
+    function = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == '_generate_staged_result')
     blocks = [n for n in ast.walk(function) if isinstance(n, ast.With)
               and any(isinstance(x.context_expr, ast.Call) and isinstance(x.context_expr.func, ast.Name)
                       and x.context_expr.func.id == 'prompt_admission' for x in n.items)]

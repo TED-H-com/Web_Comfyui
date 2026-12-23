@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Mapping, Sequence
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "webui"))
@@ -168,7 +168,7 @@ class RunnerError(RuntimeError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise RunnerError(code, message)
 
 
@@ -539,7 +539,10 @@ def sanitized_graph_summary(
     action: str = "dry_run",
 ) -> dict[str, object]:
     prompt = str(request["prompt"])
-    width, height = request["resolution"]  # type: ignore[misc]
+    resolution = request["resolution"]
+    if not isinstance(resolution, (list, tuple)) or len(resolution) != 2:
+        _fail("resolution_invalid", "Expected width and height.")
+    width, height = resolution
     frames = native.DURATION_PROFILES[str(request["profile"])]
     classes: dict[str, int] = {}
     for node in graph.values():
@@ -621,14 +624,14 @@ def _proc_socket_address(encoded: str, *, ipv6: bool) -> ipaddress.IPv4Address |
         raise RunnerError("listener_status_invalid", "Local socket status is invalid.") from error
 
 
-def _listening_addresses(path: Path, *, port: int, ipv6: bool) -> list[ipaddress._BaseAddress]:
+def _listening_addresses(path: Path, *, port: int, ipv6: bool) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     try:
         lines = path.read_text(encoding="ascii").splitlines()
     except FileNotFoundError:
         return []
     except OSError as error:
         raise RunnerError("listener_status_unavailable", "Local socket status is unavailable.") from error
-    addresses: list[ipaddress._BaseAddress] = []
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for line in lines[1:]:
         fields = line.split()
         if len(fields) < 4 or fields[3] != "0A":
@@ -655,7 +658,8 @@ def verify_loopback_listener(
 
     normalized = validate_loopback_url(base_url)
     parsed = urllib.parse.urlsplit(normalized)
-    assert parsed.port is not None
+    if parsed.port is None or not parsed.hostname:
+        _fail("comfy_url_invalid", "ComfyUI URL is invalid.")
     addresses = _listening_addresses(tcp_path, port=parsed.port, ipv6=False)
     addresses.extend(_listening_addresses(tcp6_path, port=parsed.port, ipv6=True))
     if not addresses:
@@ -1630,7 +1634,6 @@ def require_gpu_headroom(snapshot: GpuSnapshot) -> None:
 
 
 def _is_cancelled(cancel_file: str | None) -> bool:
-    global _INTERRUPTED
     if _INTERRUPTED:
         return True
     if not cancel_file:
@@ -1692,7 +1695,7 @@ def wait_for_comfy_queue_idle(
     while True:
         try:
             queue = http(base_url, "/queue", timeout=5.0)
-        except RunnerError as error:
+        except RunnerError:
             # After an owned prompt has been submitted, a transient loopback
             # outage is not proof that the prompt stopped.  The unbounded
             # lifecycle mode keeps the shared GPU flock until ComfyUI comes
@@ -2008,9 +2011,9 @@ def probe_output(
     if video.get("codec_name") != "h264" or "mp4" not in format_names:
         _fail("video_codec_invalid", "H3 output must be H.264 in an MP4 container.")
     try:
-        width = int(video.get("width"))
-        height = int(video.get("height"))
-    except (TypeError, ValueError) as error:
+        width = int(video["width"])
+        height = int(video["height"])
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise RunnerError("video_dimensions_invalid", "H3 output dimensions are invalid.") from error
     if (width, height) != resolution:
         _fail("video_dimensions_invalid", "H3 output dimensions do not match the requested profile.")
@@ -2068,7 +2071,9 @@ def read_completed_receipt(state_root: Path, spec: Mapping[str, Any]) -> Mapping
     }
     if not isinstance(payload, dict) or set(payload) != required:
         _fail("receipt_invalid", "Runner receipt schema is invalid.")
-    request = spec.get("request") if isinstance(spec.get("request"), dict) else {}
+    request = spec.get("request")
+    if not isinstance(request, dict):
+        request = {}
     orientation = request.get("orientation")
     profile = request.get("profile")
     if orientation not in ORIENTATIONS or profile not in native.DURATION_PROFILES:
@@ -2265,6 +2270,14 @@ def _validate_worker_spec(payload: object, *, expected_state_root: Path, token: 
         "output_prefix",
     }:
         _fail("worker_spec_invalid", "Worker request is invalid.")
+    if (
+        not isinstance(payload["comfy_url"], str)
+        or not isinstance(request["prompt"], str)
+        or not isinstance(request["orientation"], str)
+        or not isinstance(request["profile"], str)
+        or type(request["seed"]) is not int
+    ):
+        _fail("worker_spec_invalid", "Worker input types are invalid.")
     if request.get("mode") != "t2v" or request.get("orientation") not in ORIENTATIONS:
         _fail("worker_spec_invalid", "Worker request left the T2V lane.")
     if request.get("profile") not in native.DURATION_PROFILES:
@@ -2291,12 +2304,12 @@ def _validate_worker_spec(payload: object, *, expected_state_root: Path, token: 
     for key in ("comfy_dir", "models_dir", "output_dir", "authorization_record"):
         if not isinstance(payload.get(key), str) or not os.path.isabs(payload[key]):
             _fail("worker_spec_invalid", "Worker path is invalid.")
-    validate_loopback_url(payload.get("comfy_url"))
+    validate_loopback_url(payload["comfy_url"])
     built_request, graph = build_t2v_request(
-        prompt=request.get("prompt"),
-        orientation=request.get("orientation"),
-        profile=request.get("profile"),
-        seed=request.get("seed"),
+        prompt=request["prompt"],
+        orientation=request["orientation"],
+        profile=request["profile"],
+        seed=request["seed"],
         run_id=run_id,
     )
     if built_request["output_prefix"] != request["output_prefix"] or _sha256_json(graph) != payload["graph_sha256"]:
@@ -2653,7 +2666,7 @@ def execute_via_gpu_queue(
     terminal_status = "failed"
     terminal_cancel_action: str | None = None
     cancellation_requested = False
-    previous_handlers: dict[int, Any] = {}
+    previous_handlers: dict[signal.Signals, Any] = {}
 
     def request_worker_cancellation(*, error_code: str, status: str) -> None:
         nonlocal cancellation_requested, terminal_code, terminal_status
@@ -2685,10 +2698,8 @@ def execute_via_gpu_queue(
             return 2
         for signum in (signal.SIGINT, signal.SIGTERM):
             try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, relay_signal)
+                previous_handlers[signum] = signal.signal(signum, relay_signal)
             except ValueError:
-                previous_handlers.clear()
                 break
         queue_process = popen(
             gpu_queue_command(queue_script, spec_path),
@@ -2819,11 +2830,12 @@ def run(argv: Sequence[str] | None = None) -> int:
             seed=seed,
             run_id=run_id,
         )
-        summary = sanitized_graph_summary(request=request, graph=graph, run_id=run_id)
         if not args.execute:
+            summary = sanitized_graph_summary(request=request, graph=graph, run_id=run_id)
             print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
             return 0
 
+        graph_sha256 = _sha256_json(graph)
         state_root = _ensure_private_directory(args.state_dir)
         comfy_dir = Path(args.comfy_dir).expanduser().resolve(strict=False)
         models_dir = Path(args.models_dir).expanduser() if args.models_dir else comfy_dir / "models"
@@ -2853,7 +2865,7 @@ def run(argv: Sequence[str] | None = None) -> int:
                 "seed": request["seed"],
                 "output_prefix": request["output_prefix"],
             },
-            "graph_sha256": summary["graph"]["sha256"],
+            "graph_sha256": graph_sha256,
             "prompt_id": prompt_id,
             "comfy_url": validate_loopback_url(args.comfy_url),
             "comfy_dir": str(comfy_dir),
@@ -2866,7 +2878,7 @@ def run(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({
             "status": "queued",
             "run_id": run_id,
-            "graph_sha256": summary["graph"]["sha256"],
+            "graph_sha256": graph_sha256,
             "receipt": str(_receipt_path(state_root, run_id)),
         }))
         return execute_via_gpu_queue(

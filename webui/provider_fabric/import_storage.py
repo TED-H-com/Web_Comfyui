@@ -20,7 +20,9 @@ directories are HMAC-derived and stage identifiers are server-random.
 from __future__ import annotations
 
 import base64
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -183,6 +185,31 @@ class StagedImport:
     bundle: ClipModeImportBundle = field(repr=False, compare=False)
     token: str = field(repr=False, compare=False)
     source: bytes = field(repr=False, compare=False)
+
+    @classmethod
+    def _from_validated_payload(
+        cls, payload: dict[str, Any], bundle: ClipModeImportBundle, token: str, source: bytes
+    ) -> StagedImport:
+        return cls(
+            stage_id=payload["stage_id"],
+            account_id=payload["account_id"],
+            owner_binding=payload["owner_binding"],
+            content_type=payload["content_type"],
+            byte_size=payload["byte_size"],
+            source_sha256=payload["source_sha256"],
+            manifest_sha256=payload["manifest_sha256"],
+            semantic_sha256=payload["semantic_sha256"],
+            source_schema=payload["source_schema"],
+            source_schema_version=payload["source_schema_version"],
+            provider_scope=payload["provider_scope"],
+            export_id=payload["export_id"],
+            exported_at=payload["exported_at"],
+            created_at=payload["created_at"],
+            expires_at=payload["expires_at"],
+            bundle=bundle,
+            token=token,
+            source=source,
+        )
 
     def to_public_dict(self) -> dict[str, Any]:
         """Return only non-authorizing review metadata.
@@ -1470,7 +1497,7 @@ class PrivateImportStageStore:
                 self._authorize_account(owner_user_id, account_id)
                 now = int(self._clock())
                 stage_id = f"stage_{secrets.token_hex(16)}"
-                payload = {
+                payload: dict[str, Any] = {
                     "type": STAGE_TOKEN_TYPE,
                     "schema_version": STAGE_SCHEMA_VERSION,
                     "stage_id": stage_id,
@@ -1559,16 +1586,7 @@ class PrivateImportStageStore:
             finally:
                 os.close(stages_fd)
                 os.close(owner_fd)
-        return StagedImport(bundle=bundle, token=token, source=source, **{
-            key: payload[key]
-            for key in (
-                "stage_id", "account_id", "owner_binding", "content_type",
-                "byte_size", "source_sha256", "manifest_sha256",
-                "semantic_sha256", "source_schema", "source_schema_version",
-                "provider_scope", "export_id", "exported_at", "created_at",
-                "expires_at",
-            )
-        })
+        return StagedImport._from_validated_payload(payload, bundle, token, source)
 
     def _load_stage_locked(
         self,
@@ -1648,16 +1666,7 @@ class PrivateImportStageStore:
             # mutable grant after full source validation so a revoke during the
             # parser cannot disclose the stage or authorize its deletion.
             self._authorize_account(owner_user_id, account_id)
-            return StagedImport(bundle=bundle, token=token, source=source, **{
-                key: payload[key]
-                for key in (
-                    "stage_id", "account_id", "owner_binding", "content_type",
-                    "byte_size", "source_sha256", "manifest_sha256",
-                    "semantic_sha256", "source_schema",
-                    "source_schema_version", "provider_scope", "export_id",
-                    "exported_at", "created_at", "expires_at",
-                )
-            })
+            return StagedImport._from_validated_payload(payload, bundle, token, source)
         finally:
             os.close(stages_fd)
             os.close(owner_fd)

@@ -36,12 +36,12 @@ def sha256(path: Path) -> str:
 def git_value(path: Path, *args: str) -> str | None:
     try:
         result = subprocess.run(
-            ["git", "-C", str(path), *args],
+            ["git", "-C", str(path), *args], timeout=30,
             check=True,
             capture_output=True,
             text=True,
         )
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout.strip()
 
@@ -457,7 +457,7 @@ def python_module_available(python: Path, module: str) -> bool:
         "print(json.dumps({'available': spec is not None}))\n"
     )
     completed = subprocess.run(
-        [str(python), "-c", probe, module],
+        [str(python), "-c", probe, module], timeout=30,
         check=True,
         capture_output=True,
         text=True,
@@ -736,17 +736,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         try:
             completed = subprocess.run(
-                [str(comfy_python), "-c", package_probe, package["distribution"]],
+                [str(comfy_python), "-c", package_probe, package["distribution"]], timeout=30,
                 check=True,
                 capture_output=True,
                 text=True,
             )
             package_metadata = json.loads(completed.stdout)
+            if not isinstance(package_metadata, dict) or not isinstance(package_metadata.get("version"), str):
+                raise ValueError("invalid package metadata")
             version = package_metadata["version"]
         except (
             OSError,
-            subprocess.CalledProcessError,
-            json.JSONDecodeError,
+            subprocess.SubprocessError,
+            ValueError,
             KeyError,
         ):
             result(checks, "python_package", package["id"], "missing", required, package["distribution"])
@@ -799,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             available = python_module_available(comfy_python, module)
-        except (OSError, subprocess.CalledProcessError, json.JSONDecodeError, ValueError) as exc:
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError) as exc:
             result(
                 checks,
                 "runtime_capability",

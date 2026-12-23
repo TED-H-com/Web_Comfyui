@@ -1,16 +1,14 @@
 """Snapshot-only adversarial checks of new code; no provider or live DB access."""
 import ast
-from contextlib import contextmanager
 import fcntl
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sqlite3
-import sys
 from types import SimpleNamespace
 import pytest
-from test_review2_original_r35 import CANDIDATE, rig, allocated, job, uid, Crash, BridgeError, encoded
+from test_review2_original_r35 import CANDIDATE, rig as rig, allocated, job, uid, Crash, BridgeError, encoded
 from scripts.colab_lease_sweeper import sweep
 
 

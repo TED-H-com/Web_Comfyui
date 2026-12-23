@@ -631,3 +631,26 @@ def test_each_sweeper_run_gets_a_new_id_even_at_equal_time(setup_service):
     first = s._sweeper_run_id(); assert first is not None
     assert sweeper.sweep(s.root, bridge=object(), clock=clock)
     second = s._sweeper_run_id(); assert second is not None and second != first
+
+
+def test_pipeline_inventory_backoff_recovers_without_replaying_or_logging_identity(caplog):
+    from compute_execution import PipelineExecution
+    from unittest.mock import Mock
+
+    execution = object.__new__(PipelineExecution)
+    execution.engine = Mock()
+    execution._wake = Mock()
+    first = {"owner": "private-user", "pipeline_id": "private-first"}
+    second = {**first, "pipeline_id": "private-second"}
+    failure = OSError("sensitive details")
+    execution.engine.work_items.side_effect = [failure] * 6 + [[first, second], [first], [], failure]
+    execution.engine.tick.side_effect = [failure, None, failure]
+    execution._wake.wait.side_effect = [False] * 9 + [KeyboardInterrupt]
+    with pytest.raises(KeyboardInterrupt):
+        execution._loop()
+    assert [call.args[0] for call in execution._wake.wait.call_args_list] == [5,10,20,40,60,60,5,5,5,5]
+    assert [call.args[1] for call in execution.engine.tick.call_args_list] == [
+        "private-first", "private-second", "private-first"]
+    assert caplog.text.count("Pipeline inventory unavailable") == 2
+    assert caplog.text.count("Pipeline reconciliation deferred") == 1
+    assert "private-" not in caplog.text and "sensitive details" not in caplog.text

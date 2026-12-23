@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import hashlib
 import os
 import sqlite3
@@ -83,6 +88,20 @@ submission_id,render_receipt_json,render_receipt_hash,screening_receipt_sha256,l
 created_at,updated_at"""
 
 
+CLAIM_FIELDS = (
+    "request_id",
+    "lease_token",
+    "payload_hash",
+    "generation_key",
+    "scene_pack_hash",
+    "render_plan_hash",
+    "release_sha256",
+    "variation_index",
+    "seed",
+    "prompt_id",
+)
+
+
 class RenderJournal:
     def __init__(self, database_path: Path) -> None:
         if not database_path.is_absolute() or "\x00" in os.fspath(database_path):
@@ -129,18 +148,18 @@ class RenderJournal:
             close_descriptors(descriptors)
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
-        try:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=FULL")
-        except BaseException:
-            connection.close()
-            raise
-        os.chmod(self.path, 0o600)
-        return connection
+        def open_connection() -> sqlite3.Connection:
+            connection = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+            with close_on_error(connection):
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys=ON")
+                connection.execute("PRAGMA busy_timeout=5000")
+                ensure_wal(connection)
+                connection.execute("PRAGMA synchronous=FULL")
+                os.chmod(self.path, 0o600)
+                return connection
+
+        return connect_with_retry(open_connection, timeout_seconds=5.0)
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -224,6 +243,14 @@ class RenderJournal:
                 f"SELECT {SELECT_COLUMNS} FROM render_attempts WHERE job_id=?", (job_id,)
             ).fetchone()
         return self._row(row)
+
+    def reload(self, previous: Attempt) -> Attempt:
+        current = self.get(previous.job_id)
+        if current is None or current.job_id != previous.job_id or any(
+            getattr(current, key) != getattr(previous, key) for key in CLAIM_FIELDS
+        ):
+            fail("journal_identity_conflict", "Render identity changed during recovery", definite_pre_submit=False)
+        return current
 
     def cleanup_ready(self) -> tuple[Attempt, ...]:
         return self._states(("uploaded",))
@@ -322,21 +349,7 @@ class RenderJournal:
                     (job_id, *values, now, now),
                 )
             else:
-                actual = tuple(
-                    existing[key]
-                    for key in (
-                        "request_id",
-                        "lease_token",
-                        "payload_hash",
-                        "generation_key",
-                        "scene_pack_hash",
-                        "render_plan_hash",
-                        "release_sha256",
-                        "variation_index",
-                        "seed",
-                        "prompt_id",
-                    )
-                )
+                actual = tuple(existing[key] for key in CLAIM_FIELDS)
                 if actual != values:
                     fail("journal_identity_conflict", "Existing render identity does not match claim")
             row = connection.execute(

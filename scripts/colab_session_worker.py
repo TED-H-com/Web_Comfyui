@@ -12,7 +12,18 @@ import re
 from pathlib import Path
 from types import MappingProxyType
 sys.path.insert(0,str(Path(__file__).resolve().parent/'runner'))
-from native_runner import *
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import time
+
+from native_runner import (
+    assemble_private_model, atomic, bootstrap,
+    compile_request, dependency_probe, file_hash, local_request, output_check,
+    valid_file,
+)
 try:from colab_session_inputs import validate_native_manifest, bindings
 except ImportError:from scripts.colab_session_inputs import validate_native_manifest, bindings
 try:from colab_session_diagnostics import failure_diagnostics, sanitize_diagnostics, atomic_status, plan_id, COMMANDS, command_label, stderr_excerpt, failing_distribution, system_python
@@ -80,7 +91,7 @@ def bootstrap_session(session,selected=None):
         progress['system_python']=system_python()
         progress.update(disk_free_gib=round(shutil.disk_usage(session).free/1024**3,2),python_version='.'.join(map(str,sys.version_info[:3])))
         stage('gpu_verify')
-        raw=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'],text=True).strip()
+        raw=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'], timeout=15,text=True).strip()
         name,memory=verify_gpu(raw)
         progress.update(gpu_name=name,vram_mib=memory,gpu='H100' if 'H100' in name else 'A100' if 'A100' in name else 'G4');publish()
         stage('plan_validation')
@@ -104,7 +115,7 @@ def bootstrap_session(session,selected=None):
                 if valid_file(source,model) and not target.exists():
                     target.parent.mkdir(parents=True,exist_ok=True);os.link(source,target)
             phase={'downloaded':False}
-            def native_stage(value):
+            def native_stage(value, plan=plan, cache=cache, phase=phase):
                 if value=='model_download':
                     prepare_supplement(plan,cache,run,stage)
                     stage('import_ready')
@@ -112,7 +123,7 @@ def bootstrap_session(session,selected=None):
                     phase['downloaded']=True;stage('model_download')
                 elif value in COMMANDS:stage(value)
                 else:stage('runtime_lock' if phase['downloaded'] else 'disk_check')
-            def run(args,**kw):
+            def run(args, *, plan=plan, cache=cache, **kw):
                 if args[0]=='git':stage('node_checkout' if 'custom_nodes' in str(args) else 'core_checkout')
                 elif command_label(args):stage('python_provision' if command_label(args)=='venv_create' else command_label(args))
                 def execute(argv,**options):
@@ -123,7 +134,8 @@ def bootstrap_session(session,selected=None):
                     with tempfile.TemporaryFile(mode='w+b') as err:
                         options['stderr']=err
                         try:
-                            result=subprocess.run(argv,**options)
+                            options.setdefault('timeout', 1800)
+                            result = subprocess.run(argv, check=options.pop('check', False), **options)
                             if Path(argv[0])==cache/'venv/bin/python' and argv[1:3]==['-I','-c'] and 'sys.version_info' in argv[3]:
                                 version=result.stdout.strip()
                                 if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+',version):
@@ -284,7 +296,7 @@ def run_native(root,manifest_sha256,session):
     save('running')
     try:
         guard()
-        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'],text=True).strip()
+        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'], timeout=15,text=True).strip()
         verify_gpu(gpu)
         core,python=prepared(bundle,session);source_cache=core.parent;guard()
         cache=cache_view(root,session,core.parent)
@@ -338,7 +350,7 @@ def run_native(root,manifest_sha256,session):
                         current.update(node_id=message[1].get('node_id'),node_class=message[1].get('node_type'),error_code='node_execution_failed')
                 raise RuntimeError('Native graph failed; no fallback')
             if entry and entry.get('status',{}).get('completed'):break
-            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'],text=True).splitlines()[0]))
+            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'], timeout=15,text=True).splitlines()[0]))
             except (ValueError,subprocess.SubprocessError):pass
             time.sleep(1)
         artifacts=[]
@@ -366,8 +378,8 @@ def run_native(root,manifest_sha256,session):
         private['startup_tail']=log_tail(startup_log) or private.get('startup_tail','')
         if getattr(error,'error_code',None) in {'python_mismatch','node_import_failed'}:
             save('failed',done=True,diagnostics=session_failure_diagnostics(error,'runtime_lock'),private_dependency_diagnostics=private_diagnostics(private),message='遠端環境缺少必要元件，尚未開始生成');return 1
-        try:from .remote_job import failure_diagnostics, sanitize_diagnostics
-        except ImportError:from remote_job import failure_diagnostics, sanitize_diagnostics
+        try:from .remote_job import failure_diagnostics
+        except ImportError:from remote_job import failure_diagnostics
         diagnostic={**failure_diagnostics(error,current['stage']),**current,**getattr(error,'native_diagnostics',{})}
         if proc is not None and current['stage'] in {'node_start','execute'} and proc.poll() is not None:diagnostic['exit_code']=proc.poll()
         diagnostic.setdefault('error_code','output_contract_failed' if current['stage']=='ffprobe' else 'stage_failed')

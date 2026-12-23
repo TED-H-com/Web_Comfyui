@@ -143,6 +143,11 @@ def _read_upload_name_key(path: Path) -> bytes:
 
 def load_or_create_upload_name_key(path: Path) -> bytes:
     path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    parent = path.parent.resolve(strict=True)
+    if not parent.is_dir():
+        raise RuntimeError(_UPLOAD_NAME_KEY_ERROR)
+    path = parent / path.name
     try:
         os.lstat(path)
     except FileNotFoundError:

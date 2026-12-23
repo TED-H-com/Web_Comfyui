@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -17,6 +19,7 @@ import traceback
 import uuid
 from pathlib import Path
 
+from . import tasks
 from .config import (
     WEBUI_ROOT,
     Settings,
@@ -307,7 +310,6 @@ class OrchestratorWorker:
         self.stop_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.worker_id = f"castle-web-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-        self.lock_file = None
         self._systemd_run_scope_available_cache: bool | None = None
         self._review_check_after = 0.0
         self._review_fingerprints: dict[str, str] = {}
@@ -324,14 +326,12 @@ class OrchestratorWorker:
         self.stop_event.set()
 
     def run(self) -> None:
-        self.lock_file = self.settings.lock_path.open("w")
-        try:
-            fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("Castle orchestrator worker not started: lock is held", flush=True)
-            self.lock_file.close()
-            return
-        try:
+        with self.settings.lock_path.open("a") as lock_file:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("Castle orchestrator worker not started: lock is held", flush=True)
+                return
             print(f"Castle orchestrator worker started ({self.worker_id})", flush=True)
             recovery_required = True
             while not self.stop_event.is_set():
@@ -354,12 +354,6 @@ class OrchestratorWorker:
                     )
                     traceback.print_exc()
                     self.stop_event.wait(max(0.2, self.settings.worker_interval))
-        finally:
-            try:
-                fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            self.lock_file.close()
 
     def recover_incomplete(self) -> None:
         self._adopt_started_files()
@@ -757,6 +751,7 @@ class OrchestratorWorker:
             if path is not None:
                 if not path.is_file() or sha256_file(path) != content_hash:
                     raise ValueError(f"binding {field} artifact bytes do not match content hash")
+            value: object
             if selector == "artifact_ref":
                 if path is None:
                     raise ValueError(f"binding {field} artifact_ref requires a file artifact")
@@ -1026,10 +1021,10 @@ class OrchestratorWorker:
                 ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--", "/bin/true"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                check=False,
+                check=False, timeout=5,
             )
             available = probe.returncode == 0
-        except Exception:
+        except (OSError, subprocess.TimeoutExpired):
             available = False
         if not available:
             print("Castle orchestrator worker: systemd-run scope probe failed; using plain detached task spawn", flush=True)
@@ -1132,7 +1127,9 @@ class OrchestratorWorker:
             with connect(self.settings) as conn:
                 ensure_review_after_commit = False
                 with transaction(conn):
-                    outputs = sentinel.get("outputs") if isinstance(sentinel.get("outputs"), list) else []
+                    outputs = sentinel.get("outputs")
+                    if not isinstance(outputs, list):
+                        outputs = []
                     committed = commit_task_outputs(
                         conn,
                         run_id=task["run_id"],
@@ -1200,6 +1197,10 @@ class OrchestratorWorker:
                 if ensure_review_after_commit:
                     review_result = ensure_reel_review(
                         conn, task["run_id"], self.settings)
+            try:
+                tasks.attach_output_provenance(task["task_type"], json_loads(task["input_json"], {}), outputs)
+            except Exception as error:
+                print(f"output provenance failed: {type(error).__name__}", flush=True)
             if review_result is not None:
                 self._maybe_trigger_reel_review_sync(
                     task["run_id"], review_result)
@@ -1481,7 +1482,9 @@ class OrchestratorWorker:
 
     def _apply_post_adoption_gate_states(self, conn: sqlite3.Connection, task: dict, artifacts: list[dict]) -> None:
         for artifact in artifacts:
-            metadata = artifact.get("metadata") if isinstance(artifact.get("metadata"), dict) else {}
+            metadata = artifact.get("metadata")
+            if not isinstance(metadata, dict):
+                metadata = {}
             if metadata.get("workflow") != "castle.reel_qc" or metadata.get("role") != "qc":
                 continue
             verdict = str(metadata.get("verdict") or "").upper()

@@ -27,7 +27,7 @@ import time
 import uuid
 
 logger = logging.getLogger(__name__)
-_unreadable_job_ids = set()
+_unreadable_job_ids: set[tuple[str, object]] = set()
 _unreadable_job_ids_lock = threading.Lock()
 
 def _safe_warning(message, *args):
@@ -107,9 +107,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def private_write(path, data):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+def private_write(path, data, *, root):
+    from safe_paths import contained_entry
+    try:
+        path = Path(contained_entry(root, path))
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temporary = Path(contained_entry(root, path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")))
+    except ValueError as error:
+        raise PermissionError(str(error)) from error
     fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -136,17 +141,25 @@ def validate_media(path, timeout=30):
     probe = shutil.which("ffprobe")
     if not probe:
         raise ColabError("下載影音成果需要本機安裝 ffmpeg／ffprobe")
-    result = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(path)], capture_output=True, timeout=timeout)
     try:
+        result = subprocess.run(
+            [probe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(path)],
+            capture_output=True, timeout=timeout, check=False,
+        )
         if result.returncode or len(result.stdout) > 128 * 1024:
             raise ValueError()
         info = json.loads(result.stdout)
         duration = float(info["format"]["duration"])
         kind = "video" if path.suffix.lower() in {".mp4", ".mov", ".webm"} else "audio"
-        if not math.isfinite(duration) or duration <= 0 or not any(stream.get("codec_type") == kind for stream in info["streams"]):
+        streams = info["streams"]
+        if not isinstance(streams, list) or not all(isinstance(item, dict) for item in streams):
+            raise ValueError()
+        if not math.isfinite(duration) or duration <= 0 or not any(stream.get("codec_type") == kind for stream in streams):
             raise ValueError()
         return {"kind": kind, "duration": duration}
-    except (ValueError, KeyError, TypeError) as error:
+    except (OSError, subprocess.TimeoutExpired):
+        raise ColabError("影音檢查失敗或超時") from None
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError) as error:
         raise ColabError("下載成果沒有有效的影音串流") from error
 
 
@@ -161,6 +174,7 @@ class Bridge:
     def __call__(self, op, account_dir, **values):
         if not self.installed:
             raise BridgeError("not_installed")
+        from scripts.colab_bridge import MUTATING_REMOTE
         rpc_budget=values.pop("_timeout_seconds",None)
         request = {"op": op, "account_dir": str(account_dir), **values}
         # No credential discovery from ambient application environments.
@@ -169,25 +183,37 @@ class Bridge:
         try:
             response = subprocess.run(
                 [self.python, str(ROOT / "scripts/colab_bridge.py")],
-                input=encoded(request), capture_output=True, text=True, env=env,
+                input=encoded(request), capture_output=True, text=True, env=env, check=False,
                 timeout=min(rpc_budget,150 if op in {"upload","download"} else 75) if type(rpc_budget) in (int,float) and rpc_budget>0 else 150 if op in {"upload", "download"} else 75,
             )
             if len(response.stdout) > 2 * 1024 * 1024:
-                raise BridgeError()
+                raise ValueError("oversized bridge response")
             payload = json.loads(response.stdout)
-            if response.returncode or not payload.get("ok"):
-                error = payload.get("error") or {}
-                raise BridgeError(str(error.get("code", "bridge_unavailable")), bool(error.get("ambiguous")), error.get("diagnostics"), error.get("private_diagnostics"))
+            if not isinstance(payload, dict) or type(payload.get("ok")) is not bool:
+                raise ValueError("invalid bridge response")
+            if payload["ok"] is False:
+                failure = payload.get("error")
+                if not isinstance(failure, dict) or not isinstance(failure.get("code"), str):
+                    raise ValueError("invalid bridge failure")
+                ambiguous = failure.get("ambiguous", op in MUTATING_REMOTE)
+                if type(ambiguous) is not bool:
+                    raise ValueError("invalid dispatch status")
+                raise BridgeError(failure["code"], ambiguous, failure.get("diagnostics"), failure.get("private_diagnostics"))
+            if response.returncode or not isinstance(payload.get("result"), dict):
+                raise ValueError("missing bridge result")
             return payload["result"]
         except subprocess.TimeoutExpired as error:
             from scripts.colab_transport_diagnostics import capture
             from scripts.colab_private_diagnostics import capture as private_capture
-            raise BridgeError("timeout", op in {"runtime_allocate", "remote_exec", "runtime_stop"}, capture(error), private_capture(error,op)) from None
-        except (OSError, KeyError, ValueError) as error:
-            if isinstance(error, BridgeError):
-                raise
+            raise BridgeError("timeout", op in MUTATING_REMOTE, capture(error), private_capture(error,op)) from None
+        except BridgeError:
+            raise
+        except (ValueError, RecursionError) as error:
             from scripts.colab_private_diagnostics import capture
-            raise BridgeError(private_diagnostics=capture(error,op)) from None
+            raise BridgeError(ambiguous=op in MUTATING_REMOTE, private_diagnostics=capture(error, op)) from None
+        except OSError as error:
+            from scripts.colab_private_diagnostics import capture
+            raise BridgeError(private_diagnostics=capture(error, op)) from None
 
 
 class ColabService:
@@ -476,18 +502,13 @@ class ColabService:
 
     def submit(self, owner, body):
         self.account(owner, canonical_uuid(body.get("account_id")))
-        self.claim_request(owner,body["request_id"])
         with self.account_guard(body["account_id"]):
             return self._submit(owner, body)
 
     def _submit(self, owner, body, *, _native=None):
-        admission_deadline=time.monotonic()+8
-        self.account(owner,canonical_uuid(body.get("account_id")))
-        self.claim_request(owner,body["request_id"])
+        from colab_runner_pins import catalog_expected,require_match
         from scripts.colab_remote.remote_job import validate_manifest
 
-        if not self.bridge.installed:
-            raise BridgeError("not_installed")
         job_id = canonical_uuid(body.get("request_id"))
         account_id = canonical_uuid(body.get("account_id"))
         self.account(owner, account_id)
@@ -498,6 +519,16 @@ class ColabService:
             if existing["owner"] != owner or existing["request_hash"] != request_hash:
                 raise ColabError("同一請求識別碼不能用於不同內容")
             return self.public_job(json.loads(existing["state"]))
+        if _native is not None:
+            require_match([_native['bundle']])
+            self.sessions.require_shipped_for_admission(owner,_native['bundle'])
+        else:
+            catalog=self.root.parent/'compute-parity/bundles-r29'
+            if catalog_expected(catalog):require_match(self.sessions.approved_catalog_bundles())
+        admission_deadline=time.monotonic()+8
+        self.claim_request(owner,job_id)
+        if not self.bridge.installed:
+            raise BridgeError("not_installed")
         gpu = str(body.get("gpu", "L4"))
         if gpu not in GPU_TYPES:
             raise ColabError("不支援這個 GPU 選項")
@@ -576,7 +607,7 @@ class ColabService:
         with tempfile.TemporaryDirectory(prefix="preflight-", dir=self.root) as temporary:
             for name, raw in raw_files:
                 target = Path(temporary) / Path(name).name
-                private_write(target, raw)
+                private_write(target, raw, root=self.root)
                 if time.monotonic()>=admission_deadline:raise BridgeError("timeout")
                 validate_media(target,timeout=max(.001,admission_deadline-time.monotonic()))
         status,identity = self.admission_account(owner,account_id,admission_deadline)
@@ -601,9 +632,9 @@ class ColabService:
             staging.mkdir(mode=0o700, parents=True)
             os.chmod(staging, 0o700)
             for name, raw in raw_files:
-                private_write(staging / name, raw)
+                private_write(staging / name, raw, root=self.root)
             manifest_bytes = encoded(manifest).encode()
-            private_write(staging / "manifest.json", manifest_bytes)
+            private_write(staging / "manifest.json", manifest_bytes, root=self.root)
             state["manifest_sha256"] = digest(manifest_bytes)
             # A deployment cannot change partially uploaded worker code. Freeze
             # source bytes and transfer order with the original immutable job.
@@ -616,7 +647,7 @@ class ColabService:
                     raise ColabError("執行器來源不能是符號連結")
                 relative = "runner/" + path.relative_to(source).as_posix()
                 raw = path.read_bytes()
-                private_write(staging / relative, raw)
+                private_write(staging / relative, raw, root=self.root)
                 uploads.append({"path": relative, "size": len(raw), "sha256": digest(raw)})
             uploads.append({"path": "manifest.json", "size": len(manifest_bytes), "sha256": state["manifest_sha256"]})
             if _native is not None:
@@ -626,10 +657,11 @@ class ColabService:
             state["uploads"] = uploads
             from scripts.colab_watchdog import build_watchdog_code
             watchdog = build_watchdog_code(job_id, state["deadline_epoch"], state["manifest_sha256"]).encode()
-            private_write(staging / "watchdog.py", watchdog)
+            private_write(staging / "watchdog.py", watchdog, root=self.root)
             state["watchdog_sha256"] = digest(watchdog)
             with self.db() as db:
-                db.execute("BEGIN IMMEDIATE")
+                if _native is not None:self.sessions.begin_admission(db,owner,_native['bundle'])
+                else:db.execute("BEGIN IMMEDIATE")
                 duplicate = db.execute("SELECT owner,request_hash,state FROM jobs WHERE id=?", (job_id,)).fetchone()
                 if duplicate:
                     if duplicate["owner"] != owner or duplicate["request_hash"] != request_hash:
@@ -832,7 +864,7 @@ class ColabService:
                     _safe_warning('colab_worker_yield consecutive=%d', consecutive)
                     try:
                         sweep_run_id = self._sweeper_run_id()
-                        private_write(self.root / 'worker-yield.json', encoded({'yielded_at': self.clock(), 'sweep_run_id': sweep_run_id}).encode())
+                        private_write(self.root / 'worker-yield.json', encoded({'yielded_at': self.clock(), 'sweep_run_id': sweep_run_id}).encode(), root=self.root)
                     except Exception as error:
                         _safe_warning('colab_worker_yield_marker_failed exception=%s', type(error).__name__)
                     return
@@ -937,8 +969,6 @@ class ColabService:
             if state.get('cancel_requested'):
                 self.update(job_id,phase='cancelled',released=True)
                 return
-            with self.db() as db:
-                owner=db.execute('SELECT owner FROM jobs WHERE id=?',(job_id,)).fetchone()[0]
             if state.get('session_id'):
                 session=self.sessions.get(state['session_id'])
                 if session['phase']=='closed':
@@ -1149,7 +1179,8 @@ class ColabService:
                                 'max_log_bytes':max(prior.get('max_log_bytes',0),stats['log_bytes']),
                                 'previous_seen':bool(prior.get('previous_seen') or stats['previous_log_bytes'])}
                             db.execute('UPDATE work_sessions SET state=? WHERE id=?',(encoded(session),state['session_id']))
-                except Exception:pass
+                except Exception:
+                    _safe_warning("Colab private log accounting unavailable. Preserving the worker result.")
             status = report.get("status") or {}
             if status.get("job_id") != job_id or status.get("manifest_sha256") != state["manifest_sha256"]:
                 if report.get("worker_dead") or self.clock() >= state.get("launch_requested_at", state["created_at"]) + 120:
@@ -1258,7 +1289,8 @@ class ColabService:
                 if status.get('job_id')==state['id'] and status.get('manifest_sha256')==state.get('manifest_sha256'):
                     diagnostic=sanitize_diagnostics(status.get('diagnostics'))
                     if diagnostic:state=self.update(state['id'],remote_diagnostics=diagnostic,diagnostics_fetched_at=self.clock())
-            except Exception:pass  # Cleanup must still release the GPU on diagnostic read failure.
+            except Exception:
+                _safe_warning("Colab diagnostics unavailable. Continuing GPU release.")
         if not state.get("runtime_id"):
 
             runtime = self._call(state, "runtime_lookup", allocation_id=state["allocation_id"], gpu=state["gpu"])

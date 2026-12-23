@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from .contracts import digest,validate_bundle
 VERSION='runner-repin-r31-v1'
+REPIN_VERSION='runner-repin-v1.0.0'
 
 def semantic_digest(bundle):
     validate_bundle(bundle)
@@ -18,4 +19,4 @@ def sources(bundle):
     try:semantic=semantic_digest(bundle)
     except (ValueError,KeyError,TypeError):return {}
     return {row['source_bundle']:row for row in mapping['links'] if row['target_bundle']==bundle['bundle_sha256']
-            and row['case_id']==bundle['case_id'] and row['semantic_sha256']==semantic and row['version']==VERSION}
+            and row['case_id']==bundle['case_id'] and row['semantic_sha256']==semantic and row['version'] in (VERSION,REPIN_VERSION)}

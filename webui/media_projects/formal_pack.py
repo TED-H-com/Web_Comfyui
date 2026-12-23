@@ -62,7 +62,10 @@ def compile_formal_production_pack(
     entities_raw = proposal.get("entities")
     routes_raw = proposal.get("route_variants")
     shots_raw = proposal.get("shots")
-    if not all(isinstance(item, (Mapping, list)) for item in (project, entities_raw, routes_raw, shots_raw)):
+    if (
+        not isinstance(project, Mapping) or not isinstance(entities_raw, list)
+        or not isinstance(routes_raw, list) or not isinstance(shots_raw, list)
+    ):
         raise ValueError("production pack proposal shape is invalid")
     proposal_hash = proposal.get("proposal_hash")
     if (
@@ -91,6 +94,8 @@ def compile_formal_production_pack(
             else golden_id
         )
         provider_id = route.get("provider_id")
+        if not isinstance(provider_id, str):
+            raise ValueError("route provider is invalid")
         account_id = provider_accounts.get(provider_id)
         if (
             execution_basis not in {"quality_golden", "technical_compatibility"}
@@ -102,7 +107,9 @@ def compile_formal_production_pack(
         evidence[expected_evidence_id] = _evidence(
             expected_evidence_id, evidence_by_id
         )
-        route_id = route["route_variant_id"]
+        route_id = route.get("route_variant_id")
+        if not isinstance(route_id, str) or not route_id:
+            raise ValueError("route_variant_id is invalid")
         if route_id in route_by_id:
             raise ValueError("route_variant_id is duplicated")
         route_by_id[route_id] = {
@@ -132,15 +139,28 @@ def compile_formal_production_pack(
         route["provider_id"] != "local_comfy"
         for route in route_by_id.values()
     )
+    routes_for_character: dict[str, set[str]] = {}
+    for shot in shots_raw:
+        if not isinstance(shot, Mapping):
+            raise ValueError("shot must be an object")
+        characters = shot.get("character_ids")
+        eligible = shot.get("eligible_route_variant_ids")
+        if (
+            not isinstance(characters, list) or not isinstance(eligible, list)
+            or any(not isinstance(item, str) or item not in route_by_id for item in eligible)
+        ):
+            raise ValueError("shot routes or characters are invalid")
+        for subject in characters:
+            if not isinstance(subject, str):
+                raise ValueError("shot character is invalid")
+            routes_for_character.setdefault(subject, set()).update(eligible)
     entities = []
     for entity in entities_raw:
-        character_id = entity.get("entity_id")
+        if not isinstance(entity, Mapping) or not isinstance(entity.get("entity_id"), str):
+            raise ValueError("entity identifier is invalid")
+        character_id = entity["entity_id"]
         visual_class = entity.get("visual_class")
-        route_ids = {
-            route_id for shot in shots_raw if character_id in (shot.get("character_ids") or ())
-            for route_id in shot.get("eligible_route_variant_ids") or ()
-        }
-        allowed_routes = [route_by_id[route_id] for route_id in sorted(route_ids)]
+        allowed_routes = [route_by_id[key] for key in sorted(routes_for_character.get(character_id, set()))]
         providers = sorted({route["provider_id"] for route in allowed_routes})
         capabilities = sorted({route["capability"] for route in allowed_routes})
         record = rights_by_character.get(character_id)
@@ -191,17 +211,19 @@ def compile_formal_production_pack(
             "state_after": state, "shot_ids": [shot["shot_id"]],
         })
         route_ids = list(shot["eligible_route_variant_ids"])
-        capabilities = {route_by_id[item]["capability"] for item in route_ids}
-        if len(capabilities) != 1:
+        shot_capabilities = {route_by_id[item]["capability"] for item in route_ids}
+        if len(shot_capabilities) != 1:
             raise ValueError("shot routes disagree on capability")
         effects = []
         for effect in shot.get("sound_effects") or ():
             if not isinstance(effect, Mapping):
                 raise ValueError("sound effect request is invalid")
             version_id = effect.get("asset_version_id")
+            if not isinstance(version_id, str):
+                raise ValueError("sound effect version is invalid")
             binding = sound_effect_bindings.get(version_id) if isinstance(sound_effect_bindings, Mapping) else None
             if (
-                not isinstance(version_id, str) or not isinstance(binding, Mapping)
+                not isinstance(binding, Mapping)
                 or binding.get("asset_version_id") != version_id
                 or not isinstance(binding.get("sha256"), str)
                 or _HASH.fullmatch(binding["sha256"]) is None
@@ -222,14 +244,14 @@ def compile_formal_production_pack(
             "observable_action": shot["observable_action"], "camera": shot["camera"],
             "audio_intent": shot["audio_intent"],
             "entity_ids": list(shot["character_ids"]), "input_asset_ids": list(shot["input_asset_ids"]),
-            "required_capability": next(iter(capabilities)), "required_options": [],
+            "required_capability": next(iter(shot_capabilities)), "required_options": [],
             "eligible_visual_variant_ids": route_ids, "dialogue_mode": "none",
             "eligible_voice_variant_ids": [], "dialogue": [], "evidence_ids": [],
             "factual_claims": [], "state_phase": "during", "continuity_keys": locks,
             "continuity_values": {}, "negative": "No identity, wardrobe, voice, or visual-class drift.",
             **({"sound_effects": effects} if effects else {}),
         })
-    raw = {
+    raw: dict[str, Any] = {
         "version": "castle.production-pack.v1",
         "project": {
             "project_id": project_id, "title": project["title"], "premise": project["premise"],

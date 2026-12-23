@@ -1,5 +1,11 @@
 # 維護 GitHub Pages 互動說明
 
+v1.0.0：已驗證：原生 Linux 上的自動化 CPU 測試與瀏覽器測試。尚未驗證：WSL2，以及本版本在真實 GPU 上的完整執行。在後續版本說明更新之前，請將這兩項視為未驗證。
+
+Colab 託管 VOICE 為 Preview / 試演模式，尚未通過資格驗證；控制台已標示，僅管理員可使用，不會自行啟動。本機語音生成是一般功能，仍需安裝對應依賴。
+
+首頁、工具說明索引（`demo/#/about`）與互動示範（`demo/`）提供互連入口。歷史示範紀錄不等於本版本的完整 GPU 驗證。
+
 公開首頁：[專案介紹與安裝入口](https://ted-h-com.github.io/Web_Comfyui/)。互動示範：[https://ted-h-com.github.io/Web_Comfyui/demo/](https://ted-h-com.github.io/Web_Comfyui/demo/)。首頁與示範分開；`./demo/` 不是實際生成服務，真正使用請依 [安裝指南](installation.md) 設定自己的環境。
 
 示範頁使用真正的 `webui/static/index.html`、`app.js`、樣式與工作庫元件，保留本機 WebUI 的導覽、工具按鈕與表單。公開文件站與安裝後的 WebUI 都可用右上角 **繁中 / English** 切換介面語言。`webui/docs/docs.js` 提供靜態資料、封鎖 API 寫入；網站不連接本機 ComfyUI 或供應商。角色、素材與任務清單從空白開始，文件模式的合成登入狀態不建立真實帳戶。

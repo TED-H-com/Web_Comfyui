@@ -46,7 +46,7 @@
 
 本機是對照路線。目錄裡的每個工作流都在使用者自己的 ComfyUI 上跑。託管路線的執行時間估計來自使用者自己已完成的本機執行，或由擁有者輸入的估計；儲存庫不附帶測量資料。
 
-Google Colab 工作階段：每個已連接的 Google 帳號開一個工作階段（所選等級的 GPU，仍看 Colab 當時有沒有機器）。它用 `scripts/colab_session_overlays/` 裡釘選的獨立 CPython、覆疊與版本啟動環境，上傳輸入、執行工作、送心跳，並在閒置、故障上限或狀態遺失時關閉。Web 沒在跑時，`scripts/colab_lease_sweeper.py` 配合 systemd 使用者單元 `scripts/systemd/web-comfyui-colab-lease-sweeper.service` 與 `.timer`（每 5 分鐘）釋放租約。單元假設簽出位於 `~/Web_Comfyui`（Web 使用其 `.venv`），控制器虛擬環境位於 `~/.local/share/web-comfyui/colab-controller`；路徑不同時請編輯單元。狀態目錄採用 Web 的預設值，可用 `CASTLE_COLAB_ROOT` 覆寫。安裝方式見 [Colab](colab.md)。2026-11-13 已在 A100 工作階段完成真實帳號的舞蹈與影片替換。語音還不能用：語音環境在 Colab 上仍建置失敗，此儲存庫不附帶釘選的 VoxCPM wheel，語音環境以 `voice_env_mismatch` 失敗關閉。
+Google Colab 工作階段：每個已連接的 Google 帳號開一個工作階段（所選等級的 GPU，仍看 Colab 當時有沒有機器）。它用 `scripts/colab_session_overlays/` 裡釘選的獨立 CPython、覆疊與版本啟動環境，上傳輸入、執行工作、送心跳，並在閒置、故障上限或狀態遺失時關閉。Web 沒在跑時，`scripts/colab_lease_sweeper.py` 配合 systemd 使用者單元 `scripts/systemd/web-comfyui-colab-lease-sweeper.service` 與 `.timer`（每 5 分鐘）釋放租約。單元假設簽出位於 `~/Web_Comfyui`（Web 使用其 `.venv`），控制器虛擬環境位於 `~/.local/share/web-comfyui/colab-controller`；路徑不同時請編輯單元。狀態目錄採用 Web 的預設值，可用 `CASTLE_COLAB_ROOT` 覆寫。安裝方式見 [Colab](colab.md)。2026-11-13 已在 A100 工作階段完成真實帳號的舞蹈與影片替換。Colab 語音線是 **Preview / 試演模式**：僅管理員可用、不會自動選用、尚未通過驗證。語音環境在 Colab 上仍建置失敗，此儲存庫不附帶釘選的 VoxCPM wheel，語音環境以 `voice_env_mismatch` 失敗關閉。
 
 AutoIP：派送前向報價 API 取點數報價，完成後結算。2026-11-11 與 2026-11-12 已完成真實帳號的舞蹈生成。和本機的身份相似度依角色而異。七個媒體操作由 CI 的契約與合成測試覆蓋。
 

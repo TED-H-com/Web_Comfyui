@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import io
 import json
 import math
 import os
@@ -681,6 +680,14 @@ class OutputDownloadReceipt:
             "sha256": self.sha256,
             "content_type": self.content_type,
         }
+
+
+class AutoIPOutputReader(Protocol):
+    def poll_task(self, task_uuid: str, *, client_request_id: str) -> TaskReceipt: ...
+
+    def download_output_to_staging(
+        self, task_uuid: str, index: int, staging_root: Path
+    ) -> OutputDownloadReceipt: ...
 
 
 class AutoIPClient:

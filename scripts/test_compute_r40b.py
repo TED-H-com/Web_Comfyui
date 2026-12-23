@@ -1,8 +1,7 @@
 """Admission and transport boundaries; real locks, fake provider, no network."""
-import copy,json,threading,time,uuid
-from pathlib import Path
+import json,time,uuid
 import pytest
-from review_r38_fixture import rig,session,submit
+from review_r38_fixture import rig as rig,session,submit
 from colab_service import BridgeError
 from compute_parity.provisioning import admission_only,cap_exemptions,states
 from scripts.colab_rpc_transport import Budget,NotReady,scoped

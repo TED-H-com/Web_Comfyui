@@ -368,6 +368,7 @@ const vm = require('node:vm');
 const calls = [], listeners = {};
 const password = {type: 'password', value: 'synthetic-old-value', disabled: false};
 const app = {studios: [], features: [], guides: [], computeDemo: {
+  'POST /api/compute/preview text2img': {status: 200, body: {candidates: [{lane: 'local', eligible: false}], execution_started: false}},
   '/api/compute/capabilities': {status: 200, body: {features: [{id: 'synthetic-feature'}]}}
 }};
 const library = {items: []};
@@ -396,6 +397,18 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), context);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     assert.equal((await window.fetch('/api/generate', {method, body: 'synthetic-data'})).status, 405);
   }
+  const preview = {method: 'POST', body: JSON.stringify({request: {featureId: 'text2img'}})};
+  for (const input of ['/api/compute/preview', new Request('https://example.test/api/compute/preview', preview)]) {
+    const response = await window.fetch(input, typeof input === 'string' ? preview : undefined);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), app.computeDemo['POST /api/compute/preview text2img'].body);
+  }
+  for (const body of ['invalid', '{}', JSON.stringify({request: {featureId: 'unknown'}})]) {
+    assert.equal((await window.fetch('/api/compute/preview', {method: 'POST', body})).status, 405);
+  }
+  assert.equal((await window.fetch('https://external.example/api/compute/preview', preview)).status, 405);
+  assert.equal((await window.fetch('/api/compute/preview?unknown=1', preview)).status, 405);
+  assert.equal((await window.fetch('/api/compute/preview', {...preview, method: 'PUT'})).status, 405);
   assert.equal((await window.fetch(new Request('https://example.test/api/generate', {method: 'POST'}))).status, 405);
   assert.equal((await window.fetch('/api/unrecognized-private-api')).status, 404);
   assert.equal((await window.fetch('http://127.0.0.1:8188/object_info')).status, 405);
@@ -422,15 +435,17 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), context);
   assert.equal(prevented, true);
 })().catch(error => {console.error(error); process.exitCode = 1;});
 '''
-    result = subprocess.run(['node', '-e', script, str(source / 'webui/docs/docs.js')],
+    result = subprocess.run(['node', '-e', script, str(source / 'webui/docs/docs.js')], check=False,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
 
 
 def test_compute_demo_is_embedded_without_extra_native_requests(source, tmp_path):
-    from scripts.record_demo_compute import ENDPOINTS, validate
+    from scripts.record_demo_compute import ENDPOINTS, preview_requests, validate
     recorded = read_json(ROOT / 'webui/docs/demo-compute.json')
-    assert set(recorded) == set(ENDPOINTS)
+    assert set(recorded) == set(ENDPOINTS) | set(preview_requests())
+    assert not any('/api/history' in key for key in recorded)
+    assert all(entry['status'] == 200 for entry in recorded.values())
     validate(recorded)
     assert '/home/' not in json.dumps(recorded)
     assert recorded['/api/compute/connections']['body']['owner'] == 'demo@example.invalid'
@@ -446,12 +461,27 @@ def test_compute_demo_is_embedded_without_extra_native_requests(source, tmp_path
     'person@outside.invalid', '/home/synthetic/data.json', '/tmp/synthetic',
     r'C:\synthetic\data.json', 'sk-' + 'synthetic' * 5,
     'a' * 64, {'access_token': 'synthetic-test-token-1'},
+    'https://public.example/path', 'file:///synthetic/data', 'custom+demo://resource',
+    '127.0.0.1', '127.0.0.1:8123', '192.0.2.1', '192.0.2.1:8123',
+    '::1', '[::1]:8123', '::1:8123', '2001:db8::1', '[2001:db8::1]:8123', '2001:db8::1:8123',
+    '::ffff:192.0.2.1', 'fe80::1%eth0', 'server 192.0.2.1 is unavailable',
+    'localhost', 'LOCALHOST:8123', 'workstation.local', 'workstation.internal:8123',
+    'workstation.lan', 'workstation.home.', 'workstation.localdomain',
+    {'nested': ['workstation.local']}, {'192.0.2.1': 'value'},
 ])
 def test_compute_recorder_rejects_unsafe_responses_without_echo(value):
     from scripts.record_demo_compute import validate
     with pytest.raises(ValueError) as caught:
         validate({'response': value})
     assert str(value) not in str(caught.value)
+    if isinstance(value, str) and '://' in value:
+        assert 'URL or local/network address' in str(caught.value)
+
+
+@pytest.mark.parametrize('value', ['1.0.0', '2.5', 2.5, 'version 1.0.0', '/api/compute/jobs', 'demo@example.invalid'])
+def test_compute_recorder_accepts_versions_and_relative_references(value):
+    from scripts.record_demo_compute import validate
+    validate({'response': value})
 
 
 def test_compute_recorder_normalization_preserves_evidence_and_only_maps_builtin_identity():
@@ -516,3 +546,21 @@ def test_demo_set_is_embedded_and_validated_during_build(source, tmp_path, capsy
     with pytest.raises(ValueError, match='Invalid demo set'):
         build_docs.build(source, tmp_path / 'bad-site')
 
+
+
+def test_landing_has_reviewed_lightweight_phone_hero():
+    html = build_docs.landing_html(ROOT).decode('utf-8')
+    mobile = 'mountain-teahouse-mobile.webp'
+    original = 'mountain-teahouse.webp'
+    assert f'<picture><source media="(max-width: 767px)" srcset="./assets/examples/{mobile}">' in html
+    assert f'<img src="./assets/examples/{original}" width="768" height="512"' in html
+    provenance = read_json(ROOT / 'webui/docs/examples/provenance.json')
+    records = {entry['file']: entry for entry in provenance['assets']}
+    record = records[mobile]
+    mobile_path = f'webui/docs/examples/{mobile}'
+    assert build_docs.ASSETS[mobile_path] == f'assets/examples/{mobile}'
+    data = (ROOT / mobile_path).read_bytes()
+    assert record['bytes'] == len(data) <= 110_000
+    assert (record['width'], record['height']) == (768, 512)
+    assert record['sha256'] == hashlib.sha256(data).hexdigest() == build_docs.PUBLIC_DEMO_ASSETS[mobile]
+    assert record['derived_from'] == {'file': original, 'sha256': records[original]['sha256']}

@@ -17,12 +17,17 @@ unit-of-work API when one is introduced.
 
 from __future__ import annotations
 
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import hashlib
 import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
@@ -326,22 +331,26 @@ def _timestamp() -> str:
 
 
 def _connect(path: Path, *, readonly: bool, timeout: float = 10.0) -> sqlite3.Connection:
-    if readonly:
-        connection = sqlite3.connect(
-            f"file:{path.resolve()}?mode=ro",
-            timeout=timeout,
-            isolation_level=None,
-            uri=True,
-        )
-    else:
-        connection = sqlite3.connect(path, timeout=timeout, isolation_level=None)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-    if not readonly:
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-    return connection
+    def open_connection() -> sqlite3.Connection:
+        if readonly:
+            connection = sqlite3.connect(
+                f"file:{path.resolve()}?mode=ro",
+                timeout=timeout,
+                isolation_level=None,
+                uri=True,
+            )
+        else:
+            connection = sqlite3.connect(path, timeout=timeout, isolation_level=None)
+        with close_on_error(connection):
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+            if not readonly:
+                ensure_wal(connection)
+                connection.execute("PRAGMA synchronous = FULL")
+            return connection
+
+    return connect_with_retry(open_connection, timeout_seconds=timeout)
 
 
 @contextmanager
@@ -427,7 +436,6 @@ def _desired_state(
             )
         )
 
-    media_by_record = {item.record_id: item for item in bundle.media}
     media_groups: dict[str, list[ImportedMediaRecord]] = {}
     for item in bundle.media:
         media_groups.setdefault(item.external_ref.external_id, []).append(item)
@@ -533,14 +541,14 @@ def _desired_state(
             )
 
     character_groups: dict[str, list[ImportedCharacterRecord]] = {}
-    for item in bundle.characters:
-        character_groups.setdefault(item.external_ref.external_id, []).append(item)
+    for character_record in bundle.characters:
+        character_groups.setdefault(character_record.external_ref.external_id, []).append(character_record)
 
     character_target_by_record: dict[str, str] = {}
     characters: list[_DesiredCharacter] = []
-    for external_id, records in sorted(character_groups.items()):
-        key = min(item.record_id for item in records)
-        classes = {item.visual_class.value for item in records}
+    for external_id, character_records in sorted(character_groups.items()):
+        key = min(character_record.record_id for character_record in character_records)
+        classes = {character_record.visual_class.value for character_record in character_records}
         if len(classes) != 1:
             conflicts.append(
                 ProjectionConflict(
@@ -550,7 +558,7 @@ def _desired_state(
                     "versions of one external character disagree on visual class",
                 )
             )
-        explicit_targets = {mapping[item.record_id] for item in records if item.record_id in mapping}
+        explicit_targets = {mapping[character_record.record_id] for character_record in character_records if character_record.record_id in mapping}
         if len(explicit_targets) > 1:
             conflicts.append(
                 ProjectionConflict(
@@ -587,18 +595,18 @@ def _desired_state(
                 bundle.provenance.provider_scope,
                 external_id,
             )
-        latest = _latest_character(records)
+        latest_character = _latest_character(character_records)
         profile_projection_id = (
-            projection_by_record.get(latest.profile_media_record_id)
-            if latest.profile_media_record_id is not None
+            projection_by_record.get(latest_character.profile_media_record_id)
+            if latest_character.profile_media_record_id is not None
             else None
         )
         profile_version_id = (
-            projection_version_by_record.get(latest.profile_media_record_id)
-            if latest.profile_media_record_id is not None
+            projection_version_by_record.get(latest_character.profile_media_record_id)
+            if latest_character.profile_media_record_id is not None
             else None
         )
-        if latest.profile_media_record_id is not None and profile_projection_id is None:
+        if latest_character.profile_media_record_id is not None and profile_projection_id is None:
             conflicts.append(
                 ProjectionConflict(
                     "character",
@@ -611,12 +619,12 @@ def _desired_state(
             "clipmodeImport": {
                 "provider": "clipmode",
                 "providerScope": bundle.provenance.provider_scope,
-                "displayName": latest.display_name,
-                "externalModelId": latest.external_model_id,
-                "catalogOnly": latest.catalog_only,
+                "displayName": latest_character.display_name,
+                "externalModelId": latest_character.external_model_id,
+                "catalogOnly": latest_character.catalog_only,
                 "profileProjectionId": profile_projection_id,
                 "profileVersionId": profile_version_id,
-                "latestRecordId": latest.record_id,
+                "latestRecordId": latest_character.record_id,
                 "sourceId": bundle.provenance.source_id,
                 "sourceSemanticSha256": bundle.provenance.semantic_sha256,
                 "sources": [
@@ -629,11 +637,11 @@ def _desired_state(
                 ],
                 "versions": [
                     {
-                        "recordId": item.record_id,
-                        "providerVersionId": item.external_ref.version,
-                        "entrySha256": item.entry_sha256,
+                        "recordId": character_record.record_id,
+                        "providerVersionId": character_record.external_ref.version,
+                        "entrySha256": character_record.entry_sha256,
                     }
-                    for item in sorted(records, key=lambda value: value.record_id)
+                    for character_record in sorted(character_records, key=lambda value: value.record_id)
                 ],
             }
         }
@@ -652,22 +660,22 @@ def _desired_state(
                 key=key,
                 canonical_id=canonical_id,
                 external_id=external_id,
-                display_name=latest.display_name,
-                visual_class=latest.visual_class.value,
+                display_name=latest_character.display_name,
+                visual_class=latest_character.visual_class.value,
                 link_id=link_id,
                 link_metadata=link_metadata,
                 mapping_explicit=explicit_target is not None,
             )
         )
-        for item in records:
-            character_target_by_record[item.record_id] = canonical_id
+        for character_record in character_records:
+            character_target_by_record[character_record.record_id] = canonical_id
 
     asset_links: set[tuple[str, str, str]] = set()
     for media in bundle.media:
         projection_id = projection_by_record[media.record_id]
         for character_record_id in media.character_record_ids:
-            canonical_id = character_target_by_record.get(character_record_id)
-            if canonical_id is None:
+            linked_id = character_target_by_record.get(character_record_id)
+            if linked_id is None:
                 conflicts.append(
                     ProjectionConflict(
                         "asset_character_link",
@@ -687,7 +695,7 @@ def _desired_state(
                         "asset and linked character visual classes differ",
                     )
                 )
-            asset_links.add((media.record_id, projection_id, canonical_id))
+            asset_links.add((media.record_id, projection_id, linked_id))
 
     lineage: set[tuple[str, str, str, str]] = set()
     for edge in bundle.lineage:
@@ -1016,65 +1024,65 @@ def _plan_in_connection(
             else:
                 _add_action(actions, conflicts, "update", "character_link", item.key, "link.metadata")
 
-    for item in desired.projections:
+    for target_projection in desired.projections:
         projection = connection.execute(
             """SELECT * FROM remote_asset_projections
                WHERE account_id = ? AND external_asset_id = ?""",
-            (account_id, item.external_id),
+            (account_id, target_projection.external_id),
         ).fetchone()
         if projection is None:
             _add_action(
-                actions, conflicts, "create", "asset_projection", item.key, "asset.create"
+                actions, conflicts, "create", "asset_projection", target_projection.key, "asset.create"
             )
-        elif projection["projection_id"] != item.projection_id:
+        elif projection["projection_id"] != target_projection.projection_id:
             _add_action(
                 actions,
                 conflicts,
                 "conflict",
                 "asset_projection",
-                item.key,
+                target_projection.key,
                 "asset.projection_id_mismatch",
                 "external asset identity is bound to another projection",
             )
-        elif projection["media_kind"] != item.media_kind:
+        elif projection["media_kind"] != target_projection.media_kind:
             _add_action(
                 actions,
                 conflicts,
                 "conflict",
                 "asset_projection",
-                item.key,
+                target_projection.key,
                 "asset.kind_mismatch",
                 "external asset kind is immutable",
             )
-        elif projection["visual_class"] not in {item.visual_class, "unknown"}:
+        elif projection["visual_class"] not in {target_projection.visual_class, "unknown"}:
             _add_action(
                 actions,
                 conflicts,
                 "conflict",
                 "asset_projection",
-                item.key,
+                target_projection.key,
                 "asset.visual_class_mismatch",
                 "external asset visual class is incompatible",
             )
-        elif projection["visual_class"] != item.visual_class and item.visual_class == "unknown":
+        elif projection["visual_class"] != target_projection.visual_class and target_projection.visual_class == "unknown":
             _add_action(
                 actions,
                 conflicts,
                 "conflict",
                 "asset_projection",
-                item.key,
+                target_projection.key,
                 "asset.unknown_cannot_downgrade",
                 "an imported unknown asset cannot downgrade a classified projection",
             )
         else:
-            merged = _merge_namespace(projection["metadata_json"], item.metadata)
+            merged = _merge_namespace(projection["metadata_json"], target_projection.metadata)
             changed = (
-                projection["visual_class"] != item.visual_class
+                projection["visual_class"] != target_projection.visual_class
                 or _canonical_json(merged)
                 != _canonical_json(_json_object(projection["metadata_json"]))
                 or (
-                    item.remote_created_at is not None
-                    and projection["remote_created_at"] != item.remote_created_at
+                    target_projection.remote_created_at is not None
+                    and projection["remote_created_at"] != target_projection.remote_created_at
                 )
             )
             _add_action(
@@ -1082,20 +1090,20 @@ def _plan_in_connection(
                 conflicts,
                 "update" if changed else "noop",
                 "asset_projection",
-                item.key,
+                target_projection.key,
                 "asset.metadata" if changed else "asset.exists",
             )
 
-    for item in desired.versions:
+    for target_version in desired.versions:
         version = connection.execute(
             """SELECT * FROM remote_asset_versions
                WHERE projection_id = ? AND provider_version_id = ?""",
-            (item.projection_id, item.provider_version_id),
+            (target_version.projection_id, target_version.provider_version_id),
         ).fetchone()
         if version is None:
             version_by_id = connection.execute(
                 "SELECT version_id FROM remote_asset_versions WHERE version_id = ?",
-                (item.version_id,),
+                (target_version.version_id,),
             ).fetchone()
             if version_by_id is not None:
                 _add_action(
@@ -1103,24 +1111,24 @@ def _plan_in_connection(
                     conflicts,
                     "conflict",
                     "asset_version",
-                    item.key,
+                    target_version.key,
                     "version.id_collision",
                     "deterministic asset version ID is already in use",
                 )
             else:
                 _add_action(
-                    actions, conflicts, "create", "asset_version", item.key, "version.create"
+                    actions, conflicts, "create", "asset_version", target_version.key, "version.create"
                 )
         else:
             metadata = _json_object(version["metadata_json"])
             stored_namespace = metadata.get("clipmodeImport")
-            desired_namespace = item.metadata["clipmodeImport"]
+            desired_namespace = target_version.metadata["clipmodeImport"]
             immutable_match = (
-                version["version_id"] == item.version_id
-                and version["source_uri"] == item.source_uri
-                and version["mime_type"] == item.mime_type
-                and version["byte_size"] == item.byte_size
-                and version["sha256"] == item.sha256
+                version["version_id"] == target_version.version_id
+                and version["source_uri"] == target_version.source_uri
+                and version["mime_type"] == target_version.mime_type
+                and version["byte_size"] == target_version.byte_size
+                and version["sha256"] == target_version.sha256
                 and stored_namespace == desired_namespace
             )
             _add_action(
@@ -1128,7 +1136,7 @@ def _plan_in_connection(
                 conflicts,
                 "noop" if immutable_match else "conflict",
                 "asset_version",
-                item.key,
+                target_version.key,
                 "version.exists" if immutable_match else "version.immutable_mismatch",
                 None if immutable_match else "provider asset version metadata is immutable",
             )
@@ -1207,33 +1215,21 @@ def _plan_in_connection(
         action: sum(1 for item in actions if item.action == action)
         for action in ("create", "update", "noop", "conflict")
     }
-    body = {
-        "bridgeVersion": BRIDGE_VERSION,
-        "sourceSemanticSha256": bundle.provenance.semantic_sha256,
-        "accountId": account_id,
-        "providerScope": bundle.provenance.provider_scope,
-        "accountBindingSha256": _binding_hash(account_id, bundle.provenance.provider_scope),
-        "accountRequirement": account_requirement,
-        "mappingSha256": _sha(dict(sorted(mapping.items()))),
-        "counts": counts,
-        "sourceDuplicates": sum(item.occurrences - 1 for item in bundle.duplicates),
-        "actions": [item.to_dict() for item in actions],
-        "conflicts": [item.to_dict() for item in conflicts],
-    }
     plan = ClipModeProjectionPlan(
         bridge_version=BRIDGE_VERSION,
-        plan_hash=_sha(body),
+        plan_hash="",
         source_semantic_sha256=bundle.provenance.semantic_sha256,
         account_id=account_id,
         provider_scope=bundle.provenance.provider_scope,
-        account_binding_sha256=body["accountBindingSha256"],
+        account_binding_sha256=_binding_hash(account_id, bundle.provenance.provider_scope),
         account_requirement=account_requirement,
-        mapping_sha256=body["mappingSha256"],
+        mapping_sha256=_sha(dict(sorted(mapping.items()))),
         counts=counts,
-        source_duplicates=body["sourceDuplicates"],
+        source_duplicates=sum(item.occurrences - 1 for item in bundle.duplicates),
         actions=tuple(actions),
         conflicts=tuple(conflicts),
     )
+    plan = replace(plan, plan_hash=_projection_hash(plan))
     _assert_public(plan.to_dict())
     return plan, desired
 
@@ -1315,11 +1311,11 @@ def _apply(
                 (item.visual_class, _canonical_json(merged), link["link_id"]),
             )
 
-    for item in desired.projections:
+    for target_projection in desired.projections:
         projection = connection.execute(
             """SELECT * FROM remote_asset_projections
                WHERE account_id = ? AND external_asset_id = ?""",
-            (account_id, item.external_id),
+            (account_id, target_projection.external_id),
         ).fetchone()
         if projection is None:
             connection.execute(
@@ -1329,44 +1325,44 @@ def _apply(
                        first_seen_at, last_seen_at
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    item.projection_id,
+                    target_projection.projection_id,
                     account_id,
-                    item.external_id,
-                    item.media_kind,
-                    item.visual_class,
-                    _canonical_json(item.metadata),
-                    item.remote_created_at,
+                    target_projection.external_id,
+                    target_projection.media_kind,
+                    target_projection.visual_class,
+                    _canonical_json(target_projection.metadata),
+                    target_projection.remote_created_at,
                     now,
                     now,
                 ),
             )
         else:
-            merged = _merge_namespace(projection["metadata_json"], item.metadata)
+            merged = _merge_namespace(projection["metadata_json"], target_projection.metadata)
             connection.execute(
                 """UPDATE remote_asset_projections
                    SET visual_class = ?, metadata_json = ?,
                        remote_created_at = COALESCE(?, remote_created_at), last_seen_at = ?
                    WHERE projection_id = ?""",
                 (
-                    item.visual_class,
+                    target_projection.visual_class,
                     _canonical_json(merged),
-                    item.remote_created_at,
+                    target_projection.remote_created_at,
                     now,
-                    item.projection_id,
+                    target_projection.projection_id,
                 ),
             )
 
-    for item in desired.versions:
+    for target_version in desired.versions:
         existing = connection.execute(
             """SELECT 1 FROM remote_asset_versions
                WHERE projection_id = ? AND provider_version_id = ?""",
-            (item.projection_id, item.provider_version_id),
+            (target_version.projection_id, target_version.provider_version_id),
         ).fetchone()
         if existing is None:
             row = connection.execute(
                 """SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version
                    FROM remote_asset_versions WHERE projection_id = ?""",
-                (item.projection_id,),
+                (target_version.projection_id,),
             ).fetchone()
             connection.execute(
                 """INSERT INTO remote_asset_versions(
@@ -1375,15 +1371,15 @@ def _apply(
                        duration_seconds, metadata_json, observed_at
                    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?)""",
                 (
-                    item.version_id,
-                    item.projection_id,
+                    target_version.version_id,
+                    target_version.projection_id,
                     int(row["next_version"]),
-                    item.provider_version_id,
-                    item.source_uri,
-                    item.mime_type,
-                    item.byte_size,
-                    item.sha256,
-                    _canonical_json(item.metadata),
+                    target_version.provider_version_id,
+                    target_version.source_uri,
+                    target_version.mime_type,
+                    target_version.byte_size,
+                    target_version.sha256,
+                    _canonical_json(target_version.metadata),
                     now,
                 ),
             )
@@ -1405,11 +1401,11 @@ def _apply(
         )
 
 
-def _plan_hash_valid(plan: ClipModeProjectionPlan) -> bool:
+def _projection_hash(plan: ClipModeProjectionPlan) -> str:
     body = plan.to_dict()
     body.pop("planHash", None)
     body.pop("ready", None)
-    return _sha(body) == plan.plan_hash
+    return _sha(body)
 
 
 def _target_is_complete(plan: ClipModeProjectionPlan) -> bool:
@@ -1465,7 +1461,7 @@ def commit_clipmode_projection(
         )
     expected_binding = _binding_hash(account_id, provider_scope)
     confirmation_matches = (
-        _plan_hash_valid(plan)
+        _projection_hash(plan) == plan.plan_hash
         and expected_plan_hash == plan.plan_hash
         and expected_source_semantic_sha256 == plan.source_semantic_sha256
         and expected_source_semantic_sha256 == bundle.provenance.semantic_sha256

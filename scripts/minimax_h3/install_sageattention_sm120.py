@@ -244,7 +244,7 @@ def run(
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     completed = subprocess.run(
-        command,
+        command, check=False,
         cwd=cwd,
         env=env,
         text=True,
@@ -648,7 +648,7 @@ def build_wheel(
     ]
     with log_path.open("w", encoding="utf-8") as build_log:
         completed = subprocess.run(
-            command,
+            command, check=False,
             cwd=source,
             env=environment,
             text=True,

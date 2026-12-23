@@ -1,15 +1,13 @@
 """Real UI integration. Preview is read-only; paid mutations use durable adapters."""
 import hashlib
-import mimetypes
-import time
 from pathlib import Path
-from .contracts import ParityError,UNITS,voice_gate,lane_description,fail
+from .contracts import ParityError,voice_gate,lane_description,fail
 from .journal import Journal
 from .materials import Materials
 from .readiness import match,usable
 from .runtime import Runtime
 from .transport import Transport
-from .adapters import RunningHubNative,AutoIPPublic,CloudNative,owned_inputs
+from .adapters import RunningHubNative,AutoIPPublic,CloudNative
 from .colab import ColabNative
 from .local import LocalBaseline
 
@@ -69,7 +67,10 @@ class ProductRuntime(Runtime):
             if lane=='colab':
                 from colab_inputs import preflight
                 from colab_service import ColabError
-                try:preflight(b,{i['slot']:self.materials.read(i) for i in b['inputs']},self.web.colab.root)
+                from colab_runner_pins import require_match
+                try:
+                    require_match([b])
+                    preflight(b,{i['slot']:self.materials.read(i) for i in b['inputs']},self.web.colab.root)
                 except ColabError as error:return {'eligible':False,'auto_eligible':False,'reasons':[error.code]}
             voice_gate(b,lane,self.voice_consent(owner,request))
             if lane_description(b['feature'],lane)['recipe_mode']=='impossible':fail('voice_node_contract_required','聲音執行環境尚未支援')
@@ -101,8 +102,13 @@ class ProductRuntime(Runtime):
             elif lane=='colab':kwargs.update(account_id=entry['account_id'],quote=entry['quote'],max_minutes=limits.get('max_minutes',60))
             elif lane=='local':kwargs={'request':self.materials.local_request(b,files),'limits':limits}
         except ParityError as e:raise ComputeRejected(str(e),code=e.code) from None
+        from colab_service import ColabError
         # Exceptions after reserve are ambiguous, not retry permission.
         try:job=a.submit(owner,rid,b,files,**kwargs)
+        except ColabError as error:
+            if lane=='colab' and not self.journal.get(owner,rid):
+                raise ComputeRejected(str(error),code=error.code) from None
+            raise
         except ParityError as error:
             # A reserve race may reject after preview. Only absence of the durable
             # journal plus a known admission code proves that dispatch never began.
@@ -132,8 +138,9 @@ class ProductRuntime(Runtime):
     def status(self,owner,lane,rid):
         job=self.adapter(owner,lane).poll(owner,rid)
         if lane=='runninghub' and job['state']=='completed':
-            from .lifecycle import ensure_monitor
-            ensure_monitor(self.web.console,self.journal,owner,rid)
+            from .lifecycle import ensure_monitor, start_monitor
+            if ensure_monitor(self.web.console,self.journal,owner,rid):
+                start_monitor(self.web.console, self.journal, notify=True)
         return self.receipt(job)
     def cancel(self,owner,lane,rid):return self.receipt(self.adapter(owner,lane).cancel(owner,rid))
     def artifact(self,owner,rid,index):

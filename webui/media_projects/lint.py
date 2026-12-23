@@ -15,7 +15,6 @@ from .contracts import (
     EvidenceKind,
     ExecutionDomain,
     ProductionPack,
-    RouteVariant,
     StatePhase,
 )
 
@@ -164,7 +163,8 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
             fails.append(_finding("route_exceeds_hard_cap", path, "This route estimate exceeds the entire project credit cap."))
         if route.execution_domain is ExecutionDomain.EXTERNAL and pack.project.max_credits == 0:
             fails.append(_finding("external_budget_zero", path, "A paid external route cannot be eligible under a zero-credit budget."))
-        route_evidence = evidence_items.get(route.execution_evidence_id)
+        binding = route.execution_evidence_id
+        route_evidence = evidence_items.get(binding) if binding is not None else None
         if route.execution_basis == "technical_compatibility":
             if route_evidence is None:
                 fails.append(_finding(
@@ -270,7 +270,7 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
     minimum_credits = 0
     minimum_credit_known = True
 
-    def validate_route(
+    def route_cost(
         route_id: str,
         *,
         path: str,
@@ -278,7 +278,7 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
         required_capabilities: set[CapabilityKind],
         required_options: frozenset[str],
         selected_entities: list[Any],
-    ) -> RouteVariant | None:
+    ) -> int | None:
         route = routes.get(route_id)
         if route is None:
             fails.append(_finding("unknown_route_variant", path, f"Unknown route variant: {route_id}"))
@@ -311,20 +311,22 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
                     path,
                     f"Entity {entity.entity_id} is not approved for project usage scope {pack.project.usage_scope.value}.",
                 ))
-        return route
+        if route.execution_domain is ExecutionDomain.LOCAL:
+            return route.estimated_credits or 0
+        return route.estimated_credits
 
     total_duration = 0.0
     for shot_index, shot in enumerate(pack.shots):
         path = f"shots[{shot_index}]"
         total_duration += shot.duration_seconds
-        scene = scenes.get(shot.scene_id)
+        shot_scene = scenes.get(shot.scene_id)
         selected_entities: list[Any] = []
         for entity_id in shot.entity_ids:
-            entity = entities.get(entity_id)
-            if entity is None:
+            selected = entities.get(entity_id)
+            if selected is None:
                 fails.append(_finding("unknown_entity", f"{path}.entity_ids", f"Unknown entity: {entity_id}"))
             else:
-                selected_entities.append(entity)
+                selected_entities.append(selected)
         visual_classes = {entity.visual_class for entity in selected_entities}
         if VisualClass.UNKNOWN in visual_classes:
             fails.append(_finding("shot_class_unknown", path, "Shot contains an unclassified entity."))
@@ -339,7 +341,7 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
 
         visual_costs: list[int] = []
         for route_id in shot.eligible_visual_variant_ids:
-            route = validate_route(
+            cost = route_cost(
                 route_id,
                 path=f"{path}.eligible_visual_variant_ids",
                 purpose="visual",
@@ -347,11 +349,8 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
                 required_options=shot.required_options,
                 selected_entities=selected_entities,
             )
-            if route is not None:
-                if route.execution_domain is ExecutionDomain.LOCAL:
-                    visual_costs.append(route.estimated_credits or 0)
-                elif route.estimated_credits is not None:
-                    visual_costs.append(route.estimated_credits)
+            if cost is not None:
+                visual_costs.append(cost)
         if visual_costs:
             minimum_credits += min(visual_costs)
         else:
@@ -362,7 +361,7 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
         if shot.dialogue_mode is DialogueMode.SEPARATE_VOICE:
             voice_costs: list[int] = []
             for route_id in shot.eligible_voice_variant_ids:
-                route = validate_route(
+                cost = route_cost(
                     route_id,
                     path=f"{path}.eligible_voice_variant_ids",
                     purpose="voice",
@@ -370,11 +369,8 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
                     required_options=frozenset(),
                     selected_entities=speaker_entities,
                 )
-                if route is not None:
-                    if route.execution_domain is ExecutionDomain.LOCAL:
-                        voice_costs.append(route.estimated_credits or 0)
-                    elif route.estimated_credits is not None:
-                        voice_costs.append(route.estimated_credits)
+                if cost is not None:
+                    voice_costs.append(cost)
             if voice_costs:
                 minimum_credits += min(voice_costs)
             else:
@@ -421,9 +417,9 @@ def lint_production_pack(pack: ProductionPack) -> GateReport:
                 if shot.dialogue_mode in {DialogueMode.NATIVE, DialogueMode.SEPARATE_VOICE} and not speaker.voice_asset_id:
                     fails.append(_finding("voice_asset_required", cue_path, "Native or synthesized character speech requires an exact voice asset."))
 
-        if scene is not None:
-            before = scene.state_before
-            after = scene.state_after
+        if shot_scene is not None:
+            before = shot_scene.state_before
+            after = shot_scene.state_after
             for key in shot.continuity_keys:
                 key_path = f"{path}.continuity_keys"
                 if shot.state_phase is StatePhase.BEFORE:

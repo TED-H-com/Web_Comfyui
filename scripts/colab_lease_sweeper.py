@@ -94,7 +94,7 @@ def sweep(root, bridge=None, clock=None):
             return True
         finally:
             try:
-                private_write(root/'sweeper-last-run.json', encoded({'finished_at': (clock or time.time)(), 'run_id': secrets.token_hex(16)}).encode())
+                private_write(root/'sweeper-last-run.json', encoded({'finished_at': (clock or time.time)(), 'run_id': secrets.token_hex(16)}).encode(), root=root)
             except OSError:
                 pass
 

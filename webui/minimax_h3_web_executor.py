@@ -21,7 +21,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Callable, Mapping
+from typing import NoReturn, Any, Callable, Mapping
 import uuid
 
 # Production launches ``webui/server.py`` directly, making ``webui`` rather
@@ -136,7 +136,7 @@ class WebGraphExecutionError(RuntimeError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise WebGraphExecutionError(code, message)
 
 
@@ -277,16 +277,14 @@ def _node_inputs(node: object) -> tuple[str, dict[str, object]]:
 
 
 def _validate_i2v_geometry(
-    graph: Mapping[str, object], generator_inputs: Mapping[str, object],
+    pads: Mapping[str, dict[str, object]], loaders: Mapping[str, dict[str, object]],
+    generator_inputs: Mapping[str, object],
     *, mode: str, width: int, height: int,
 ) -> None:
-    pads = {key: node["inputs"] for key, node in graph.items()
-            if node["class_type"] == "ResizeAndPadImage"}
     if mode != "i2v":
         if pads:
             _fail("graph_geometry_invalid", "Image fitting is only valid for H3 keyframes.")
         return
-    loaders = {key for key, node in graph.items() if node["class_type"] == "LoadImage"}
     used_pads: set[str] = set()
     used_loaders: set[str] = set()
     for field in ("first_frame", "last_frame"):
@@ -306,17 +304,19 @@ def _validate_i2v_geometry(
         source = pad["image"]
         if (type(source) is not list or len(source) != 2 or type(source[0]) is not str
                 or type(source[1]) is not int or source[1] != 0 or source[0] not in loaders
-                or source[0] in used_loaders or set(graph[source[0]]["inputs"]) != {"image"}):
+                or source[0] in used_loaders or set(loaders[source[0]]) != {"image"}):
             _fail("graph_geometry_invalid", "H3 image fitting must use the bound source image.")
         used_pads.add(link[0])
         used_loaders.add(source[0])
-    if not used_pads or used_pads != set(pads) or used_loaders != loaders:
+    if not used_pads or used_pads != set(pads) or used_loaders != loaders.keys():
         _fail("graph_geometry_invalid", "H3 keyframe source coverage is incomplete.")
 
 
 def _validate_graph_contract(
     graph: Mapping[str, object], *, input_root: Path
 ) -> WebGraphContract:
+    pads: dict[str, dict[str, object]] = {}
+    loaders: dict[str, dict[str, object]] = {}
     save_nodes: list[tuple[str, dict[str, object]]] = []
     generators: list[tuple[str, dict[str, object]]] = []
     model_loaders: list[tuple[str, dict[str, object]]] = []
@@ -329,7 +329,11 @@ def _validate_graph_contract(
         if type(node_id) is not str or _SAFE_NODE_ID.fullmatch(node_id) is None:
             _fail("graph_invalid", "MiniMax H3 graph node identifier is invalid.")
         class_type, inputs = _node_inputs(node)
-        if class_type == "SaveVideo":
+        if class_type == "ResizeAndPadImage":
+            pads[node_id] = inputs
+        elif class_type == "LoadImage":
+            loaders[node_id] = inputs
+        elif class_type == "SaveVideo":
             save_nodes.append((node_id, inputs))
         elif class_type in {"MiniMaxH3ImageToVideo", "MiniMaxH3ReferenceToVideo"}:
             generators.append((class_type, inputs))
@@ -355,6 +359,7 @@ def _validate_graph_contract(
     if len(save_nodes) != 1 or len(generators) != 1:
         _fail("graph_invalid", "MiniMax H3 graph must have one generator and one saver.")
     save_node_id, save_inputs = save_nodes[0]
+    save_video = save_inputs.get("video")
     prefix = save_inputs.get("filename_prefix")
     if type(prefix) is not str:
         _fail("output_namespace_invalid", "MiniMax H3 output namespace is invalid.")
@@ -367,8 +372,8 @@ def _validate_graph_contract(
     if (
         save_inputs.get("format") != "mp4"
         or save_inputs.get("codec") != "h264"
-        or type(save_inputs.get("video")) is not list
-        or len(save_inputs["video"]) != 2
+        or type(save_video) is not list
+        or len(save_video) != 2
     ):
         _fail("output_contract_invalid", "MiniMax H3 saver contract is invalid.")
 
@@ -408,7 +413,7 @@ def _validate_graph_contract(
     ):
         _fail("graph_mode_mismatch", "MiniMax H3 reference inputs are invalid.")
 
-    _validate_i2v_geometry(graph, generator_inputs, mode=mode, width=width, height=height)
+    _validate_i2v_geometry(pads, loaders, generator_inputs, mode=mode, width=width, height=height)
 
     expected_unet = native.REF2VA_MODEL if mode == "ref2va_image" else native.FL2VA_MODEL
     if (
@@ -547,10 +552,8 @@ def _run_queue_process(
     try:
         for signum in (signal.SIGINT, signal.SIGTERM):
             try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, relay)
+                previous_handlers[signum] = signal.signal(signum, relay)
             except ValueError:
-                previous_handlers.clear()
                 break
         process = popen(
             command,
@@ -583,9 +586,9 @@ def _run_queue_process(
             except KeyboardInterrupt:
                 relay(signal.SIGINT, None)
     finally:
-        for signum, handler in previous_handlers.items():
+        for installed, handler in previous_handlers.items():
             try:
-                signal.signal(signum, handler)
+                signal.signal(installed, handler)
             except ValueError:
                 pass
 

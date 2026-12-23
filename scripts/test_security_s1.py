@@ -207,6 +207,220 @@ def generation_stubs(state, monkeypatch, lane):
     return h
 
 
+@pytest.mark.parametrize('case', ['parent', 'absolute', 'symlink', 'ancestor', 'index', 'directory', 'valid'])
+def test_tail_voice_containment(state, monkeypatch, case):
+    library = server.VOICE_LIBRARY
+    library.mkdir()
+    monkeypatch.setattr(server, 'VOICE_INDEX', library / 'index.json')
+    outside = state.root / 'outside.wav'
+    outside.write_bytes(b'outside')
+    valid = library / 'valid.wav'
+    valid.write_bytes(b'voice')
+    server.VOICE_INDEX.write_bytes(b'index')
+    (library / 'link.wav').symlink_to(valid)
+    nested = library / 'nested'
+    nested.mkdir()
+    (nested / 'voice.wav').write_bytes(b'nested')
+    (library / 'linked').symlink_to(nested, target_is_directory=True)
+    names = {'parent': '../outside.wav', 'absolute': str(outside), 'symlink': 'link.wav',
+             'ancestor': 'linked/voice.wav', 'index': 'index.json', 'directory': 'nested', 'valid': 'valid.wav'}
+    monkeypatch.setattr(server, 'user_can_access_voice_entry', lambda *a: True)
+    entries = [{'id': 'fixture', 'filename': names[case], 'ownerEmail': B['email']}]
+    monkeypatch.setattr(server, 'load_voice_index', lambda: list(entries))
+    monkeypatch.setattr(server, 'save_voice_index', lambda rows: entries.__setitem__(slice(None), rows))
+    if case == 'valid':
+        assert (state.input / server.resolve_voice_reference('fixture', B)).read_bytes() == b'voice'
+    else:
+        with pytest.raises(ValueError, match='聲音庫檔案遺失'):
+            server.resolve_voice_reference('fixture', B)
+        assert not list(state.input.iterdir())
+    download = handler(B)
+    download.api_voices_file('id=fixture')
+    assert download.status == (200 if case == 'valid' else 404)
+    deletion = handler(B, {'id': 'fixture'})
+    deletion.api_voices_delete()
+    assert deletion.status == 200 and entries == []
+    assert outside.read_bytes() == b'outside'
+    assert server.VOICE_INDEX.read_bytes() == b'index'
+    assert (nested / 'voice.wav').read_bytes() == b'nested'
+    assert valid.exists() == (case != 'valid')
+    assert (library / 'link.wav').is_symlink() == (case != 'symlink')
+
+
+def test_tail_voice_preview_is_read_only_and_submission_stages_once(state, monkeypatch):
+    h = generation_stubs(state, monkeypatch, 'comfy_cloud')
+    server.VOICE_LIBRARY.mkdir()
+    (server.VOICE_LIBRARY / 'voice.wav').write_bytes(b'voice')
+    monkeypatch.setattr(server, 'load_voice_index', lambda: [
+        {'id': 'fixture', 'filename': 'voice.wav', 'ownerEmail': B['email']}])
+    submitted = []
+    hosted = SimpleNamespace(inspect=lambda *a: {'eligible': True}, start=lambda: None,
+        submit=lambda *a, **kw: submitted.append(kw['resolved_files']) or {'ok': True})
+    monkeypatch.setattr(server, 'get_hosted_compute_service', lambda: hosted)
+    body = {'featureId': 's1-test', 'settings': {'voiceId': 'fixture'}, 'files': {}}
+    for _ in range(3):
+        assert server.plan_colab_generation_request(body, B, provider='comfy_cloud')['file_slots'] == ['voice']
+    assert not list(state.input.glob('castle_voice_*'))
+    assert h._generate_result(body, compute_lane='comfy_cloud')['ok']
+    staged = list(state.input.glob('castle_voice_*'))
+    assert len(staged) == 1 and staged[0].read_bytes() == b'voice'
+    assert submitted == [{'voice': staged[0]}]
+
+
+def test_tail_experimental_alias_never_exposes_official_wardrobe(state, monkeypatch):
+    root = state.root / 'wardrobe'
+    outfit = root / 'outfits_v2_norm' / 'doll_official__casual.png'
+    outfit.parent.mkdir(parents=True)
+    outfit.write_bytes(b'outfit')
+    monkeypatch.setattr(server, 'WARDROBE_ROOT', root)
+    monkeypatch.setattr(server, 'wardrobe_aliases', lambda: {'alias': 'official'})
+    monkeypatch.setattr(server, 'load_wardrobe_approval', lambda: {'official__casual'})
+    monkeypatch.setattr(server, 'WARDROBE_THEMES', ['casual'])
+    monkeypatch.setattr(server, 'WARDROBE_POSES', ['wave'])
+    monkeypatch.setattr(server, 'uploaded_wardrobe_items', lambda cid: [])
+    character = {'id': 'alias', 'type': 'experimental', 'ownerEmail': B['email']}
+    monkeypatch.setattr(server, 'get_character_entry', lambda cid: character)
+    assert server.wardrobe_outfits_for_user(character, B) == []
+    for kind in ('outfit', 'pose'):
+        h = handler(B)
+        h.api_character_asset('/api/characters/alias/asset', 'kind=' + kind + '&theme=casual&pose=wave')
+        assert h.status == 404
+    official = {'id': 'alias', 'type': 'official'}
+    assert len(server.wardrobe_outfits_for_user(official, B)) == 1
+    monkeypatch.setattr(server, 'get_character_entry', lambda cid: official)
+    h = handler(B)
+    h.api_character_asset('/api/characters/alias/asset', 'kind=outfit&theme=casual')
+    assert h.status == 200 and h.wfile.getvalue() == b'outfit'
+
+
+@pytest.mark.parametrize('base', ['alias', 'official', 'official-id'])
+def test_tail_experimental_id_reserves_official_names(state, monkeypatch, base):
+    monkeypatch.setattr(server, 'wardrobe_aliases', lambda: {'alias': 'official'})
+    monkeypatch.setattr(server, '_official_seed_map', lambda: {'official-id': {}})
+    monkeypatch.setattr(server, 'CHARACTER_USER_ASSET_ROOT', state.root / 'user-assets')
+    monkeypatch.setattr(server, 'load_character_index', lambda: [])
+    monkeypatch.setattr(server, 'experimental_total_bytes_for_user', lambda *a: 0)
+    saved = {}
+    monkeypatch.setattr(server, 'upsert_character', lambda body, **kw: saved.update(body) or body)
+    monkeypatch.setattr(server, 'get_character_entry', lambda cid: saved)
+    monkeypatch.setattr(server, 'character_public_for_user', lambda character, *a: {'id': character['id']})
+    photo = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n').decode()
+    h = handler(B, {'name': base, 'gender': 'female', 'photos': [{'dataUrl': photo}]})
+    h.api_character_experimental_create()
+    assert h.status == 200
+    assert response_json(h)['character']['id'] == base + '-2'
+
+
+@pytest.mark.parametrize('stale_count', [9998, 9999])
+def test_tail_input_receipt_pruning_preserves_owners_and_surviving_files(state, stale_count):
+    import sqlite3
+    from contextlib import closing
+    for name, owner in [('old-a.wav', A), ('old-b.wav', B), ('new-a.wav', A)]:
+        (state.input / name).write_bytes(b'voice')
+        server.record_input_upload_owner(name, owner)
+    database = server.JOB_INDEX_PATH.parent / '.input-ownership' / 'receipts.sqlite3'
+    root = str(state.input.resolve())
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('UPDATE inputs SET created=-2')
+        db.executemany('INSERT INTO inputs VALUES (?,?,?,?,?,?)',
+            [(root, f'stale-{i}.wav', A['email'], 0, '', i) for i in range(stale_count)])
+        db.execute('INSERT INTO inputs VALUES (?,?,?,?,?,?)', ('other-root', 'other.wav', A['email'], 0, '', -3))
+    server.record_input_upload_owner('new-a.wav', A)
+    assert server.user_can_use_uploaded_input(B, 'old-b.wav')
+    assert server.user_can_use_uploaded_input(A, 'old-a.wav')
+    with closing(sqlite3.connect(database)) as db:
+        remaining = db.execute('SELECT COUNT(*) FROM inputs WHERE root=? AND name LIKE ?', (root, 'stale-%')).fetchone()[0]
+        assert remaining == (stale_count if stale_count == 9998 else stale_count - 511)
+        assert db.execute('SELECT COUNT(*) FROM inputs WHERE root=?', ('other-root',)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('outcome', ['refused', 'reused', 'reused-upload', 'success', 'ambiguous', 'cleanup-error'])
+def test_tail_generation_staging_cleanup(state, monkeypatch, outcome):
+    h = generation_stubs(state, monkeypatch, 'local')
+    seen = []
+    reused = state.input / 'existing.mp4'
+    if outcome in ('reused', 'reused-upload'):
+        reused.parent.mkdir(exist_ok=True)
+        reused.write_bytes(b'original')
+        server.record_input_upload_owner(str(reused.relative_to(state.input)), B)
+    if outcome == 'reused-upload':
+        monkeypatch.setattr(server, 'save_uploaded_file', lambda *a: str(reused.relative_to(state.input)))
+    def builder(settings, uploads):
+        seen.append(uploads['video'])
+        assert server.user_can_use_uploaded_input(B, uploads['video'])
+        if outcome in ('refused', 'reused', 'reused-upload', 'cleanup-error'):
+            raise ValueError('fixture refusal')
+        return {}
+    monkeypatch.setitem(server.BUILDERS, 's1-test', builder)
+    if outcome == 'ambiguous':
+        monkeypatch.setattr(server, 'request_json', Mock(side_effect=TimeoutError('ambiguous')))
+    if outcome == 'cleanup-error':
+        monkeypatch.setattr(Path, 'unlink', Mock(side_effect=OSError('cleanup')))
+    file = ({'serverFile': reused.name} if outcome == 'reused' else
+            {'name': 'fixture.mp4', 'dataUrl': 'data:video/mp4;base64,' + base64.b64encode(b'video').decode()})
+    body = {'featureId': 's1-test', 'settings': {}, 'files': {'video': file}}
+    h.read_json = lambda *a: body
+    h.api_generate()
+    assert h.status == (200 if outcome == 'success' else 400)
+    if outcome in ('refused', 'reused', 'reused-upload', 'cleanup-error'):
+        assert 'fixture refusal' in response_json(h)['error']
+    name = seen[0]
+    if outcome == 'refused':
+        import sqlite3
+        from contextlib import closing
+        assert not (state.input / name).exists()
+        database = server.JOB_INDEX_PATH.parent / '.input-ownership' / 'receipts.sqlite3'
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('SELECT name FROM inputs WHERE name=?', (name,)).fetchone() is None
+    else:
+        assert (state.input / name).is_file()
+        assert server.user_can_use_uploaded_input(B, name)
+
+
+@pytest.mark.parametrize('failure', ['builder-voice', 'colab-validation', 'partial-upload', 'hosted-setup'])
+def test_tail_partial_staging_cleanup_before_dispatch(state, monkeypatch, failure):
+    lane = {'colab-validation': 'colab', 'hosted-setup': 'comfy_cloud'}.get(failure, 'local')
+    h = generation_stubs(state, monkeypatch, lane)
+    file = {'name': 'fixture.mp4', 'dataUrl': 'data:video/mp4;base64,' + base64.b64encode(b'video').decode()}
+    body = {'featureId': 's1-test', 'settings': {}, 'files': {'video': file}}
+    if failure == 'builder-voice':
+        server.VOICE_LIBRARY.mkdir()
+        (server.VOICE_LIBRARY / 'voice.wav').write_bytes(b'voice')
+        monkeypatch.setattr(server, 'load_voice_index', lambda: [
+            {'id': 'fixture', 'filename': 'voice.wav', 'ownerEmail': B['email']}])
+        body['settings']['voiceId'] = 'fixture'
+        monkeypatch.setitem(server.BUILDERS, 's1-test', Mock(side_effect=ValueError('fixture refusal')))
+    elif failure == 'colab-validation':
+        import compute_adapters
+        monkeypatch.setattr(compute_adapters, 'build_colab_request', Mock(side_effect=ValueError('fixture refusal')))
+    elif failure == 'hosted-setup':
+        hosted = SimpleNamespace(inspect=lambda *a: {'eligible': True})
+        monkeypatch.setattr(server, 'get_hosted_compute_service', Mock(side_effect=[hosted, ValueError('fixture refusal')]))
+    else:
+        body['files']['audio'] = {'name': 'invalid.wav', 'dataUrl': 'invalid'}
+    with pytest.raises(ValueError):
+        h._generate_result(body, compute_lane=lane)
+    assert not list(state.input.iterdir())
+    import sqlite3
+    from contextlib import closing
+    database = server.JOB_INDEX_PATH.parent / '.input-ownership' / 'receipts.sqlite3'
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('SELECT COUNT(*) FROM inputs').fetchone()[0] == 0
+
+
+def test_colab_runner_refusal_reaches_form(state, monkeypatch):
+    from colab_inputs import ADMISSION_MESSAGES
+    from colab_service import ColabError
+    from compute_routing import ComputeRejected
+    h = generation_stubs(state, monkeypatch, 'colab')
+    message = ADMISSION_MESSAGES['runner_pin_mismatch']
+    service = SimpleNamespace(submit=Mock(side_effect=ColabError(message)), job=Mock(side_effect=ColabError('missing')))
+    monkeypatch.setattr(server, 'get_colab_service', lambda: service)
+    with pytest.raises(ComputeRejected) as exc:
+        h._generate_result({'featureId': 's1-test', 'settings': {}, 'files': {}}, compute_lane='colab')
+    assert exc.value.code == 'runner_pin_mismatch' and str(exc.value) == message
+
+
 @pytest.mark.parametrize('lane', ['local', 'colab'])
 def test_a5_inline_upload_receipt_and_failure_is_nonfatal(state, monkeypatch, lane, capsys):
     h = generation_stubs(state, monkeypatch, lane)
@@ -276,7 +490,7 @@ def test_c_drive_dispatch_is_operator_only(state, monkeypatch, method, path, end
     dispatch_stubs(monkeypatch)
     for user, expected in [(B, 403), (ADMIN, 403), (OPERATOR, 200)]:
         h = handler(user, path=path)
-        setattr(h, endpoint, lambda *args: h.send_json({'ok': True}))
+        setattr(h, endpoint, lambda *args, h=h: h.send_json({'ok': True}))
         getattr(h, 'do_' + method)()
         assert h.status == expected
 
@@ -370,7 +584,7 @@ def test_e_crawler_dispatch_admin_only(state, monkeypatch, method, path, endpoin
     dispatch_stubs(monkeypatch)
     for user, expected in [(B, 403), (ADMIN, 200)]:
         h = handler(user, path=path)
-        setattr(h, endpoint, lambda *args: h.send_json({'ok': True}))
+        setattr(h, endpoint, lambda *args, h=h: h.send_json({'ok': True}))
         getattr(h, 'do_' + method)()
         assert h.status == expected
 
@@ -519,7 +733,7 @@ for (const [value,expected] of [
 }
 '''
     app_js = Path(__file__).resolve().parents[1] / 'webui' / 'static' / 'app.js'
-    proc = subprocess.run(['node', '-e', js, str(app_js)], capture_output=True, text=True, timeout=10)
+    proc = subprocess.run(['node', '-e', js, str(app_js)], check=False, capture_output=True, text=True, timeout=10)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -666,3 +880,24 @@ def test_l_source_sidecars_are_hidden_before_receipt_or_prefix(state):
         assert administrator.status == 200 and administrator.wfile.getvalue() == b'metadata'
 
 
+
+
+@pytest.mark.parametrize("key,images", [
+    ("GEMINI_API_KEY", ()), ("OPENAI_API_KEY", ()), ("GEMINI_API_KEY", ({"mime": "image/png"},)),
+])
+def test_uncertain_assist_never_forwards_private_input(monkeypatch, key, images):
+    monkeypatch.setattr(server, "_lab_secret", lambda name: "configured" if name == key else None)
+    gemini, openai, local = Mock(), Mock(), Mock()
+    gemini.side_effect = openai.side_effect = TimeoutError("private fixture")
+    monkeypatch.setattr(server, "_post_via_gemini", gemini)
+    monkeypatch.setattr(server, "_post_via_openai", openai)
+    monkeypatch.setattr(server, "_post_via_claude_cli", local)
+    with pytest.raises(ValueError, match="未轉送") as error:
+        server._llm_complete("system", "private fixture", images)
+    assert "private fixture" not in str(error.value)
+    assert gemini.call_count == int(key == "GEMINI_API_KEY")
+    assert openai.call_count == int(key == "OPENAI_API_KEY")
+    local.assert_not_called()
+    monkeypatch.setattr(server, "_lab_secret", lambda name: None)
+    local.return_value = "draft"
+    assert server._llm_complete("system", "prompt") == ("draft", "Claude（本機）")

@@ -62,6 +62,17 @@ def quote_prepared_production_shot_api(
         context.get("repair"), Mapping
     ):
         raise ValueError("story-review quote requires a rejected-shot repair")
+    selected_options = context.get("selected_options")
+    route_id = context.get("route_variant_id")
+    if (
+        not isinstance(selected_options, Mapping)
+        or not isinstance(route_id, str)
+        or route_id not in shot.eligible_visual_variant_ids
+        or not any(route.route_variant_id == route_id and route.provider_id == context.get("provider_id")
+                   for route in pack.route_variants)
+    ):
+        raise ProductionStoreConflict("production route or options changed")
+    options = dict(selected_options)
     entity_by_id = {item.entity_id: item for item in pack.entities}
     entities = [entity_by_id[item] for item in shot.entity_ids if item in entity_by_id]
     characters = [item for item in entities if item.character_id is not None]
@@ -116,6 +127,8 @@ def quote_prepared_production_shot_api(
             raise ValueError("production input character binding is invalid")
         if multi_subject and item.get("field_name") == "subjects":
             resource_id = item.get("resource_id")
+            if not isinstance(resource_id, str):
+                raise ProductionStoreConflict("production subject resource is missing")
             expected_character_id = subject_by_resource.get(resource_id)
             if (
                 expected_character_id is None
@@ -133,7 +146,7 @@ def quote_prepared_production_shot_api(
             asset_character_ids = list(linked_character_ids)
         else:
             character = characters[0]
-            if character.character_id not in linked_character_ids:
+            if character.character_id is None or character.character_id not in linked_character_ids:
                 raise ValueError("production input is not linked to the selected character")
             asset_character_ids = [character.character_id]
         assets.append({
@@ -155,7 +168,7 @@ def quote_prepared_production_shot_api(
         "pack_hash": pack.content_hash,
         "state_hash": state.state_hash,
         "shot_id": shot_id,
-        "route_variant_id": context["route_variant_id"],
+        "route_variant_id": route_id,
     }
     repair = context.get("repair")
     repair_note = repair.get("review_note") if isinstance(repair, Mapping) else None
@@ -201,12 +214,12 @@ def quote_prepared_production_shot_api(
                 if not isinstance(value, str) or not value.strip():
                     raise ProductionStoreConflict(f"AutoIP {key} is invalid")
                 autoip_instruction[key] = value
-        selected_seed = context.get("selected_options", {}).get("seed")
+        selected_seed = options.get("seed")
         if selected_seed is not None:
             wire_seed = fields.get("seed")
             if not (
                 selected_seed == "random" and wire_seed is None
-                or isinstance(selected_seed, int) and wire_seed == selected_seed
+                or type(selected_seed) is int and type(wire_seed) is int and wire_seed == selected_seed
             ):
                 raise ProductionStoreConflict("AutoIP seed binding changed")
             autoip_instruction["seed"] = selected_seed
@@ -221,7 +234,7 @@ def quote_prepared_production_shot_api(
             "external_refs": [],
         } for character in characters],
         "assets": assets,
-        "options": dict(context["selected_options"]),
+        "options": options,
         "preferred_providers": [context["provider_id"]],
         "provider_id": context["provider_id"],
         "max_credits": pack.project.max_credits,

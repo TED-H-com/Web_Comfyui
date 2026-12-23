@@ -3,6 +3,7 @@ import importlib.util
 import json
 import sys
 import types
+from email.message import Message
 import urllib.error
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 spec = importlib.util.spec_from_file_location('workflow_library', ROOT / 'webui/workflow_library.py')
+if spec is None or spec.loader is None:
+    raise ImportError("Cannot load fixture module for test_workflow_library")
 library = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(library)
 
@@ -368,7 +371,7 @@ def test_repeat_import_compares_saved_graph_and_never_overwrites(monkeypatch, sa
 
 
 @pytest.mark.parametrize('error', [ValueError('private upstream token'),
-                                 urllib.error.HTTPError('https://private.invalid', 500, 'private upstream token', {}, None)])
+                                 urllib.error.HTTPError('https://private.invalid', 500, 'private upstream token', Message(), None)])
 def test_open_sanitizes_all_upstream_errors(monkeypatch, error):
     def request(*args, **kwargs): raise error
     handler, _ = open_handler(monkeypatch, request)

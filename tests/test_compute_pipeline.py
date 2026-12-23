@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'webui'))
 from compute_pipeline import ComputePipeline, PipelineError, step_request_id
-from compute_routing import ComputeAdapter, ComputeRejected, ComputeRouter
+from compute_routing import ComputeAdapter, ComputeRouter
 
 
 def request(feature='text2img'):

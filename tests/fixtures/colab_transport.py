@@ -7,6 +7,7 @@ request = json.load(sys.stdin)
 directory = Path(request['account_dir'])
 directory.mkdir(parents=True, exist_ok=True)
 op = request['op']
+result: dict[str, object]
 if op == 'oauth_begin':
     result = {'authorization_url': 'https://accounts.google.com/o/oauth2/v2/auth?synthetic=1', 'flow_id': 'synthetic-flow'}
 elif op == 'oauth_finish':

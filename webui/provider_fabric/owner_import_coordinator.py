@@ -118,13 +118,10 @@ def confirm_staged_owner_import(
             unique_objects.add(
                 (item.sha256, item.byte_size, item.signature_family)
             )
-        for item in materialized.profile_renditions:
-            unique_objects.add(
-                (item.rendition_sha256, item.byte_size, item.signature_family)
-            )
-        for item in materialized.asset_previews:
-            unique_objects.add(
-                (item.rendition_sha256, item.byte_size, item.signature_family)
+        for renditions in (materialized.profile_renditions, materialized.asset_previews):
+            unique_objects.update(
+                (rendition.rendition_sha256, rendition.byte_size, rendition.signature_family)
+                for rendition in renditions
             )
         for digest, byte_size, signature_family in sorted(unique_objects):
             media_store.verify_owned_object(

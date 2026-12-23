@@ -607,7 +607,7 @@ class ManifestPreflight:
 
 
 def _artifact(
-    value: Mapping[str, Any],
+    value: object,
     label: str,
     roots: tuple[Path, ...],
     *,

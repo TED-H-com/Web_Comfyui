@@ -1,11 +1,11 @@
-import sys,json,uuid,shutil,re,ast
+import sys,json,uuid,re,ast
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
 ROOT=Path(__file__).resolve().parents[1]
 C = Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(C/'webui'),str(C),str(ROOT)]
-from colab_service import ColabService,Bridge,BridgeError,encoded
+from colab_service import ColabService,Bridge,BridgeError as BridgeError,encoded
 from compute_parity.colab import ColabNative
 from compute_parity.journal import Journal
 

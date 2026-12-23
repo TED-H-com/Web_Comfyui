@@ -8,7 +8,7 @@ from colab_service import BridgeError
 from colab_sessions import (
     FAULT_SPAN, HEARTBEAT, UNSENT_FAULT_LIMIT, UNSENT_FAULT_SPAN, UNSENT_STAGES, WorkSessions,
 )
-from review_r38_fixture import rig, session
+from review_r38_fixture import rig as rig, session
 
 
 def _fault(r, st, error, stage='heartbeat', reconciling_launch=False):
@@ -361,3 +361,74 @@ def test_lookup_failure_counts_as_unsent_heartbeat(rig, tmp_path):
     cur = _fault(r, st, service_error)
     cur = _fault(r, st, service_error)
     assert cur['phase'] == st['phase'] and cur['fault_streak'] == 3 and cur['fault_streak_unsent'] is True
+
+
+@pytest.mark.parametrize('failure', ['operation','save','record_fault'])
+def test_tick_all_isolates_complete_session_cycle(rig, monkeypatch, failure):
+    r = rig;first = session(r);later = session(r)
+    r.t[0] += 5
+    method = 'tick' if failure == 'record_fault' else failure
+    real = getattr(r.s.sessions, method)
+    attempts = [];failed = []
+    def fail_first(state, *args, **kwargs):
+        sid = state if method == 'save' else state['id']
+        if sid == first['id'] and not failed:
+            failed.append(True);raise OSError('fixture persistence error')
+        return real(state, *args, **kwargs)
+    monkeypatch.setattr(r.s.sessions, method, fail_first)
+    record = r.s.sessions.record_fault
+    def record_fault(state, error):
+        attempts.append(state['id'])
+        if failure == 'record_fault':raise OSError('fixture fault persistence error')
+        return record(state, error)
+    monkeypatch.setattr(r.s.sessions, 'record_fault', record_fault)
+    r.s.sessions.tick_all()
+    assert attempts == [first['id']]
+    assert r.s.sessions.get(later['id'])['last_tick'] == r.t[0]
+    assert r.s.sessions.tick_failures == 1
+    assert r.s.sessions.fault_record_failures == (1 if failure == 'record_fault' else 0)
+
+
+@pytest.mark.parametrize('cleanup', ['stop','client','evidence'])
+def test_remote_cleanup_preserves_proven_unsent_failure(tmp_path, monkeypatch, cleanup):
+    from scripts import colab_rpc_transport as rpc
+    cb, account, runtime_id = _lookup_account(tmp_path)
+    stops = []
+    monkeypatch.setattr(rpc, 'scoped', lambda budget: contextlib.nullcontext())
+    class Runtime:
+        def __init__(self, *args, **kwargs):pass
+        @property
+        def _kernel_client(self):
+            if cleanup == 'client':raise OSError('fixture client failure')
+            return None
+        def execute_code(self, *args, **kwargs):raise rpc.NotReady('fixture unsent')
+        def stop(self, **kwargs):
+            stops.append(1)
+            if cleanup == 'stop':raise OSError('fixture stop failure')
+    if cleanup == 'evidence':
+        evidence = rpc.Budget.evidence
+        def failing_evidence(budget, error=None):
+            if error is None:raise OSError('fixture diagnostic failure')
+            return evidence(budget, error)
+        monkeypatch.setattr(rpc.Budget, 'evidence', failing_evidence)
+    sdk = _sdk(cb, lambda: [_Match()], Runtime)
+    result = cb.handle({'op':'remote_exec','account_dir':str(account),'runtime_id':runtime_id,'code':'pass','timeout_seconds':3}, sdk_factory=lambda: sdk)
+    assert result['ok'] is False and result['error']['code'] == 'transport_not_ready'
+    assert result['error']['ambiguous'] is False
+    assert result['error']['private_diagnostics']['rpc']['sent'] is False
+    assert len(stops) == 2
+
+
+@pytest.mark.parametrize('download', [False, True])
+def test_transfer_lookup_failure_is_proven_unsent(tmp_path, download):
+    cb, account, runtime_id = _lookup_account(tmp_path)
+    requests = []
+    def lookup():raise ConnectionError('fixture lookup failure')
+    sdk = _sdk(cb, lookup, None)
+    sdk.transfer_transport = lambda *args:requests.append(1)
+    bridge = cb.Bridge(account, sdk)
+    local = tmp_path / 'media.bin';local.write_bytes(b'fixture')
+    with pytest.raises(cb.BridgeError) as raised:
+        bridge.transfer({'runtime_id':runtime_id,'local_path':str(local),'remote_path':'/content/media.bin','max_bytes':100}, download=download)
+    assert raised.value.code == 'transport_not_ready' and raised.value.ambiguous is False
+    assert requests == []

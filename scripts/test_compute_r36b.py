@@ -1,6 +1,5 @@
 """Exact source overlay and scoped build-tool regressions; all offline."""
-import difflib,json,subprocess
-from pathlib import Path
+import difflib,json
 import pytest
 from scripts import colab_session_dependencies as dep
 from scripts.colab_session_diagnostics import failure_diagnostics,sanitize_diagnostics

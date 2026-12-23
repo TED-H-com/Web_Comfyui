@@ -19,10 +19,12 @@ import stat
 from typing import Mapping, Sequence
 import uuid
 
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from . import minimax_h3_product as H3
     from .qwen_image21 import compile_character_prompt
-except ImportError:  # server.py also supports script startup
+else:
     import minimax_h3_product as H3
     from qwen_image21 import compile_character_prompt
 

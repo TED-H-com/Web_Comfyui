@@ -29,7 +29,12 @@ class AutoIPGoldenHttpApi:
             if actor.role not in {"admin", "operator"}:
                 raise PermissionError("administrator_required")
             required = {"schema_version", "projection_ids", "gate_evidence", "review_evidence_ids", "acceptance_phrase"}
-            if set(body) != required or body.get("schema_version") != 1:
+            phrase = body.get("acceptance_phrase")
+            if (
+                set(body) != required
+                or type(body["schema_version"]) is not int or body["schema_version"] != 1
+                or not isinstance(phrase, str)
+            ):
                 raise ValueError("request_schema_invalid")
             account = self._store.get_owned_provider_account(actor.user_id, account_id)
             if account.get("provider_id") != "autoip":
@@ -46,7 +51,7 @@ class AutoIPGoldenHttpApi:
                 projection_ids=tuple(projections), gate_evidence={
                     gate: tuple(gates.get(gate, ())) for gate in REQUIRED_GATES
                 }, review_evidence_ids=tuple(reviews),
-                acceptance_phrase=body["acceptance_phrase"], reviewer_id="operator",
+                acceptance_phrase=phrase, reviewer_id="operator",
             )
             return HttpResponse(201, {"schema_version": 1, **result, "generation_enabled": True})
         except PermissionError as error:

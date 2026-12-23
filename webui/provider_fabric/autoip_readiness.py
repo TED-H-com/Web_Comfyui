@@ -67,7 +67,7 @@ def credential_reference_fingerprint(
     return f"sha256:{digest}"
 
 
-def _operations(value: Sequence[str]) -> tuple[str, ...]:
+def _operations(value: object) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         raise AutoIPReadinessError("autoip_supported_operations_invalid")
     operations = tuple(value)
@@ -151,7 +151,8 @@ class AutoIPCompatibilityReceiptStore:
             "credits_spent": 0,
             "generation_enabled": False,
         }
-        receipt = {**material, "receipt_hash": _hash(material)}
+        receipt_hash = _hash(material)
+        receipt = {**material, "receipt_hash": receipt_hash}
         path = self._path(owner_user_id, account_id)
         descriptor, temporary = tempfile.mkstemp(prefix=".probe-", dir=self.root)
         try:
@@ -172,7 +173,7 @@ class AutoIPCompatibilityReceiptStore:
                 pass
         return {
             "schema_version": SCHEMA_VERSION,
-            "receipt_id": f"autoip-probe:{receipt['receipt_hash'][:32]}",
+            "receipt_id": f"autoip-probe:{receipt_hash[:32]}",
             "provider_id": "autoip",
             "contract_id": CONTRACT_ID,
             "tested_at": material["tested_at"],
@@ -210,7 +211,7 @@ class AutoIPCompatibilityReceiptStore:
             return None
         try:
             receipt = json.loads(raw.decode("utf-8", "strict"))
-        except (UnicodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             return None
         keys = {
             "schema_version", "owner_user_id", "account_id", "provider_id", "contract_id",
@@ -222,13 +223,24 @@ class AutoIPCompatibilityReceiptStore:
         if not isinstance(receipt, dict) or set(receipt) != keys:
             return None
         material = {key: receipt[key] for key in keys - {"receipt_hash"}}
+        try:
+            receipt_hash = _hash(material)
+        except (ValueError, RecursionError):
+            return None
+        health = receipt["health"]
         if (
-            receipt.get("schema_version") != SCHEMA_VERSION
+            not isinstance(health, dict)
+            or len(health) != 3
+            or any(health.get(key) is not True for key in ("provider_reachable", "api_healthy", "authenticated"))
+            or type(receipt["available_credits"]) is not int
+            or receipt["available_credits"] < 0
+            or type(receipt["credits_spent"]) is not int
+            or receipt.get("schema_version") != SCHEMA_VERSION
             or receipt.get("owner_user_id") != owner_user_id
             or receipt.get("account_id") != account_id
             or receipt.get("provider_id") != "autoip"
             or receipt.get("contract_id") != CONTRACT_ID
-            or receipt.get("receipt_hash") != _hash(material)
+            or receipt.get("receipt_hash") != receipt_hash
             or receipt.get("pricing_authoritative") is not True
             or not isinstance(receipt.get("pricing_catalog_sha256"), str)
             or _HEX.fullmatch(receipt["pricing_catalog_sha256"]) is None
@@ -264,7 +276,7 @@ class AutoIPCompatibilityReceiptStore:
             return None
         return {
             "schema_version": SCHEMA_VERSION,
-            "receipt_id": f"autoip-probe:{receipt['receipt_hash'][:32]}",
+            "receipt_id": f"autoip-probe:{receipt_hash[:32]}",
             "provider_id": "autoip",
             "contract_id": CONTRACT_ID,
             "tested_at": receipt["tested_at"],

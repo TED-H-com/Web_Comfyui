@@ -146,7 +146,7 @@ def test_d2b_guest_format_lock_and_operator_argv_matches_s1c(tmp_path, monkeypat
     assert operator == expected_operator
     assert "env" not in calls[1][1]
     expected_guest = list(expected_operator)
-    expected_guest.insert(1, "--ignore-config")
+    expected_guest[1:1] = ["--ignore-config", "--no-plugin-dirs", "--no-cache-dir"]
     expected_guest[expected_guest.index("-f") + 1] = server.GUEST_VIDEO_FORMAT
     dash = expected_guest.index("--")
     expected_guest[dash:dash] = ["--proxy", "http://127.0.0.1:9"]
@@ -440,3 +440,16 @@ def test_kr_staged_input_may_be_renamed_to_an_ordinary_name(state):
     assert not source.exists()
     assert destination.name == "clip.png"
     assert destination.read_bytes() == b"synthetic-fixture"
+
+
+def test_h3_key_creates_private_parent_and_follows_directory_link(tmp_path):
+    path = tmp_path / 'clean-state' / 'h3-upload-name.key'
+    key = load_or_create_upload_name_key(path)
+    assert len(key) == 32
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    linked = tmp_path / 'linked-state'
+    linked.symlink_to(path.parent, target_is_directory=True)
+    assert load_or_create_upload_name_key(linked / path.name) == key
+    created = load_or_create_upload_name_key(linked / 'new.key')
+    assert (path.parent / 'new.key').read_bytes() == created

@@ -118,13 +118,13 @@ def _replace_using(
             count += replacements
         return result, count
     if isinstance(value, dict):
-        result: dict[str, Any] = {}
+        mapping: dict[str, Any] = {}
         count = 0
         for key, item in value.items():
             adapted, replacements = _replace_using(item, substitutions)
-            result[key] = adapted
+            mapping[key] = adapted
             count += replacements
-        return result, count
+        return mapping, count
     return value, 0
 
 
@@ -324,18 +324,22 @@ def _prune_unavailable_javawock_sol_lane(
     ):
         raise SystemExit(f"Javawock Sol switch output changed: {source_name}")
     downstream_link_id = switch_outputs[0]["links"][0]
-    links_by_id = {
-        link.get("id"): link for link in links if isinstance(link, dict)
-    }
-    false_link = links_by_id.get(false_link_id)
-    true_link = links_by_id.get(true_link_id)
-    control_link = links_by_id.get(control_link_id)
-    downstream_link = links_by_id.get(downstream_link_id)
+    links_by_id: dict[int, dict[str, Any]] = {}
+    for edge in links:
+        if not isinstance(edge, dict) or type(edge.get("id")) is not int or edge["id"] in links_by_id:
+            raise SystemExit(f"Javawock link identity changed: {source_name}")
+        links_by_id[edge["id"]] = edge
+    required = (false_link_id, true_link_id, control_link_id, downstream_link_id)
+    checked: dict[int, dict[str, Any]] = {}
+    for key in required:
+        if type(key) is not int or key not in links_by_id or key in checked:
+            raise SystemExit(f"Javawock Sol/Sage links changed: {source_name}")
+        checked[key] = links_by_id[key]
+    false_link, true_link, control_link, downstream_link = checked.values()
     if (
-        not all(
-            isinstance(link, dict)
-            for link in (false_link, true_link, control_link, downstream_link)
-        )
+        type(downstream_link.get("target_id")) is not int
+        or type(downstream_link.get("target_slot")) is not int
+        or downstream_link["target_slot"] < 0
         or false_link.get("origin_id") != sage.get("id")
         or false_link.get("target_id") != switch.get("id")
         or true_link.get("origin_id") != probe.get("id")
@@ -361,6 +365,7 @@ def _prune_unavailable_javawock_sol_lane(
         or downstream.get("type") != "MiniMaxH3SigmaShift"
         or not isinstance(downstream.get("inputs"), list)
         or downstream_slot >= len(downstream["inputs"])
+        or not isinstance(downstream["inputs"][downstream_slot], dict)
         or downstream["inputs"][downstream_slot].get("link") != downstream_link_id
     ):
         raise SystemExit(f"Javawock Sage downstream changed: {source_name}")
@@ -599,7 +604,11 @@ def _adapt_larry_workflow(manifest: dict[str, Any]) -> None:
     turbo = by_id.get(134)
     guider = by_id.get(126)
     scheduler = by_id.get(124)
-    if not all(isinstance(node, dict) for node in (turbo, guider, scheduler)):
+    if (
+        not isinstance(turbo, dict)
+        or not isinstance(guider, dict)
+        or not isinstance(scheduler, dict)
+    ):
         raise SystemExit("Larry workflow model chain changed upstream")
     for node in nodes:
         order = node.get("order")
@@ -721,7 +730,11 @@ def _adapt_servasyy_cache_workflows(manifest: dict[str, Any]) -> None:
         loader = by_id.get(6)
         scheduler = by_id.get(9)
         guider = by_id.get(16)
-        if not all(isinstance(node, dict) for node in (loader, scheduler, guider)):
+        if (
+            not isinstance(loader, dict)
+            or not isinstance(scheduler, dict)
+            or not isinstance(guider, dict)
+        ):
             raise SystemExit("official T2V model chain changed")
         if (
             loader.get("type") != "UNETLoader"
@@ -933,7 +946,12 @@ def _adapt_servasyy_cache_workflows(manifest: dict[str, Any]) -> None:
         host = top_nodes.get(105)
         saver = top_nodes.get(92)
         note = top_nodes.get(116)
-        if not all(isinstance(node, dict) for node in (selector, host, saver, note)):
+        if (
+            not isinstance(selector, dict)
+            or not isinstance(host, dict)
+            or not isinstance(saver, dict)
+            or not isinstance(note, dict)
+        ):
             raise SystemExit("official T2V top-level contract changed")
         selector["widgets_values"] = ["16:9 (Widescreen)", 0.7, 32]
         host["widgets_values"][0] = SERVASYY_STRUCTURED_PROMPT

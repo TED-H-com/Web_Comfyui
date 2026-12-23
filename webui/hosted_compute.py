@@ -25,12 +25,14 @@ import time
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 import uuid
 
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .hosted_compute_http import HTTPS, TransportError, public_url
     from .colab_service import validate_media
     from . import minimax_h3_product as H3
     from .qwen_image21 import compile_character_prompt
-except ImportError:
+else:
     from hosted_compute_http import HTTPS, TransportError, public_url
     from colab_service import validate_media
     import minimax_h3_product as H3
@@ -50,7 +52,7 @@ SUFFIX = {'.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image',
           '.wav': 'audio', '.mp3': 'audio', '.flac': 'audio', '.m4a': 'audio'}
 WARNING = '費用依設定的估計值檢查；供應商未提供已驗證的單項帳單硬上限，取消前的運算仍可能收費。'
 logger = logging.getLogger(__name__)
-_HOSTED_TICK_LOGGED = set()
+_HOSTED_TICK_LOGGED: set[str] = set()
 
 def _safe_log(message, *args):
     try:
@@ -382,7 +384,12 @@ class HostedComputeService:
     def _provider(self, owner, provider):
         if provider not in PROVIDERS:
             fail('不支援的託管供應商')
-        return _directory(self._owner(owner) / provider)
+        from safe_paths import contained_path
+        candidate = os.path.abspath(self._owner(owner) / provider)
+        # The data root may be reached through a symlink; accept either spelling of it.
+        if not candidate.startswith((os.path.abspath(self.root) + os.sep, os.path.realpath(self.root) + os.sep)) or os.path.islink(candidate):
+            fail('本機資料目錄不安全', status=500)
+        return _directory(Path(contained_path(self.root, candidate)))
 
     def _config(self, folder):
         provider = folder.name
@@ -477,7 +484,12 @@ class HostedComputeService:
         return self._inspection(folder, self._config(folder), request, limits)[0]
 
     def _job_path(self, folder, request_id):
-        return _directory(folder / 'jobs' / request_uuid(request_id))
+        from safe_paths import contained_path
+        candidate = os.path.abspath(folder / 'jobs' / request_uuid(request_id))
+        # `folder` is already resolved, so compare with the resolved root as well as the configured one.
+        if not candidate.startswith((os.path.abspath(self.root) + os.sep, os.path.realpath(self.root) + os.sep)) or os.path.islink(candidate):
+            fail('本機資料目錄不安全', status=500)
+        return _directory(Path(contained_path(self.root, candidate)))
 
     def _receipt(self, job):
         result = {key: job[key] for key in ('state', 'provider_id', 'recipe_id', 'recipe_label', 'output_kind')}

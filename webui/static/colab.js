@@ -1,6 +1,8 @@
 /* Optional installed Colab lane. No Google tokens or media are stored in browser storage. */
 (() => {
   "use strict";
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+
   const el = (tag, attrs = {}, children = []) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
@@ -12,9 +14,9 @@
     return node;
   };
   const actualGpuLabel = (job) => {
-    if (job.assigned_gpu && job.gpu_name) return `實際 GPU：${job.assigned_gpu}（${job.gpu_name}）`;
+    if (job.assigned_gpu && job.gpu_name) return ui`實際 GPU：${job.assigned_gpu}（${job.gpu_name}）`;
     if (!job.assigned_gpu && !job.runtime_id && ["failed", "cancelled"].includes(job.phase)) return "實際 GPU：未分配";
-    return `實際 GPU：確認中${job.assigned_gpu ? `（配置 ${job.assigned_gpu}）` : ""}`;
+    return ui`實際 GPU：確認中${job.assigned_gpu ? ui`（配置 ${job.assigned_gpu}）` : ""}`;
   };
   const button = (label, action, primary = false) => el("button", {type: "button", class: `${primary ? "primary" : "ghost"} small`, text: label, onclick: action});
   const field = (title, control) => {
@@ -72,7 +74,7 @@
       if (url.protocol !== "https:" || url.hostname !== "accounts.google.com") throw new Error("Google 登入網址無效");
       flow = {accountId: id, flowId: result.flow_id};
       authorization.replaceChildren(
-        el("p", {class: "muted", text: `正在連接「${snapshot.accounts.find(item => item.id === id)?.label || "Google 帳號"}」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。`}),
+        el("p", {class: "muted", text: ui`正在連接「${snapshot.accounts.find(item => item.id === id)?.label || "Google 帳號"}」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。`}),
         el("a", {href: url.href, target: "_blank", rel: "noopener noreferrer", text: "開啟 Google 授權頁面"}),
         field("授權碼", code), finish,
       );
@@ -92,6 +94,7 @@
 
     const form = el("form", {class: "colab-form"});
     const kind = select([["image", "生圖／圖片編輯"], ["video", "影片與聲音"], ["tts", "語音"]]);
+    const voicePreview = el("div", {class: "colab-voice-preview"});
     const mode = select([["text", "文字生影片"], ["ref", "參考素材生影片"], ["frames", "首尾幀生影片"], ["extend", "延長影片"]]);
     const prompt = el("textarea", {rows: 3, required: true, maxlength: 12000, placeholder: "描述畫面、動作或輸入要朗讀的文字"});
     const gpu = select([["L4", "L4"], ["G4", "G4"], ["A100", "A100"], ["H100", "H100"]]);
@@ -111,7 +114,7 @@
     const fileField = field("參考檔案（合計最多 32 MB）", files);
     fileField.append(el("div", {class: "colab-row"}, [chooseFiles, selectedFilesLabel]));
     form.append(el("div", {class: "colab-grid"}, [field("生成內容", kind), modeField, aspectField, resolutionField, sizeField, secondsField]), field("內容描述", prompt), fileField, fileNote, details, generate);
-    if (!accountsOnly) root.append(form);
+    if (!accountsOnly) root.append(voicePreview, form);
     const jobs = el("section", {class: "colab-jobs", "aria-label": "Colab 任務"});
     if (!accountsOnly) root.append(el("h3", {text: "最近任務"}), jobs);
 
@@ -122,8 +125,14 @@
       if (snapshot.accounts.some(item => item.id === wanted)) account.value = wanted;
       if (!snapshot.accounts.length) accountSettings.open = true;
       const selected = snapshot.accounts.find(item => item.id === account.value);
-      balance.textContent = selected?.authenticated ? `可用 ${Number(selected.balance_compute_units || 0).toFixed(1)} 點` : "尚未連接";
-      generate.disabled = !snapshot.installed || !selected?.authenticated;
+      balance.textContent = selected?.authenticated ? ui`可用 ${Number(selected.balance_compute_units || 0).toFixed(1)} 點` : "尚未連接";
+      const voiceLane = snapshot.voice_lane;
+      const voiceOption = [...kind.options].find(option => option.value === "tts");
+      voiceOption.textContent = "語音" + (voiceLane?.preview ? " · Preview / 試演模式" : "");
+      voiceOption.disabled = voiceLane?.preview === true && voiceLane.eligible !== true;
+      voicePreview.replaceChildren(...(window.ComputePlacement?.previewElements(voiceLane) || []));
+      if (voiceLane?.reasons?.includes("preview_admin_only")) voicePreview.append(el("span", {class: "compute-reason", text: "試演模式僅限管理員使用"}));
+      generate.disabled = !snapshot.installed || !selected?.authenticated || (kind.value === "tts" && voiceOption.disabled);
       create.disabled = !snapshot.installed;
       refreshButton.disabled = reconnect.disabled = !snapshot.installed || !selected;
     }
@@ -132,13 +141,13 @@
       if (!snapshot.jobs.length) { jobs.append(el("p", {class: "muted", text: "尚無 Colab 任務"})); return; }
       for (const job of snapshot.jobs) {
         const actions = el("div", {class: "colab-row"});
-        for (const file of job.artifacts || []) actions.append(el("a", {href: file.url, target: "_blank", rel: "noopener", text: `查看成果 ${file.name}`}));
+        for (const file of job.artifacts || []) actions.append(el("a", {href: file.url, target: "_blank", rel: "noopener", text: ui`查看成果 ${file.name}`}));
         if (!["completed", "failed", "cancelled"].includes(job.phase)) actions.append(button(job.cancel_requested ? "再次確認釋放" : "停止並釋放 GPU", () => run(async () => { await post(`jobs/${job.id}/cancel`); await refresh(); })));
         jobs.append(el("article", {class: "colab-job"}, [
-          el("div", {class: "colab-row"}, [el("strong", {text: job.status_label}), el("span", {class: "muted", text: new Date(job.created_at * 1000).toLocaleString("zh-TW")})]),
-          el("p", {class: "muted", text: `指定 GPU：${job.requested_gpu || "確認中"}`}),
+          el("div", {class: "colab-row"}, [el("strong", {text: job.status_label}), el("span", {class: "muted", text: (window.WebComfyEnglishPhrase?.date(new Date(job.created_at * 1000))??new Date(job.created_at * 1000).toLocaleString("zh-TW"))})]),
+          el("p", {class: "muted", text: ui`指定 GPU：${job.requested_gpu || "確認中"}`}),
           el("p", {class: "muted", text: actualGpuLabel(job)}),
-          el("p", {class: "muted", text: job.message || (job.remote_phase ? `執行階段：${({validating:"檢查設定", installing:"安裝環境與模型", starting:"啟動模型服務", submitting:"提交生成", running:"生成中", completed:"生成完成"})[job.remote_phase] || "處理中"}` : "")}), actions,
+          el("p", {class: "muted", text: job.message || (job.remote_phase ? ui`執行階段：${({validating:"檢查設定", installing:"安裝環境與模型", starting:"啟動模型服務", submitting:"提交生成", running:"生成中", completed:"生成完成"})[job.remote_phase] || "處理中"}` : "")}), actions,
         ]));
       }
     }
@@ -154,6 +163,7 @@
       files.accept = image || (video && mode.value === "frames") ? "image/png,image/jpeg,image/webp" : kind.value === "tts" ? "audio/*" : "image/*,video/*,audio/*";
       fileNote.textContent = kind.value === "tts" ? "最多 3 段聲音參考。" : video && mode.value === "ref" ? "在描述中使用 @Image1、@Video1 或 @Audio1 指定各類參考素材；每個素材都必須提及。" : video && mode.value === "frames" ? "依序選取首幀與尾幀；也可以只提供首幀。" : video && mode.value === "extend" ? "選取一段影片；秒數是本次生成請求，新增片段會因銜接裁切而較短。" : image ? "最多 8 張圖片；有參考圖時會以第一張進行圖片編輯。" : "不需要參考檔案。";
       lastRequest = null; requestId = crypto.randomUUID();
+      renderAccounts();
     }
     account.addEventListener("change", () => {selectedId = account.value; renderAccounts(); lastRequest = null; requestId = crypto.randomUUID();});
     kind.addEventListener("change", controls); mode.addEventListener("change", controls);

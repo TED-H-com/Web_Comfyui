@@ -106,6 +106,13 @@ class ShotOutputVersion:
         }
 
 
+class _NewDigest(str):
+    """Private constructor token. No JSON string can have this identity."""
+
+
+_COMPUTE_DIGEST = _NewDigest()
+
+
 @dataclass(frozen=True, slots=True)
 class ProductionState:
     project_id: str
@@ -170,7 +177,9 @@ class ProductionState:
                 self, "previous_state_hash", _digest(self.previous_state_hash, "previous_state_hash")
             )
         expected = _hash(self._material())
-        if not hmac_compare(expected, self.state_hash):
+        if self.state_hash is _COMPUTE_DIGEST:
+            object.__setattr__(self, "state_hash", expected)
+        elif not hmac_compare(expected, self.state_hash):
             raise ValueError("production state hash does not match its contents")
 
     def _material(self) -> dict[str, object]:
@@ -201,34 +210,12 @@ def hmac_compare(left: str, right: object) -> bool:
     return isinstance(right, str) and hmac.compare_digest(left, right)
 
 
-def _create(**values: object) -> ProductionState:
-    schema_version = str(values.get("schema_version", STATE_VERSION))
-    material = {
-        "schema_version": schema_version,
-        "project_id": values["project_id"],
-        "owner_user_id": values["owner_user_id"],
-        "pack_hash": values["pack_hash"],
-        "shot_ids": list(values["shot_ids"]),
-        "phase": ProductionPhase(values["phase"]).value,
-        "revision": values["revision"],
-        "outputs": {
-            shot_id: [item.to_dict() for item in values["outputs"].get(shot_id, ())]  # type: ignore[union-attr]
-            for shot_id in values["shot_ids"]  # type: ignore[union-attr]
-        },
-        "previous_state_hash": values["previous_state_hash"],
-    }
-    if schema_version == STATE_VERSION:
-        material["phase_receipts"] = dict(sorted(values["phase_receipts"].items()))  # type: ignore[union-attr]
-    return ProductionState(
-        **values, state_hash=_hash(material), schema_version=schema_version  # type: ignore[arg-type]
-    )
-
-
 def start_production(pack: ProductionPack, owner_user_id: str) -> ProductionState:
     if not isinstance(pack, ProductionPack):
         raise TypeError("pack must be a ProductionPack")
     shots = tuple(item.shot_id for item in sorted(pack.shots, key=lambda row: (row.scene_id, row.ordinal)))
-    return _create(
+    return ProductionState(
+        state_hash=_COMPUTE_DIGEST,
         project_id=pack.project.project_id, owner_user_id=_id(owner_user_id, "owner_user_id"),
         pack_hash=pack.content_hash, shot_ids=shots, phase=ProductionPhase.DRAFT,
         revision=1, outputs={shot_id: () for shot_id in shots}, phase_receipts={},
@@ -254,7 +241,8 @@ def _next(
         if phase_receipt is None:
             raise ValueError("production phase transition requires a confirmation receipt")
         receipts[phase.value] = _digest(phase_receipt, "phase receipt hash")
-    return _create(
+    return ProductionState(
+        state_hash=_COMPUTE_DIGEST,
         project_id=state.project_id, owner_user_id=state.owner_user_id,
         pack_hash=state.pack_hash, shot_ids=state.shot_ids,
         phase=phase or state.phase, revision=state.revision + 1,

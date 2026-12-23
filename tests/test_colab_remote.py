@@ -10,7 +10,6 @@ import shutil
 import struct
 import subprocess
 import sys
-from pathlib import Path
 import time
 import urllib.error
 import uuid
@@ -361,7 +360,7 @@ def test_real_subprocess_bootstrap_failure_publishes_bound_terminal_state(tmp_pa
     result = subprocess.run([sys.executable, '-I', '-c',
         'import sys; sys.path.insert(0, sys.argv[1]); import remote_job; '
         'raise SystemExit(remote_job.run_job(sys.argv[2], sys.argv[3]))',
-        str(bundle), str(root), expected], capture_output=True, text=True, timeout=15)
+        str(bundle), str(root), expected], check=False, capture_output=True, text=True, timeout=15)
     assert result.returncode == 1
     saved = json.loads((root / 'status.json').read_text())
     assert saved['job_id'] == value['job_id']
@@ -448,7 +447,7 @@ def test_colab_bootstrap_without_ensurepip_installs_only_into_job_environment(tm
         "venv.EnvBuilder._setup_pip = unavailable\n")
     environment = dict(os.environ, PYTHONPATH=str(support))
     # Establish the same failure as the Colab image before exercising the fix.
-    broken = subprocess.run([sys.executable, '-m', 'venv', str(tmp_path / 'control')],
+    broken = subprocess.run([sys.executable, '-m', 'venv', str(tmp_path / 'control')], check=False,
                             env=environment, capture_output=True, text=True, timeout=30)
     assert broken.returncode != 0 and 'synthetic ensurepip unavailable' in broken.stderr
     original = runner.command
@@ -473,7 +472,7 @@ def test_colab_bootstrap_without_ensurepip_installs_only_into_job_environment(tm
     assert commands[3][0] == 'cuda_check' and commands[3][1][:2] == [str(runner.python), '-c']
     probe = subprocess.run([str(runner.python), '-I', '-c',
         'import importlib.util,sys; assert sys.prefix != sys.base_prefix; '
-        'assert importlib.util.find_spec("pip") is None'], capture_output=True, timeout=30)
+        'assert importlib.util.find_spec("pip") is None'], check=False, capture_output=True, timeout=30)
     assert probe.returncode == 0
     # A local synthetic wheel tests the real pip --python mechanism without
     # package downloads, system installs, or a GPU. The target still has no pip.
@@ -486,11 +485,11 @@ def test_colab_bootstrap_without_ensurepip_installs_only_into_job_environment(tm
         archive.writestr(info + 'METADATA', 'Metadata-Version: 2.1\nName: ' + name + '\nVersion: 1.0\n')
         archive.writestr(info + 'WHEEL', 'Wheel-Version: 1.0\nGenerator: synthetic-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
         archive.writestr(info + 'RECORD', '')
-    installed = subprocess.run(prefix + ['install', '--no-index', '--no-deps', '--disable-pip-version-check', str(wheel)],
+    installed = subprocess.run(prefix + ['install', '--no-index', '--no-deps', '--disable-pip-version-check', str(wheel)], check=False,
                                capture_output=True, timeout=30)
     assert installed.returncode == 0
     checked = subprocess.run([str(runner.python), '-I', '-c',
-        'import webcomfy_bootstrap_fixture as f; assert f.MARKER == "isolated"'], capture_output=True, timeout=30)
+        'import webcomfy_bootstrap_fixture as f; assert f.MARKER == "isolated"'], check=False, capture_output=True, timeout=30)
     assert checked.returncode == 0
     assert importlib.util.find_spec(name) is None
 

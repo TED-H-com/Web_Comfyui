@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -172,16 +173,19 @@ def canonical_proxy_stream_info(probe: object) -> dict | None:
         return None
     video = videos[0]
     audio = audios[0]
+    if any(type(value) not in (int, str) for value in (
+        video.get("width"), video.get("height"), audio.get("bit_rate")
+    )) or isinstance(format_row.get("duration"), bool):
+        return None
     try:
-        width = int(video.get("width"))
-        height = int(video.get("height"))
-        duration = float(format_row.get("duration"))
-        audio_bit_rate = int(audio.get("bit_rate"))
-    except (TypeError, ValueError, OverflowError):
+        width = int(video["width"])
+        height = int(video["height"])
+        duration = float(format_row["duration"])
+        audio_bit_rate = int(audio["bit_rate"])
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
     if (
-        isinstance(video.get("width"), bool)
-        or isinstance(video.get("height"), bool)
+        not math.isfinite(duration)
         or video.get("codec_name") != "h264"
         or video.get("pix_fmt") != CANONICAL_REVIEW_PROXY_SETTINGS["pix_fmt"]
         or audio.get("codec_name") != "aac"

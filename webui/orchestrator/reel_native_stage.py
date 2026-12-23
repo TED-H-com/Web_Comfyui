@@ -20,6 +20,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
+from types import ModuleType
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping
@@ -363,6 +365,8 @@ EXTERNAL_IMPLEMENTATION_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 
 class NativeStageError(RuntimeError):
     """A fail-closed validation or backend error."""
+
+    returncode: int | None = None
 
 
 @dataclass(frozen=True)
@@ -872,7 +876,9 @@ def _frozen_editorial_receipt(ctx: StageContext, turnlist: dict) -> dict | None:
                 "frozen editorial turnlist has no verified stage receipt")
         return None
     receipt = _load_json(receipt_path, "frozen editorial stage receipt")
-    valid = (
+    if not declares_editorial:
+        return None
+    if not (
         isinstance(receipt, dict)
         and receipt.get("ok") is True
         and receipt.get("authority_type") == "editorial_approval"
@@ -883,11 +889,10 @@ def _frozen_editorial_receipt(ctx: StageContext, turnlist: dict) -> dict | None:
         and receipt.get("raw_sha256") == _sha256(
             ctx.source_root / f"debate_{ctx.episode}_raw.json")
         and receipt.get("turn_count") == len(turnlist.get("turns") or [])
-    )
-    if declares_editorial and not valid:
+    ):
         raise NativeStageError(
             "frozen editorial stage receipt does not bind current bytes")
-    return receipt if declares_editorial and valid else None
+    return receipt
 
 
 def _ordered_turns(ctx: StageContext) -> list[dict]:
@@ -1077,7 +1082,7 @@ def _write_wardrobe_receipt(ctx: StageContext) -> Path:
                 "size": part_path.stat().st_size,
                 "sha256": _sha256(part_path),
             })
-        part_files.sort(key=lambda item: item["path"])
+        part_files.sort(key=lambda item: str(item["path"]))
         part_tree_payload = json.dumps(
             part_files, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         selected.append({
@@ -1114,6 +1119,9 @@ def _write_wardrobe_receipt(ctx: StageContext) -> Path:
     return output
 
 
+_SPOKEN_IMPORT_LOCK = threading.RLock()
+
+
 def _load_spoken_unit_authority(ctx: StageContext):
     """Load the exact script/synth splitter from the configured Reel source.
 
@@ -1131,33 +1139,35 @@ def _load_spoken_unit_authority(ctx: StageContext):
         "_castle_reel_spoken_units_"
         + hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:16]
     )
-    previous_path = list(sys.path)
-    shadowed = {
-        name: sys.modules.pop(name)
-        for name in ("brand_semantics", "spoken_units")
-        if name in sys.modules
-    }
-    module = None
-    try:
-        sys.path.insert(0, str(ctx.source_root))
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        if spec is None or spec.loader is None:
+    # sys.modules and sys.path are shared between concurrent stage checks.
+    with _SPOKEN_IMPORT_LOCK:
+        previous_path = list(sys.path)
+        shadowed: dict[str, ModuleType] = {
+            name: sys.modules.pop(name)
+            for name in ("brand_semantics", "spoken_units", module_name)
+            if name in sys.modules
+        }
+        module = None
+        try:
+            sys.path.insert(0, str(ctx.source_root))
+            spec = importlib.util.spec_from_file_location(module_name, path)
+            if spec is None or spec.loader is None:
+                raise NativeStageError(
+                    "script spoken-unit authority cannot be loaded")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module
+            spec.loader.exec_module(module)
+        except NativeStageError:
+            raise
+        except Exception as error:
             raise NativeStageError(
-                "script spoken-unit authority cannot be loaded")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-    except NativeStageError:
-        raise
-    except Exception as error:
-        raise NativeStageError(
-            "script spoken-unit authority failed to load") from error
-    finally:
-        sys.path[:] = previous_path
-        sys.modules.pop(module_name, None)
-        sys.modules.pop("brand_semantics", None)
-        sys.modules.pop("spoken_units", None)
-        sys.modules.update(shadowed)
+                "script spoken-unit authority failed to load") from error
+        finally:
+            sys.path[:] = previous_path
+            sys.modules.pop(module_name, None)
+            sys.modules.pop("brand_semantics", None)
+            sys.modules.pop("spoken_units", None)
+            sys.modules.update(shadowed)
 
     fingerprint = getattr(module, "SPOKEN_UNIT_POLICY_FINGERPRINT", None)
     splitter = getattr(module, "split_authored_sentences", None)
@@ -1698,7 +1708,9 @@ def _audio_ready_outputs(ctx: StageContext) -> list[NamedOutput]:
 def _audio_listener_final_outputs(ctx: StageContext) -> list[NamedOutput]:
     path = ctx.source_root / f"audio_listener_final_{ctx.episode}.json"
     report = _load_json(path, "final listener report")
-    verdict = str(report.get("verdict") or "") if isinstance(report, dict) else ""
+    if not isinstance(report, dict):
+        raise NativeStageError("final listener report must be an object")
+    verdict = str(report.get("verdict") or "")
     expected_completion = {
         "schema_version": DRAFT_COMPLETION_SCHEMA_VERSION,
         "execution_status": "completed",
@@ -1714,8 +1726,7 @@ def _audio_listener_final_outputs(ctx: StageContext) -> list[NamedOutput]:
         else None
     )
     if (
-        not isinstance(report, dict)
-        or report.get("did") != ctx.episode
+        report.get("did") != ctx.episode
         or report.get("stage") != "final"
         or verdict not in {LISTENER_PASS, LISTENER_WARN, LISTENER_FAIL}
         or report.get("draft_completion") != expected_completion
@@ -1873,7 +1884,7 @@ def _collect_outputs(ctx: StageContext, stage: str) -> list[NamedOutput]:
         if not isinstance(data, dict):
             raise NativeStageError("peer beats must be an object")
         outputs = [NamedOutput("peer_beats", beats_path)]
-        rows = []
+        rows: list[dict] = []
         for key in sorted((key for key in data if str(key).isdigit()), key=int):
             beat = data[key]
             if not isinstance(beat, dict) or not isinstance(beat.get("reactors"), list):

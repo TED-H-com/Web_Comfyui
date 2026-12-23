@@ -1,6 +1,5 @@
 """Real Handler + session cookies + isolated SQLite/vault, with provider fakes."""
 import importlib.util
-import io
 import json
 from pathlib import Path
 import sys
@@ -11,7 +10,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from test_provider_console import env, card, write, SECRET
+from test_provider_console import env as env, card as card, write as write, SECRET
 
 @pytest.fixture
 def http_console(env,monkeypatch):

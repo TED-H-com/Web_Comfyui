@@ -3,10 +3,14 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 import argparse
+import errno
+import logging
 import copy
 import base64
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import file_lock as fcntl
 import hashlib
 import heapq
@@ -114,7 +118,6 @@ from provider_fabric.profile_rendition import (
     ProfileRenditionLimits,
     render_profile_rendition,
 )
-from provider_fabric.autoip_profiles import candidate_autoip_profiles
 from provider_fabric.h3_profiles import h3_character_profiles
 from provider_fabric.asset_handoff import prepare_asset_handoff
 from provider_fabric.local_history_adoption import adopt_local_history_output
@@ -179,7 +182,10 @@ SESSION_STORE_MAX_RECORDS = min(
 )
 SESSION_STORE_MAX_BYTES = 2 * 1024 * 1024
 SESSION_STORE_VERSION = 1
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+def valid_email(value: str) -> bool:
+    local, separator, domain = value.partition("@")
+    return bool(local and separator and "." in domain[1:-1] and not re.search(r"[@\s]", local + domain))
+
 CASTLE_ACCESS_TEAM_DOMAIN = os.environ.get("CASTLE_ACCESS_TEAM_DOMAIN", "").strip()
 LOCAL_SESSION_USER = {"email": "local@castle.internal", "role": "admin", "displayName": "本機管理"}
 LEGACY_SESSION_USER = {"email": "legacy@castle.internal", "role": "admin", "displayName": "傳統登入"}
@@ -190,7 +196,22 @@ OPERATOR_EMAIL = os.environ.get("CASTLE_OPERATOR_EMAIL", "").strip().lower()
 PROJECT_DAG_ADMIN_ENABLED = str(
     os.environ.get("CASTLE_PROJECT_DAG_ADMIN", "")
 ).strip().lower() in {"1", "true", "yes", "on"}
-ALLOWED_ORIGIN_HOSTS = {"127.0.0.1:8190", "localhost:8190"} | {host.strip().lower() for host in os.environ.get("CASTLE_ALLOWED_ORIGIN_HOSTS", "").split(",") if host.strip()}
+CONFIGURED_ORIGIN_HOSTS = {host.strip().lower() for host in os.environ.get("CASTLE_ALLOWED_ORIGIN_HOSTS", "").split(",") if host.strip()}
+LOCAL_WEB_PORT = 8190
+ALLOWED_ORIGIN_HOSTS = CONFIGURED_ORIGIN_HOSTS.copy()
+
+
+def configure_local_origin(port: int) -> None:
+    """Make the loopback origins follow the port this server listens on."""
+    global LOCAL_WEB_PORT
+    old = {f"127.0.0.1:{LOCAL_WEB_PORT}", f"localhost:{LOCAL_WEB_PORT}"}
+    ALLOWED_ORIGIN_HOSTS.difference_update(old - CONFIGURED_ORIGIN_HOSTS)
+    LOCAL_WEB_PORT = int(port)
+    ALLOWED_ORIGIN_HOSTS.update({f"127.0.0.1:{LOCAL_WEB_PORT}", f"localhost:{LOCAL_WEB_PORT}"})
+
+
+configure_local_origin(LOCAL_WEB_PORT)
+
 # sha256(cookie token) -> {expires, created, email, role, displayName}.
 # Raw bearer tokens are deliberately never persisted or kept as dictionary keys.
 SESSIONS: dict[str, dict | float] = {}
@@ -401,7 +422,7 @@ def probe_audio_duration_seconds(source: Path, pass_fds: tuple[int, ...] = ()) -
                 "-show_entries", "stream=duration:format=duration",
                 "-of", "json",
                 str(source),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=min(30, AUDIO_EXPORT_TIMEOUT_SECONDS),
@@ -417,15 +438,21 @@ def probe_audio_duration_seconds(source: Path, pass_fds: tuple[int, ...] = ()) -
         payload = json.loads(result.stdout or "{}")
     except json.JSONDecodeError as error:
         raise ValueError("無法讀取這個語音檔的長度") from error
-    raw_values = [
-        *((stream or {}).get("duration") for stream in payload.get("streams", []) if isinstance(stream, dict)),
-        (payload.get("format") or {}).get("duration"),
-    ]
+    if not isinstance(payload, dict):
+        raise ValueError("無法讀取這個語音檔的長度")
+    streams = payload.get("streams")
+    sources = [*streams] if isinstance(streams, list) else []
+    sources.append(payload.get("format"))
     durations = []
-    for raw in raw_values:
+    for source_info in sources:
+        if not isinstance(source_info, dict):
+            continue
+        raw = source_info.get("duration")
+        if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+            continue
         try:
             value = float(raw)
-        except (TypeError, ValueError):
+        except (ValueError, OverflowError):
             continue
         if math.isfinite(value) and value > 0:
             durations.append(value)
@@ -584,7 +611,7 @@ def _ensure_audio_export_from_handle(source: Path, output_format: str, spec: dic
                         temporary,
                         output_format,
                         duration_seconds,
-                    ),
+                    ), check=False,
                     capture_output=True,
                     text=True,
                     timeout=AUDIO_EXPORT_TIMEOUT_SECONDS,
@@ -934,15 +961,24 @@ def _lab_secret(name: str) -> str | None:
 VOICE_LIBRARY = Path(os.environ.get("CASTLE_VOICE_DIR", ROOT / "voices"))
 VOICE_INDEX = VOICE_LIBRARY / "index.json"
 VOICE_ALLOWED_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".webm", ".aac"}
-_VOICE_LOCK = threading.Lock()
+_VOICE_LOCK = threading.RLock()
+_VOICE_INDEX_CACHE: tuple[tuple[int, ...], str] | None = None
 _BREEZY_PERSONA_LOCK = threading.Lock()
-_BREEZY_PERSONA_CACHE: dict[str, object] = {"ts": 0.0, "value": None}
+
+
+class _PersonaCache(TypedDict):
+    ts: float
+    value: dict | None
+
+
+_BREEZY_PERSONA_CACHE: _PersonaCache = {"ts": 0.0, "value": None}
 BREEZY_PERSONA_CACHE_SECONDS = float(os.environ.get("CASTLE_BREEZY_PERSONA_CACHE_SECONDS", "10"))
 CHARACTER_LIBRARY = Path(os.environ.get("CASTLE_CHARACTER_DIR", ROOT / "characters"))
 CHARACTER_INDEX = CHARACTER_LIBRARY / "index.json"
 CHARACTER_POSTS = CHARACTER_LIBRARY / "posts.json"
 JOB_INDEX_PATH = CHARACTER_LIBRARY / ".job_index.json"
-_CHARACTER_LOCK = threading.Lock()
+_CHARACTER_LOCK = threading.RLock()
+_CHARACTER_INDEX_CACHE: tuple[tuple[int, ...], dict[str, dict], str] | None = None
 _CHARACTER_POST_LOCK = threading.Lock()
 _WARDROBE_LOCK = threading.Lock()
 _JOB_INDEX_LOCK = threading.RLock()
@@ -1193,7 +1229,7 @@ def _seed_field():
 # `fields` drives generic frontend form rendering; `requiredModels`/`requiredNodes`
 # drive readiness gating. Features with builder=None are visible but gated until
 # their models/nodes land on the box.
-FEATURES = [
+FEATURES: list[dict] = [
     {
         "id": "text2img",
         "studio": "image",
@@ -1957,7 +1993,48 @@ def staged_input_name(kind: str, slot: str, original_name: str, content_type: st
     return prefix + stem[:200 - len(prefix) - len(extension)] + extension
 
 
+_UPLOAD_TYPES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+    ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".m4v": "video/mp4",
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+    ".aac": "audio/aac", ".ogg": "audio/ogg", ".oga": "audio/ogg",
+    ".flac": "audio/flac", ".opus": "audio/ogg",
+}
+
+
+def validate_media_upload(raw: bytes, name: str, content_type: str) -> tuple[str, str]:
+    from io import BytesIO
+
+    if not raw:
+        raise RequestBodyError("Upload body is empty")
+    path = Path(name.replace("\\", "/"))
+    if path.is_absolute() or ".." in path.parts or "\x00" in name:
+        raise ValueError("Invalid upload path")
+    mime = content_type.lower().strip()
+    suffix = path.suffix.lower() or mimetypes.guess_extension(mime) or ""
+    expected = _UPLOAD_TYPES.get(suffix)
+    if not expected:
+        raise ValueError("Disallowed file extension")
+    aliases = {"audio/x-wav": "audio/wav", "audio/x-m4a": "audio/mp4", "audio/mp3": "audio/mpeg",
+               "audio/x-flac": "audio/flac", "image/jpg": "image/jpeg", "video/x-m4v": "video/mp4"}
+    if mime == "audio/webm" and suffix == ".webm":
+        expected = mime
+    if aliases.get(mime, mime) not in ("", "application/octet-stream", expected):
+        raise ValueError("Media type does not match filename")
+    if expected.startswith("image/"):
+        from PIL import Image
+
+        with Image.open(BytesIO(raw)) as image:
+            if Image.MIME.get(image.format or "") != expected:
+                raise ValueError("Image does not match filename")
+            image.verify()
+    return path.name or "upload", expected
+
+
 def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> str:
+    from safe_paths import contained_path
     if len(raw) > MAX_UPLOAD_DECODED:
         raise RequestTooLarge("Upload exceeds size limit")
     content_type = str(content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
@@ -1965,16 +2042,15 @@ def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> 
     if content_type.startswith("image/"):
         return upload_image_to_comfy(raw, target_name, content_type)
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("Invalid upload path")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "Invalid upload path"))
     target.write_bytes(raw)
     return target_name
 
 
 def save_uploaded_file(file_info: dict, slot: str) -> str:
     raw, content_type = decode_data_url(str(file_info.get("dataUrl") or ""))
-    return save_uploaded_bytes(raw, str(file_info.get("name") or ""), content_type, slot)
+    name, mime = validate_media_upload(raw, str(file_info.get("name") or ""), content_type)
+    return save_uploaded_bytes(raw, name, mime, slot)
 
 
 def sniff_experimental_image(raw: bytes) -> tuple[str, str]:
@@ -2005,6 +2081,7 @@ def experimental_total_bytes_for_user(email: str) -> int:
 
 
 def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
+    from safe_paths import contained_path
     source = experimental_user_asset_path(entry, filename)
     if source is None:
         raise ValueError("找不到角色照片")
@@ -2013,20 +2090,46 @@ def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
         raise ValueError("素材檔太大，請先裁切後再使用")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     target_name = staged_input_name("user_photo", slot, source.name)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的角色照片檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的角色照片檔名"))
     shutil.copyfile(source, target)
     return {"filename": target_name, "name": source.name, "size": size, "kind": "image"}
 
 
-def resolve_voice_reference(
+def contained_voice_library_file(filename: object, *, for_delete: bool = False) -> Path | None:
+    """Resolve indexed audio without following links or exposing metadata."""
+    if not isinstance(filename, str) or not filename or "\\" in filename or "\x00" in filename:
+        return None
+    name = Path(filename)
+    if name.is_absolute() or ".." in name.parts or re.match(r"^[A-Za-z]:", filename):
+        return None
+    try:
+        root = VOICE_LIBRARY.resolve()
+        candidate = root / name
+        current = root
+        for part in name.parts[:-1] if for_delete else name.parts:
+            current = current / part
+            if current.is_symlink():
+                return None
+        if for_delete:
+            from safe_paths import contained_entry
+            target = Path(contained_entry(root, candidate))
+            if target.name == "index.json" or target == VOICE_INDEX:
+                return None
+            return target if target.is_symlink() or target.is_file() else None
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(root) or resolved == VOICE_INDEX.resolve() or resolved.name == "index.json":
+            return None
+        return resolved if resolved.is_file() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def lookup_voice_reference(
     voice_id: str,
     user: dict | None = None,
     service_token: bool = False,
-) -> str:
-    """Copy a Voice Library entry into ComfyUI's input dir so LoadAudio can read
-    it, returning the bare filename."""
+) -> Path:
+    """Look up and validate an owned voice without staging any audio."""
     with _VOICE_LOCK:
         voices = load_voice_index()
         entry = next((e for e in voices if e["id"] == voice_id), None)
@@ -2035,10 +2138,20 @@ def resolve_voice_reference(
         available = ", ".join(str(e.get("id") or "") for e in visible[:8] if e.get("id"))
         suffix = f"；目前可用：{available}" if available else "；目前聲音庫是空的"
         raise ValueError(f"找不到聲音庫項目「{voice_id}」{suffix}")
-    source = VOICE_LIBRARY / entry["filename"]
-    if not source.is_file():
+    source = contained_voice_library_file(entry.get("filename"))
+    if source is None:
         raise ValueError("聲音庫檔案遺失")
-    target_name = staged_input_name("voice", "voice", entry["filename"])
+    return source
+
+
+def resolve_voice_reference(
+    voice_id: str,
+    user: dict | None = None,
+    service_token: bool = False,
+) -> str:
+    """Stage a validated voice for a real generation request."""
+    source = lookup_voice_reference(voice_id, user, service_token)
+    target_name = staged_input_name("voice", "voice", source.name)
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     (COMFY_INPUT / target_name).write_bytes(source.read_bytes())
     return target_name
@@ -2082,10 +2195,15 @@ def _google_drive_url(url: str) -> bool:
 
 
 GUEST_DOWNLOAD_PROTOCOL_RE = r"^(https?|m3u8(_native)?|http_dash_segments(_generator)?)$"
+GUEST_DOWNLOAD_ISOLATION_FLAGS = ("--ignore-config", "--no-plugin-dirs", "--no-cache-dir")
 GUEST_VIDEO_FORMAT = (
     f"best[ext=mp4][protocol~='{GUEST_DOWNLOAD_PROTOCOL_RE}']"
     f"/best[protocol~='{GUEST_DOWNLOAD_PROTOCOL_RE}']"
 )
+
+
+class _DownloadOptions(TypedDict, total=False):
+    env: dict[str, str]
 
 
 def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
@@ -2113,7 +2231,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     format_selector = "mp4/best[ext=mp4]/best"
     argv = [binary]
     if not shared_cookies:
-        argv.append("--ignore-config")
+        argv += GUEST_DOWNLOAD_ISOLATION_FLAGS
         format_selector = GUEST_VIDEO_FORMAT
     argv += [
         "--no-playlist",
@@ -2128,7 +2246,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     if shared_cookies and cookie is not None:
         argv += ["--cookies", str(cookie)]
     with (nullcontext(None) if shared_cookies else egress_guard.GlobalOnlyProxy()) as proxy:
-        run_kwargs = {}
+        run_kwargs: _DownloadOptions = {}
         if proxy is not None:
             argv += ["--proxy", proxy.url]
             env = os.environ.copy()
@@ -2145,7 +2263,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
         redirect_error = "這個連結會轉到非公開或不支援的位址，無法下載；請改為上傳影片檔"
         try:
             proc = subprocess.run(
-                argv, capture_output=True, text=True,
+                argv, check=False, capture_output=True, text=True,
                 timeout=FETCH_TIMEOUT_SECONDS, cwd=str(CRAWL_DIR), **run_kwargs,
             )
         except subprocess.TimeoutExpired:
@@ -2332,6 +2450,7 @@ def google_drive_file_meta(file_id: str) -> dict:
 
 
 def import_google_drive_file(file_id: str, slot: str) -> dict:
+    from safe_paths import contained_entry
     meta = google_drive_file_meta(file_id)
     name = str(meta.get("name") or "drive_video")
     mime_type = str(meta.get("mimeType") or "")
@@ -2342,7 +2461,9 @@ def import_google_drive_file(file_id: str, slot: str) -> dict:
     if size and size > MAX_FETCH_BYTES:
         raise ValueError("Google Drive 影片超過大小上限，請先裁切後再使用")
     target_name = staged_input_name("drive", slot, name, mime_type)
-    target = COMFY_INPUT / target_name
+    target = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / target_name))
+    if target.is_symlink():
+        raise ValueError("Invalid path")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     url = f"{GOOGLE_DRIVE_API}/files/{urllib.parse.quote(file_id)}?" + urllib.parse.urlencode({
         "alt": "media",
@@ -2381,10 +2502,11 @@ def _crawl_rel_path(raw: str) -> Path:
 
 
 def resolve_crawl_video_path(raw: str) -> Path:
+    from safe_paths import contained_path
     root = _crawl_video_root()
     rel = _crawl_rel_path(raw)
-    path = (root / rel).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
+    path = Path(contained_path(root, root / rel, "找不到這個 fb_crawl 影片"))
+    if not path.is_file():
         raise ValueError("找不到這個 fb_crawl 影片")
     if path.suffix.lower() not in CRAWL_VIDEO_EXTS:
         raise ValueError("不支援的影片格式")
@@ -2405,7 +2527,7 @@ def _video_codec(path: Path) -> str:
                 "-show_entries", "stream=codec_name",
                 "-of", "csv=p=0",
                 str(path),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=60,
@@ -2440,7 +2562,7 @@ def ensure_cv2_compatible_video(source: Path, target: Path) -> None:
                 "-c:a", "aac",
                 "-movflags", "+faststart",
                 str(target),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=600,
@@ -2452,13 +2574,13 @@ def ensure_cv2_compatible_video(source: Path, target: Path) -> None:
 
 
 def orchestrator_adopt_source_allowed(path: Path) -> bool:
-    resolved = path.expanduser().resolve()
+    resolved = os.path.realpath(os.path.expanduser(path))
     for root in ORCH_ADOPT_ALLOWED_ROOTS:
         try:
             base = root.expanduser().resolve()
         except OSError:
             continue
-        if resolved.is_relative_to(base):
+        if resolved == str(base) or resolved.startswith(str(base) + os.sep):
             return True
     return False
 
@@ -2472,6 +2594,7 @@ def orchestrator_adopt_source_label(raw) -> str:
 
 
 def normalize_orchestrator_adopt_body(body: dict) -> dict:
+    from safe_paths import contained_path
     if not isinstance(body, dict):
         raise ValueError("request body must be an object")
     body = dict(body)
@@ -2500,10 +2623,17 @@ def normalize_orchestrator_adopt_body(body: dict) -> dict:
 
     source = str(body.get("source_path") or body.get("sourcePath") or "").strip()
     if source:
-        source_path = Path(source).expanduser().resolve()
+        source_path = Path(os.path.realpath(os.path.expanduser(source)))
         if not orchestrator_adopt_source_allowed(source_path):
             raise PermissionError("Artifact source path is outside allowed roots")
-        body["source_path"] = str(source_path)
+        for root in ORCH_ADOPT_ALLOWED_ROOTS:
+            try:
+                body["source_path"] = contained_path(root.expanduser(), source_path, "Artifact source path is outside allowed roots")
+                break
+            except ValueError:
+                continue
+        else:
+            raise PermissionError("Artifact source path is outside allowed roots")
     return body
 
 
@@ -2520,6 +2650,7 @@ def normalize_orchestrator_adopt_batch_body(body: dict) -> tuple[dict, list[dict
     errors = []
     for index, raw in enumerate(raw_items):
         try:
+            item: dict
             if isinstance(raw, str):
                 item = {"source_path": raw}
             elif isinstance(raw, dict):
@@ -2575,6 +2706,7 @@ def list_crawl_videos(query: str = "", limit: int = MAX_CRAWL_VIDEO_ITEMS) -> li
 
 
 def import_crawl_video(video_id: str, slot: str) -> dict:
+    from safe_paths import contained_path
     source = resolve_crawl_video_path(video_id)
     size = source.stat().st_size
     if size > MAX_FETCH_BYTES:
@@ -2583,7 +2715,7 @@ def import_crawl_video(video_id: str, slot: str) -> dict:
     codec = _video_codec(source)
     suffix = source.suffix if codec in CV2_VIDEO_CODECS else ".mp4"
     target_name = staged_input_name("crawl", slot, source.with_suffix(suffix).name)
-    target = COMFY_INPUT / target_name
+    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / target_name))
     ensure_cv2_compatible_video(source, target)
     return {"filename": target.name, "name": source.name, "size": target.stat().st_size, "source": video_id}
 
@@ -2734,7 +2866,7 @@ def dance_library_probe_video(path: Path) -> dict:
                 "-show_entries", "stream=codec_name,width,height,duration:format=duration",
                 "-of", "json",
                 str(path),
-            ],
+            ], check=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -2742,31 +2874,36 @@ def dance_library_probe_video(path: Path) -> dict:
         if result.returncode != 0:
             return {"codec": "", "width": 0, "height": 0, "duration": 0.0}
         data = json.loads(result.stdout or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("invalid dance probe")
         stream = next(
             (item for item in (data.get("streams") or []) if isinstance(item, dict)),
             {},
         )
-        format_data = data.get("format") if isinstance(data.get("format"), dict) else {}
-        duration = stream.get("duration") or format_data.get("duration") or 0
+        format_data = data.get("format")
+        if not isinstance(format_data, dict):
+            format_data = {}
+        duration = float(stream.get("duration") or format_data.get("duration") or 0)
+        if not math.isfinite(duration):
+            raise ValueError("nonfinite dance duration")
         return {
             "codec": str(stream.get("codec_name") or "").lower()[:24],
             "width": max(0, int(stream.get("width") or 0)),
             "height": max(0, int(stream.get("height") or 0)),
-            "duration": max(0.0, round(float(duration or 0), 3)),
+            "duration": max(0.0, round(duration, 3)),
         }
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, subprocess.TimeoutExpired):
         return {"codec": "", "width": 0, "height": 0, "duration": 0.0}
 
 
 def _dance_library_resolve_source(root_name: str, relative_path: str, require_file: bool = True) -> Path:
+    from safe_paths import contained_path
     roots = dance_library_source_roots()
     root = roots.get(str(root_name or ""))
     if root is None:
         raise ValueError("舞步模板來源不受信任")
     rel = _crawl_rel_path(relative_path)
-    path = (root / rel).resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("舞步模板來源超出允許範圍")
+    path = Path(contained_path(root, root / rel, "舞步模板來源超出允許範圍"))
     if require_file and (not path.is_file() or path.suffix.lower() not in DANCE_TEMPLATE_EXTS):
         raise ValueError("找不到舞步模板來源")
     return path
@@ -2815,21 +2952,25 @@ def _dance_library_scan_variant(
     except (OSError, ValueError):
         return None
     previous = previous_variants.get((root_name, relative_path))
-    unchanged = bool(
+    digest = ""
+    if (
         previous
-        and int(previous.get("size") or -1) == stat.st_size
-        and int(previous.get("mtimeNs") or -1) == stat.st_mtime_ns
-        and str(previous.get("sha256") or "")
-    )
-    if unchanged:
-        digest = str(previous.get("sha256"))
-        probe = {
-            "codec": str(previous.get("codec") or ""),
-            "width": int(previous.get("width") or 0),
-            "height": int(previous.get("height") or 0),
-            "duration": float(previous.get("duration") or 0),
-        }
-    else:
+        and previous.get("size") == stat.st_size
+        and previous.get("mtimeNs") == stat.st_mtime_ns
+        and re.fullmatch(r"[0-9a-f]{64}", str(previous.get("sha256") or ""))
+    ):
+        try:
+            width = int(previous["width"])
+            height = int(previous["height"])
+            duration = float(previous["duration"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass  # Rebuild only this variant from its source below.
+        else:
+            if math.isfinite(duration) and min(width, height, duration) >= 0:
+                digest = str(previous["sha256"])
+                probe = {"codec": str(previous.get("codec") or ""), "width": width,
+                         "height": height, "duration": duration}
+    if not digest:
         try:
             digest = sha256_file(path)
         except OSError:
@@ -2965,11 +3106,11 @@ def rescan_dance_library_catalog() -> dict:
                 if isinstance(item, dict) and item.get("sha256")
             }
             for variant in variants:
-                old_variant = old_variants_by_path.get((variant["root"], variant["path"]))
-                if old_variant is None:
-                    old_variant = old_variants_by_sha.get(str(variant.get("sha256") or ""))
-                if old_variant and DANCE_LIBRARY_ASSET_ID_RE.fullmatch(str(old_variant.get("id") or "")):
-                    variant["id"] = str(old_variant["id"])
+                prior = old_variants_by_path.get((variant["root"], variant["path"]))
+                if prior is None:
+                    prior = old_variants_by_sha.get(str(variant.get("sha256") or ""))
+                if prior and DANCE_LIBRARY_ASSET_ID_RE.fullmatch(str(prior.get("id") or "")):
+                    variant["id"] = str(prior["id"])
             variants.sort(key=_dance_library_variant_score)
             preferred = next(
                 (
@@ -3216,7 +3357,7 @@ def list_dance_library(
         items.append(_dance_library_template_public_item(record, manage=manage))
     status_order = {"approved": 0, "pending": 1, "hidden": 2}
     items.sort(key=lambda item: (
-        status_order.get(item.get("status"), 9) if manage else 0,
+        status_order.get(str(item.get("status") or ""), 9) if manage else 0,
         0 if item.get("featured") else 1,
         int(item.get("rank") or 0),
         str(item.get("title") or "").casefold(),
@@ -3356,7 +3497,9 @@ def update_dance_library(body: dict) -> dict:
                 changes[boolean_field] = bool(update_body.get(boolean_field))
         if "rank" in update_body:
             try:
-                rank = int(update_body.get("rank"))
+                if type(update_body["rank"]) not in (str, int):
+                    raise ValueError
+                rank = int(update_body["rank"])
             except (TypeError, ValueError) as error:
                 raise ValueError("排序值必須是整數") from error
             if rank < 0 or rank > 1_000_000_000:
@@ -3626,7 +3769,7 @@ def prepare_dance_library_derivative(template_id: str, kind: str) -> Path:
             else:
                 try:
                     result = subprocess.run(
-                        _dance_library_ffmpeg_args(source, temporary, kind, variant),
+                        _dance_library_ffmpeg_args(source, temporary, kind, variant), check=False,
                         capture_output=True,
                         text=True,
                         timeout=DANCE_LIBRARY_FFMPEG_TIMEOUT_SECONDS,
@@ -3688,6 +3831,7 @@ def import_dance_library_template(
     user: dict | None = None,
     enforce_access: bool = False,
 ) -> dict:
+    from safe_paths import contained_path
     _catalog, record = resolve_dance_library_template(template_id)
     if enforce_access and not user_can_access_dance_library_template(user, record):
         raise PermissionError("這個舞步模板尚未上架")
@@ -3700,9 +3844,7 @@ def import_dance_library_template(
         raise ValueError("舞步模板超過大小上限，請先裁切")
     target_name = staged_input_name("dance_library", slot, f"{record['id']}.mp4")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的舞步模板檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的舞步模板檔名"))
     shutil.copyfile(runtime, target)
 
     try:
@@ -3875,6 +4017,7 @@ def import_view_item_to_input(
     slot: str,
     expected_kind: str = "",
 ) -> dict:
+    from safe_paths import contained_path
     filename, subfolder, view_type = validate_view_parts(filename, subfolder, view_type)
     source = resolve_view_path(filename, subfolder, view_type)
     if source is None or not source.is_file():
@@ -3890,9 +4033,7 @@ def import_view_item_to_input(
         raise ValueError("素材檔太大，請先裁切後再使用")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     target_name = staged_input_name("chain", slot, source.name)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的素材檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的素材檔名"))
     shutil.copyfile(source, target)
     return {"filename": target_name, "name": source.name, "size": size, "kind": kind}
 
@@ -3900,11 +4041,12 @@ def import_view_item_to_input(
 def resolve_server_file(name: str) -> str:
     """Validate a bare filename that already lives in COMFY_INPUT (e.g. produced
     by fetch_video_url) and return it. Rejects any path traversal."""
+    from safe_paths import contained_path
     bare = str(name or "")
     if not bare or bare != Path(bare).name:
         raise ValueError("無效的伺服器檔名")
-    path = (COMFY_INPUT / bare).resolve()
-    if not path.is_relative_to(COMFY_INPUT.resolve()) or not path.is_file():
+    path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare, "找不到下載的影片檔"))
+    if not path.is_file():
         raise ValueError("找不到下載的影片檔")
     return bare
 
@@ -3927,6 +4069,51 @@ def _recv_exact(sock, size: int) -> bytes:
     return b"".join(chunks)
 
 
+_MONITORS: dict[str, str] = {}
+_MONITOR_LOCK = threading.Lock()
+
+
+def monitor_client(handler, user):
+    key = getattr(handler, "headers", {}).get("X-Castle-Monitor", "")
+    email = normalize_email((user or {}).get("email", ""))
+    with _MONITOR_LOCK:
+        return key if key and email and _MONITORS.get(key) == email else CLIENT_ID
+
+
+def _ws_mask(payload, mask):
+    # Four strided translates keep the temporary buffers smaller than the frame.
+    data = bytearray(payload)
+    for index, byte in enumerate(mask):
+        data[index::4] = data[index::4].translate(bytes(n ^ byte for n in range(256)))
+    return bytes(data)
+
+
+def _preview_event(frame, user):
+    # ComfyUI PREVIEW_IMAGE_WITH_METADATA. Legacy frames cannot prove ownership.
+    if len(frame) < 10 or len(frame) > 2 * 1024 * 1024 or frame[:4] != b"\0\0\0\4":
+        return None
+    offset = 8 + struct.unpack_from("!I", frame, 4)[0]
+    if offset > min(len(frame), 16392):
+        return None
+    try:
+        meta = json.loads(frame[8:offset])
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    pid = meta.get("prompt_id")
+    mime = meta.get("image_type")
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", pid):
+        return None
+    if not ((mime == "image/png" and frame.startswith(b"\x89PNG\r\n\x1a\n", offset))
+            or (mime == "image/jpeg" and frame.startswith(b"\xff\xd8\xff", offset))):
+        return None
+    if not user_can_access_job(user, pid, None, load_job_index()):
+        return None
+    encoded = base64.b64encode(memoryview(frame)[offset:]).decode("ascii")
+    return {"type": "castle_preview", "data": {"prompt_id": pid, "url": f"data:{mime};base64,{encoded}"}}
+
+
 def _ws_send_frame(sock, opcode: int, payload: bytes = b"") -> None:
     header = bytearray([0x80 | (opcode & 0x0F)])
     size = len(payload)
@@ -3938,7 +4125,9 @@ def _ws_send_frame(sock, opcode: int, payload: bytes = b"") -> None:
     else:
         header.extend([127])
         header.extend(struct.pack("!Q", size))
-    sock.sendall(bytes(header) + payload)
+    mask = secrets.token_bytes(4)
+    header[1] |= 0x80
+    sock.sendall(bytes(header) + mask + _ws_mask(payload, mask))
 
 
 def _ws_read_frame(sock) -> tuple[int, bytes]:
@@ -3950,10 +4139,12 @@ def _ws_read_frame(sock) -> tuple[int, bytes]:
         size = struct.unpack("!H", _recv_exact(sock, 2))[0]
     elif size == 127:
         size = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+    if size > 16 * 1024 * 1024 or (opcode >= 8 and size > 125):
+        raise ConnectionError("Invalid ComfyUI frame size")
     mask = _recv_exact(sock, 4) if masked else b""
     payload = _recv_exact(sock, size) if size else b""
     if masked:
-        payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        payload = _ws_mask(payload, mask)
     return opcode, payload
 
 
@@ -3964,7 +4155,11 @@ def comfy_ws_messages(client_id: str):
     path = f"{parsed.path.rstrip('/')}/ws" if parsed.path else "/ws"
     path += f"?clientId={urllib.parse.quote(client_id)}"
     raw_sock = socket.create_connection((host, port), timeout=10)
-    sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host) if parsed.scheme == "https" else raw_sock
+    sock = raw_sock
+    if parsed.scheme == "https":
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        sock = context.wrap_socket(raw_sock, server_hostname=host)
     with sock:
         key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
         request = (
@@ -3984,11 +4179,14 @@ def comfy_ws_messages(client_id: str):
                 raise ConnectionError("Invalid ComfyUI websocket handshake")
         if b" 101 " not in header.split(b"\r\n", 1)[0]:
             raise ConnectionError("ComfyUI websocket upgrade failed")
+        _ws_send_frame(sock, 1, b'{"type":"feature_flags","data":{"supports_preview_metadata":true}}')
         sock.settimeout(70)
         while True:
             opcode, payload = _ws_read_frame(sock)
             if opcode == 1:
                 yield payload.decode("utf-8", "replace")
+            elif opcode == 2:
+                yield payload
             elif opcode == 8:
                 break
             elif opcode == 9:
@@ -4154,8 +4352,8 @@ def reject_voice_hallucination_risks(text: str, label: str) -> None:
 
 def fallback_breath_groups(text: str, max_len: int) -> list[str]:
     text = normalize_voice_script(text)
+    chunks: list[str] = []
     if not _CJK_RE.search(text):
-        chunks: list[str] = []
         for part in re.split(r"(?<=[。？！.!?])\s*", text):
             part = part.strip()
             if not part:
@@ -4163,7 +4361,6 @@ def fallback_breath_groups(text: str, max_len: int) -> list[str]:
             chunks.extend(split_english_breath_group(part, VOICE_TTS_CHUNK_MAX_WORDS))
         return [c for c in chunks if c]
     parts = re.split(r"(?<=[。？！.!?])\s*", text)
-    chunks: list[str] = []
     for part in parts:
         part = part.strip()
         if not part:
@@ -4325,16 +4522,85 @@ def prepare_voice_reference_text(raw: str) -> str:
     return text
 
 
-def model_options(class_name: str, input_name: str) -> list[str]:
+_OBJECT_INFO_LOCK = threading.Lock()
+_OBJECT_INFO_CACHE: dict | None = None
+_OBJECT_INFO_EXPIRES = 0.0
+_OBJECT_INFO_FLIGHT: SimpleNamespace | None = None
+
+
+def invalidate_object_info_cache() -> None:
+    global _OBJECT_INFO_CACHE, _OBJECT_INFO_EXPIRES, _OBJECT_INFO_FLIGHT
+    with _OBJECT_INFO_LOCK:
+        _OBJECT_INFO_CACHE = None
+        _OBJECT_INFO_EXPIRES = 0.0
+        # A fetch begun before this state change must not repopulate the cache.
+        _OBJECT_INFO_FLIGHT = None
+
+
+def object_info_warm() -> dict | None:
+    """The cached node catalogue while it is fresh; never fetches."""
+    with _OBJECT_INFO_LOCK:
+        if _OBJECT_INFO_CACHE is not None and time.monotonic() < _OBJECT_INFO_EXPIRES:
+            return _OBJECT_INFO_CACHE
+    return None
+
+
+def object_info_answer() -> dict | None:
+    """ComfyUI's node catalogue answer, or None when it gave no object. One in-flight fetch.
+
+    Only a non-empty document lives for five seconds.
+    The document is several megabytes and shared between callers: treat it as read-only.
+    """
+    import http.client
+    global _OBJECT_INFO_CACHE, _OBJECT_INFO_EXPIRES, _OBJECT_INFO_FLIGHT
+    with _OBJECT_INFO_LOCK:
+        if _OBJECT_INFO_CACHE is not None and time.monotonic() < _OBJECT_INFO_EXPIRES:
+            return _OBJECT_INFO_CACHE
+        flight = _OBJECT_INFO_FLIGHT
+        fetch = flight is None
+        if flight is None:
+            flight = SimpleNamespace(event=threading.Event(), result=None)
+            _OBJECT_INFO_FLIGHT = flight
+    if not fetch:
+        flight.event.wait()
+        return flight.result
+    result = None
     try:
-        info = request_json(f"/object_info/{urllib.parse.quote(class_name)}")
+        info = request_json("/object_info")
+        if isinstance(info, dict):
+            result = info
+    except (OSError, TimeoutError, ValueError, http.client.HTTPException):
+        pass
+    finally:
+        with _OBJECT_INFO_LOCK:
+            flight.result = result
+            if _OBJECT_INFO_FLIGHT is flight:
+                _OBJECT_INFO_CACHE = result or None
+                _OBJECT_INFO_EXPIRES = time.monotonic() + 5.0 if result else 0.0
+                _OBJECT_INFO_FLIGHT = None
+            flight.event.set()
+    return result
+
+
+def object_info_snapshot() -> dict | None:
+    """The node catalogue, or None while ComfyUI offers none. An empty answer counts as none."""
+    return object_info_answer() or None
+
+
+def model_options(class_name: str, input_name: str, object_info: dict | None = None) -> list[str]:
+    try:
+        info = object_info if object_info is not None else object_info_warm()
+        if info is None:
+            # One class costs a few milliseconds; the whole catalogue is megabytes.
+            info = request_json(f"/object_info/{urllib.parse.quote(class_name)}")
         field = info[class_name]["input"]["required"][input_name]
         return list(field[0]) if field and isinstance(field[0], list) else []
     except Exception:
         return []
 
 
-def available_model_names() -> set[str]:
+def available_model_names(object_info: dict | None = None) -> set[str]:
+    info = object_info if object_info is not None else object_info_warm()
     names: set[str] = set()
     for class_name, input_name in [
         ("UNETLoader", "unet_name"),
@@ -4353,7 +4619,7 @@ def available_model_names() -> set[str]:
         ("IPAdapterModelLoader", "ipadapter_file"),
         ("InstantIDModelLoader", "instantid_file"),
     ]:
-        names.update(model_options(class_name, input_name))
+        names.update(model_options(class_name, input_name, info))
     return names
 
 
@@ -4503,7 +4769,7 @@ def output_prefix(settings: dict, feature_id: str) -> str:
     return FEATURE_OUTPUT_PREFIXES.get(feature_id, f"Castle/{feature_id}")
 
 
-FEATURE_PRESETS = {
+FEATURE_PRESETS: dict[str, dict[str, dict[str, dict]]] = {
     "text2img": {
         "quality": {
             "fast": {"steps": 5},
@@ -4566,7 +4832,7 @@ FEATURE_PRESETS = {
 }
 
 
-CHARACTER_VISUAL_CLASS_PRESET_HINTS = {
+CHARACTER_VISUAL_CLASS_PRESET_HINTS: dict[str, dict[str, list]] = {
     "anime": {},
     "realistic": {},
     "illustration": {},
@@ -4637,7 +4903,9 @@ def wardrobe_aliases() -> dict[str, str]:
     return aliases
 
 
-def wardrobe_character_id(character_id: str) -> str | None:
+def wardrobe_character_id(character_id: str, character: dict | None = None) -> str | None:
+    if character is not None and is_experimental_character(character):
+        return None
     cid = safe_path_segment(str(character_id).lower(), "")
     if not cid:
         return None
@@ -4736,26 +5004,36 @@ def png_image_dimensions(path: Path) -> tuple[int, int]:
 
 
 def character_wardrobe_upload_dir(character_id: str) -> Path:
+    from safe_paths import contained_path
     cid = safe_path_segment(str(character_id).lower(), "character")
     root = CHARACTER_LOCAL_ASSET_ROOT.resolve()
-    target = (root / cid / "wardrobe").resolve()
-    if not target.is_relative_to(root):
-        raise ValueError("Invalid wardrobe directory")
+    target = Path(contained_path(root, root / cid / "wardrobe", "Invalid wardrobe directory"))
     return target
 
 
-def uploaded_wardrobe_asset_path(character_id: str, filename: str) -> Path | None:
+def uploaded_wardrobe_asset_path(character_id: str, filename: str, *, for_delete: bool = False) -> Path | None:
+    from safe_paths import contained_entry, contained_path
     name = Path(str(filename or "")).name
     if not name or name != filename or name.startswith("."):
         return None
     if Path(name).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
         return None
     base = character_wardrobe_upload_dir(character_id).resolve()
-    candidate = base / name
-    if candidate.is_symlink():
+    candidate = os.path.abspath(base / name)
+    if not candidate.startswith(str(base) + os.sep):
         return None
-    target = candidate.resolve()
-    if not target.is_relative_to(base) or not target.is_file():
+    try:
+        if for_delete:
+            target = Path(contained_entry(base, candidate))
+            if target.is_symlink():
+                return target
+        else:
+            if os.path.islink(candidate):
+                return None
+            target = Path(contained_path(base, candidate))
+    except ValueError:
+        return None
+    if not target.is_file():
         return None
     return target
 
@@ -4831,7 +5109,9 @@ def wardrobe_outfits_for_user(
     user: dict | None,
     service_token: bool = False,
 ) -> list[dict]:
-    outfits = wardrobe_outfits_for_character(str(character.get("id") or ""))
+    cid = str(character.get("id") or "")
+    outfits = (uploaded_wardrobe_items(cid) if wardrobe_character_id(cid, character) is None
+               else wardrobe_outfits_for_character(cid))
     if user_can_edit_character(user, character, service_token):
         return outfits
     return [item for item in outfits if item.get("approved") is True and not item.get("custom")]
@@ -4857,19 +5137,32 @@ def uploaded_wardrobe_storage(character_id: str) -> tuple[int, int]:
 
 
 def wardrobe_thumbnail_cache_path(source: Path) -> Path | None:
+    from safe_paths import contained_entry, contained_path
     try:
+        for root in (CHARACTER_LOCAL_ASSET_ROOT, WARDROBE_ROOT, ANIME_SCENE_ROOT):
+            try:
+                source = Path(contained_path(root, source))
+                break
+            except ValueError:
+                continue
+        else:
+            return None
         stat = source.stat()
     except OSError:
         return None
     key = hashlib.sha256(f"{source.resolve()}:{stat.st_mtime_ns}".encode("utf-8")).hexdigest()
     suffix = source.suffix.lower() if source.suffix.lower() in {".jpg", ".jpeg", ".webp"} else ".png"
-    return WARDROBE_THUMB_ROOT / f"{key}{suffix}"
+    return Path(contained_entry(WARDROBE_THUMB_ROOT, WARDROBE_THUMB_ROOT / f"{key}{suffix}"))
 
 
 def wardrobe_thumbnail_path(source: Path) -> Path | None:
     target = wardrobe_thumbnail_cache_path(source)
     if target is None:
         return None
+    if target.is_symlink():
+        from safe_paths import contained_path
+        resolved = Path(contained_path(WARDROBE_THUMB_ROOT, target))
+        return resolved if resolved.is_file() else None
     if target.is_file():
         return target
     ffmpeg = shutil.which("ffmpeg")
@@ -5014,8 +5307,12 @@ def direct_history_parameters(data: dict) -> list[dict]:
         if parameters:
             return parameters
 
-    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+    summary = data.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
     parameters = []
     prompt_fields = (
         ("positive", "Prompt"),
@@ -5038,13 +5335,17 @@ def direct_history_parameters(data: dict) -> list[dict]:
         parameters.append({"id": key, "label": label, "value": value})
         seen_labels.add((label, value))
     if not any(parameter.get("label") == "文字" for parameter in parameters):
-        detail_nodes = data.get("detailNodes") if isinstance(data.get("detailNodes"), list) else []
+        detail_nodes = data.get("detailNodes")
+        if not isinstance(detail_nodes, list):
+            detail_nodes = []
         for node in detail_nodes:
             if not isinstance(node, dict) or str(node.get("type") or "") not in {
                 "VoxCPM2", "VoxCPMTTS", "CastleVoxCPMTTS", "GuardedBreezyVoiceTTS",
             }:
                 continue
-            inputs = node.get("inputs") if isinstance(node.get("inputs"), list) else []
+            inputs = node.get("inputs")
+            if not isinstance(inputs, list):
+                inputs = []
             text_input = next(
                 (
                     item.get("value") for item in inputs
@@ -5057,7 +5358,9 @@ def direct_history_parameters(data: dict) -> list[dict]:
                 parameters.append({"id": "text", "label": "文字", "value": text_value})
                 break
     if not any(parameter.get("label") == "文字" for parameter in parameters):
-        chunks = data.get("chunks") if isinstance(data.get("chunks"), list) else []
+        chunks = data.get("chunks")
+        if not isinstance(chunks, list):
+            chunks = []
         chunk_text = [
             str(chunk.get("text") or "")
             for chunk in chunks[:50]
@@ -5105,9 +5408,15 @@ def direct_history_detail(prompt_id: str, sidecar_data: dict | None = None) -> d
         data = sidecar_data
     workflow = str(data.get("workflow") or "").strip()
     guarded_voice = workflow == "castle-voice-speak-guarded-web"
-    settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
-    chunks = data.get("chunks") if isinstance(data.get("chunks"), list) else []
+    settings = data.get("settings")
+    if not isinstance(settings, dict):
+        settings = {}
+    summary = data.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
+    chunks = data.get("chunks")
+    if not isinstance(chunks, list):
+        chunks = []
     detail_nodes = data.get("detailNodes")
     if isinstance(detail_nodes, list):
         nodes = detail_nodes
@@ -5129,8 +5438,12 @@ def direct_history_detail(prompt_id: str, sidecar_data: dict | None = None) -> d
         ]
     else:
         nodes = []
-    outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
-    provenance = data.get("provenance") if isinstance(data.get("provenance"), dict) else {}
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list):
+        outputs = []
+    provenance = data.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
     return {
         "promptId": prompt_id,
         "workflow": workflow,
@@ -5291,9 +5604,15 @@ def orchestrator_resources_snapshot() -> dict:
     reservation_data = castle_orchestrator.resource_reservations_api().get("reservations") or {}
     active_reservations = reservation_data.get("active") if isinstance(reservation_data, dict) else []
     active_reservations = active_reservations if isinstance(active_reservations, list) else []
-    gpu_queue = status.get("gpu_queue") if isinstance(status.get("gpu_queue"), dict) else {}
-    scheduler = status.get("scheduler") if isinstance(status.get("scheduler"), dict) else {}
-    active = status.get("active") if isinstance(status.get("active"), list) else []
+    gpu_queue = status.get("gpu_queue")
+    if not isinstance(gpu_queue, dict):
+        gpu_queue = {}
+    scheduler = status.get("scheduler")
+    if not isinstance(scheduler, dict):
+        scheduler = {}
+    active = status.get("active")
+    if not isinstance(active, list):
+        active = []
     gpu_tasks = [task for task in active if str(task.get("lane") or "") == "gpu"]
     cpu_tasks = [task for task in active if str(task.get("lane") or "cpu") != "gpu"]
     local_jobs = local_job_snapshot()
@@ -5438,7 +5757,9 @@ def orchestrator_job_snapshot() -> list[dict]:
         task_id = str(task.get("id") or "")
         task_status = str(task.get("status") or "pending")
         state = "running" if task_status in ("running", "cancel_requested") else "pending"
-        progress_data = task.get("progress") if isinstance(task.get("progress"), dict) else {}
+        progress_data = task.get("progress")
+        if not isinstance(progress_data, dict):
+            progress_data = {}
         label = str(progress_data.get("label") or ("取消中" if task_status == "cancel_requested" else ("等待 GPU/CPU lane" if state == "pending" else "執行中")))
         pct = int(progress_data.get("pct") or progress_data.get("value") or (10 if state == "running" else 0) or 0)
         if progress_data.get("event") == "task.gpu_queue":
@@ -5463,7 +5784,7 @@ def orchestrator_job_snapshot() -> list[dict]:
     return jobs
 
 
-def start_guarded_voice_job(settings: dict) -> dict:
+def validate_guarded_voice_request(settings: dict) -> tuple[str, list[str]]:
     persona = (settings.get("persona") or "").strip()
     if not persona:
         raise ValueError("請從電腦聲音庫選擇一個聲音")
@@ -5472,6 +5793,11 @@ def start_guarded_voice_job(settings: dict) -> dict:
         raise ValueError(f"找不到 voice-lab Python：{VOICE_LAB_PYTHON}")
     if not GPU_QUEUE_SCRIPT.is_file():
         raise ValueError(f"找不到 GPU queue script：{GPU_QUEUE_SCRIPT}")
+    return persona, chunks
+
+
+def start_guarded_voice_job(settings: dict, *, owner_email: str = "") -> dict:
+    persona, chunks = validate_guarded_voice_request(settings)
     prefix = voice_speak_output_prefix(settings, persona)
     output = output_path_from_prefix(prefix, ".wav")
     sidecar = direct_sidecar_path(output)
@@ -5482,6 +5808,7 @@ def start_guarded_voice_job(settings: dict) -> dict:
         "idempotency_key": f"voice-speak-{int(time.time())}-{secrets.token_hex(8)}",
         "input": {
             "persona": persona,
+            "_output_owner_email": normalize_email(owner_email),
             "chunks": chunks,
             "output_path": str(output),
             "sidecar_path": str(sidecar),
@@ -5553,7 +5880,6 @@ def start_guarded_voice_job_legacy(settings: dict) -> dict:
         "updated": time.time(),
         "cancelFile": str(cancel_file),
         "output": str(output),
-        "workflow": workflow,
     }
     with _LOCAL_JOB_LOCK:
         LOCAL_JOBS[job_id] = job
@@ -5655,10 +5981,12 @@ def run_guarded_voice_job(
 def load_chunks_for_job(path: Path) -> list[str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        chunks = data.get("chunks") if isinstance(data, dict) else []
-        return [str(chunk) for chunk in chunks if str(chunk).strip()]
-    except Exception:
+    except (OSError, ValueError, RecursionError):
         return []
+    chunks = data.get("chunks") if isinstance(data, dict) else None
+    if isinstance(chunks, list):
+        return [str(chunk) for chunk in chunks if str(chunk).strip()]
+    return []
 
 
 def voxcpm_lora_path(profile: str) -> Path | None:
@@ -5687,11 +6015,17 @@ def validate_voiceover_batch_id(batch_id: str) -> str:
 
 
 def voiceover_batch_dir(batch_id: str) -> Path:
+    from safe_paths import contained_path
     batch_id = validate_voiceover_batch_id(batch_id)
-    return VOICEOVER_ROOT / batch_id
+    return Path(contained_path(VOICEOVER_ROOT, VOICEOVER_ROOT / batch_id, "批次 ID 格式錯誤"))
 
 
 def voiceover_read_json(path: Path, fallback):
+    from safe_paths import contained_path
+    try:
+        path = Path(contained_path(VOICEOVER_ROOT, path))
+    except ValueError:
+        return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -5701,8 +6035,14 @@ def voiceover_read_json(path: Path, fallback):
 
 
 def voiceover_atomic_write_json(path: Path, payload: dict | list) -> None:
+    from safe_paths import contained_entry, contained_path
+    path = Path(contained_entry(VOICEOVER_ROOT, path))
+    if path.is_symlink():
+        contained_path(VOICEOVER_ROOT, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp = Path(contained_entry(VOICEOVER_ROOT, path.with_name(f".{path.name}.tmp-{os.getpid()}")))
+    if tmp.is_symlink():
+        raise ValueError("Invalid path")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -5776,7 +6116,7 @@ def extract_pptx_notes_segments(raw: bytes) -> dict:
     ns_p = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
     ns_r = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
     ns_a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-    segments = []
+    segments: list[dict] = []
     skipped = []
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         presentation = ElementTree.fromstring(_pptx_xml_bytes(zf, "ppt/presentation.xml"))
@@ -5867,7 +6207,10 @@ def voiceover_strip_old(record: dict) -> dict:
 
 
 def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) -> tuple[dict, dict]:
-    redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+    from safe_paths import contained_entry
+    redo_runs = batch.get("redo_runs")
+    if not isinstance(redo_runs, dict):
+        redo_runs = {}
     if not redo_runs:
         return batch, manifest
     changed = False
@@ -5879,15 +6222,19 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
         status = voiceover_run_status(str(run_id or ""))
         if not voiceover_terminal_status(status):
             continue
-        mini_path = batch_dir / f"manifest.redo_{index:02d}.json"
+        mini_path = Path(contained_entry(VOICEOVER_ROOT, batch_dir / f"manifest.redo_{index:02d}.json"))
         if not mini_path.exists():
             continue
         mini = voiceover_read_json(mini_path, {})
-        mini_segments = mini.get("segments") if isinstance(mini.get("segments"), list) else []
+        mini_segments = mini.get("segments")
+        if not isinstance(mini_segments, list):
+            mini_segments = []
         new_record = next((item for item in mini_segments if int(item.get("index") or 0) == index), None)
         if not isinstance(new_record, dict):
             continue
-        main_segments = manifest.get("segments") if isinstance(manifest.get("segments"), list) else []
+        main_segments = manifest.get("segments")
+        if not isinstance(main_segments, list):
+            main_segments = []
         old_record = next((item for item in main_segments if int(item.get("index") or 0) == index), None)
         merged = voiceover_strip_old(new_record)
         if isinstance(old_record, dict):
@@ -5907,16 +6254,20 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
 
 
 def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
-    current = batch_dir / f"seg_{index:02d}.wav"
-    old_file = batch_dir / f"seg_{index:02d}_old.wav"
-    swap = batch_dir / f"seg_{index:02d}.swap.wav"
-    if not current.is_file():
+    from safe_paths import contained_entry, contained_path
+    batch_dir = Path(contained_path(VOICEOVER_ROOT, batch_dir))
+    current = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}.wav"))
+    old_file = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}_old.wav"))
+    swap = Path(contained_entry(batch_dir, batch_dir / f"seg_{index:02d}.swap.wav"))
+    if current.is_symlink() or not current.is_file():
         raise ValueError("找不到目前版本音檔")
-    if not old_file.is_file():
+    if old_file.is_symlink() or not old_file.is_file():
         raise ValueError("沒有可還原的上一版")
     manifest_path = batch_dir / "manifest.json"
     manifest = voiceover_read_json(manifest_path, {})
-    segments = manifest.get("segments") if isinstance(manifest.get("segments"), list) else []
+    segments = manifest.get("segments")
+    if not isinstance(segments, list):
+        segments = []
     record = next((item for item in segments if int(item.get("index") or 0) == index), None)
     if not isinstance(record, dict) or not isinstance(record.get("old"), dict):
         raise ValueError("manifest 沒有上一版記錄")
@@ -5936,18 +6287,19 @@ def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
 
 
 def resolve_uploaded_audio_path(name: str) -> Path:
+    from safe_paths import contained_path
     bare = str(name or "")
     if not bare:
         raise ValueError("請從聲音庫選擇或上傳參考音訊")
     if bare != Path(bare).name:
         raise ValueError("Invalid audio filename")
-    path = (COMFY_INPUT / bare).resolve()
-    if not path.is_relative_to(COMFY_INPUT.resolve()) or not path.is_file():
+    path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare, "找不到參考音訊"))
+    if not path.is_file():
         raise ValueError("找不到參考音訊")
     return path
 
 
-def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
+def validate_voxcpm_voice_request(settings: dict, uploads: dict[str, str]) -> tuple[str, str, str, str, Path | None, Path | None, bool]:
     if not VOXCPM_PYTHON.is_file():
         raise ValueError(f"找不到 VoxCPM Python：{VOXCPM_PYTHON}")
     if not VOXCPM_SCRIPT.is_file():
@@ -6010,7 +6362,11 @@ def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
             raise ValueError(f"找不到 speaker gate Python：{VOICE_LAB_PYTHON}")
         if not VOXCPM_SPEAKER_SCRIPT.is_file():
             raise ValueError(f"找不到 speaker gate script：{VOXCPM_SPEAKER_SCRIPT}")
+    return mode, text, prompt_text, profile, lora, reference, speaker_gate
 
+
+def start_voxcpm_voice_job(settings: dict, uploads: dict[str, str]) -> dict:
+    mode, text, prompt_text, profile, lora, reference, speaker_gate = validate_voxcpm_voice_request(settings, uploads)
     prefix = output_prefix(settings, "voxcpm-tts")
     output = output_path_from_prefix(prefix, ".wav")
     sidecar = direct_sidecar_path(output)
@@ -6347,7 +6703,17 @@ PROVIDER_FABRIC_H3_VARIANT_CONTRACTS = {
         "h3.ref2va-image.realistic.stock.v1",
 }
 _H3_READINESS_LOCK = threading.Lock()
-_H3_READINESS_CACHE: dict[str, object] = {
+
+
+class _ReadinessCache(TypedDict):
+    at: float
+    snapshot: object
+    refreshing: bool
+    epoch: int
+
+
+_H3_READINESS_CACHE: _ReadinessCache = {
+    "epoch": 0,
     "at": 0.0,
     "snapshot": None,
     "refreshing": False,
@@ -6355,7 +6721,7 @@ _H3_READINESS_CACHE: dict[str, object] = {
 H3_READINESS_CACHE_SECONDS = 10.0
 
 
-def _audit_and_cache_minimax_h3_readiness(object_info: dict | None = None):
+def _audit_and_cache_minimax_h3_readiness(object_info: dict | None, epoch: int):
     try:
         fetcher = (
             (lambda *_args, **_kwargs: object_info)
@@ -6369,6 +6735,8 @@ def _audit_and_cache_minimax_h3_readiness(object_info: dict | None = None):
     except Exception:
         snapshot = None
     with _H3_READINESS_LOCK:
+        if epoch != _H3_READINESS_CACHE["epoch"]:
+            return snapshot
         _H3_READINESS_CACHE["at"] = time.monotonic()
         _H3_READINESS_CACHE["snapshot"] = snapshot
         _H3_READINESS_CACHE["refreshing"] = False
@@ -6383,19 +6751,26 @@ def minimax_h3_readiness_snapshot(*, force: bool = False, object_info: dict | No
         cached_at = float(_H3_READINESS_CACHE.get("at") or 0.0)
         if not force and cached is not None and now - cached_at < H3_READINESS_CACHE_SECONDS:
             return cached
+        if not force and _H3_READINESS_CACHE["refreshing"]:
+            return cached
+        _H3_READINESS_CACHE["epoch"] += 1
+        epoch = _H3_READINESS_CACHE["epoch"]
+        _H3_READINESS_CACHE["refreshing"] = True
         if not force:
-            if not bool(_H3_READINESS_CACHE.get("refreshing")):
-                _H3_READINESS_CACHE["refreshing"] = True
+            try:
                 threading.Thread(
                     target=_audit_and_cache_minimax_h3_readiness,
-                    args=(object_info,),
+                    args=(object_info, epoch),
                     name="castle-h3-readiness",
                     daemon=True,
                 ).start()
+            except (RuntimeError, OSError):
+                _H3_READINESS_CACHE["refreshing"] = False
+                raise
             return cached
     # Generation preflight is deliberately synchronous and outside the cache
     # mutex, so a long model digest never freezes feature/catalog requests.
-    return _audit_and_cache_minimax_h3_readiness(object_info)
+    return _audit_and_cache_minimax_h3_readiness(object_info, epoch)
 
 
 def provider_fabric_h3_audit_source() -> dict[str, object]:
@@ -6459,6 +6834,13 @@ def provider_fabric_h3_audit_source() -> dict[str, object]:
         return closed
 
 
+def ready_h3_contracts(audit: object) -> set[str]:
+    states = audit.get("contracts") if isinstance(audit, dict) else None
+    if not isinstance(states, dict):
+        return set()
+    return {key for key, ready in states.items() if isinstance(key, str) and ready is True}
+
+
 def minimax_h3_contract_ready(contract_id: str, *, force: bool = False, object_info: dict | None = None) -> bool:
     if contract_id not in H3_CONTRACTS:
         return False
@@ -6494,19 +6876,26 @@ def require_minimax_h3_contract(feature_id: str, visual_class: str | None) -> st
     return contract_id
 
 
-def feature_status() -> list[dict]:
-    object_info = request_json("/object_info")
+def feature_status(snapshot: dict | None = None) -> list[dict]:
+    """Readiness of every feature, judged on the given node catalogue answer or on the shared one."""
+    if snapshot is None:
+        snapshot = object_info_snapshot()
+    comfy_available = bool(snapshot)
+    object_info = snapshot or {}
     available_nodes = set(object_info)
-    available_models = available_model_names()
+    available_models = available_model_names(object_info)
     statuses = []
     for feature in FEATURES:
-        missing_nodes = [n for n in feature.get("requiredNodes", []) if n not in available_nodes]
+        missing_nodes = [n for n in feature.get("requiredNodes", []) if n not in available_nodes] if comfy_available else []
         missing_models = [m for m in feature.get("requiredModels", []) if not model_is_ready(m, available_models)]
         missing_paths = [p for p in feature.get("requiredPaths", []) if not (MODELS_DIR / p).exists()]
         missing_models = missing_models + missing_paths
         is_voice_batch = feature.get("id") == "voice-batch"
         runnable = feature.get("builder") is not None or is_voice_batch
         runtime_ready, runtime_reason = voiceover_environment_readiness() if is_voice_batch else (True, "")
+        if not comfy_available and feature.get("builder") not in (None, "voxcpm_direct"):
+            runtime_ready = False
+            runtime_reason = "影像生成服務暫時無法連線，請稍後再試。"
         ready = not missing_nodes and not missing_models and runtime_ready
         h3_contract_ids = H3_FEATURE_CONTRACTS.get(str(feature.get("id") or ""), ())
         h3_ready_contracts = list(h3_contract_ids) if ready and runnable else []
@@ -6732,9 +7121,9 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         pose_strength = clamp_float(settings.get("poseStrength"), 1.0, 0.0, 10.0)
         lora_strength = clamp_float(settings.get("loraStrength"), 0.8, 0.0, 2.0)
         seed = normalize_seed(settings.get("seed"))
-        chunk2_seed = (seed + 1) % (2**64)
+        (seed + 1) % (2**64)
 
-        graph = {
+        graph: dict[str, dict] = {
             "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors", "weight_dtype": "default"}},
             "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": "Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors", "strength_model": lora_strength}},
             "3": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": shift}},
@@ -7134,7 +7523,7 @@ def subject_blend_prompt(settings: dict, uploads: dict[str, str] | None = None) 
     subject = str(settings.get("positive") or "person").strip() or "person"
     threshold = clamp_float(settings.get("threshold"), 0.5, 0.0, 1.0)
     feather = clamp_int(settings.get("feather"), 0, 0, 16)
-    graph = {
+    graph: dict[str, dict] = {
         "1": {"class_type": "LoadImage", "inputs": {"image": uploads["image1"]}},
         "2": {"class_type": "LoadImage", "inputs": {"image": uploads["image2"]}},
         "3": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["2", 0], "resize_type": "match size", "resize_type.match": ["1", 0], "resize_type.crop": "center", "scale_method": "lanczos"}},
@@ -7441,8 +7830,12 @@ CHARACTER_POST_LENGTHS = ("short", "medium", "long")
 def character_post_provider_id(character: dict) -> str:
     if not isinstance(character, dict) or str(character.get("kind") or "").strip().lower() != "ai_sister":
         return ""
-    source = character.get("source") if isinstance(character.get("source"), dict) else {}
-    voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+    source = character.get("source")
+    if not isinstance(source, dict):
+        source = {}
+    voice = character.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
     candidates = [
         source.get("providerId"),
         voice.get("persona"),
@@ -7482,11 +7875,11 @@ SIGN_LABELS = {
     "pisces": "雙魚座",
 }
 
-AI_SISTER_PROFILE_SEEDS = {}
+AI_SISTER_PROFILE_SEEDS: dict[str, dict] = {}
 
-BESTIE_PROFILE_SEEDS = {}
+BESTIE_PROFILE_SEEDS: dict[str, dict] = {}
 
-CHARACTER_ACTION_CATALOG = [
+CHARACTER_ACTION_CATALOG: list[dict] = [
     {"id": "dance", "label": "跳舞", "group": "video", "intent": "用角色參考圖套到一段動作參考影片。", "needs": ["角色參考圖", "動作影片"]},
     {"id": "photoshoot", "label": "場景寫真", "group": "image", "intent": "使用該角色已驗證的寫真模組。", "needs": ["角色適用的造型與場景"]},
     {"id": "group-photo", "label": "合照 / 圖片混合", "group": "image", "intent": "使用該角色已驗證的合照模組。", "needs": ["角色圖", "其他參考圖"]},
@@ -7511,7 +7904,7 @@ CHARACTER_ACTION_BY_ID = {item["id"]: item for item in CHARACTER_ACTION_CATALOG}
 # Explicit result-detail entry points. A feature merely being installed never creates
 # a continuation button: it must be named here, survive current readiness checks, and
 # (for role actions) match trusted immutable output provenance plus a live capability.
-RESULT_CONTINUATION_RULES = [
+RESULT_CONTINUATION_RULES: list[dict] = [
     {
         "id": "generic.video-loop",
         "label": "影片循環",
@@ -7635,28 +8028,34 @@ def _clean_character_visual_class(raw: dict, kind: str) -> str:
 
 
 def _fast_json_copy(value):
-    t = type(value)
-    if t is dict:
-        res = {}
-        for k, v in value.items():
-            if type(k) is not str:
-                raise TypeError("strict")
-            res[k] = _fast_json_copy(v)
-        return res
-    if t is list:
-        return [_fast_json_copy(v) for v in value]
-    if t is str or t is int or t is float or t is bool or value is None:
+    kind = type(value)
+    if kind is dict:
+        result = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError
+            result[key] = _fast_json_copy(item)
+        return result
+    if kind is list:
+        return [_fast_json_copy(item) for item in value]
+    if kind is str or kind is float or kind is bool or value is None:
         return value
-    raise TypeError("strict")
+    if kind is int and value.bit_length() < 2100:
+        return value
+    raise TypeError
 
-def _json_copy(value):
+
+def _json_copy(value, *, strict=False):
     try:
         return _fast_json_copy(value)
     except (TypeError, RecursionError):
         pass
+    # Let the encoder decide on subclasses, key coercion, integer limits and cycles.
     try:
         return json.loads(json.dumps(value, ensure_ascii=False))
     except (TypeError, ValueError):
+        if strict:
+            raise
         return None
 
 
@@ -7724,6 +8123,11 @@ REALISTIC_LIPSYNC_RELEASE_REASON = (
 )
 
 
+def _stored_action_ids(character: dict) -> set[str]:
+    actions = character.get("actions")
+    return {str(value or "").strip() for value in actions} if isinstance(actions, list) else set()
+
+
 def _character_capability(
     character: dict,
     action_id: str,
@@ -7731,10 +8135,7 @@ def _character_capability(
     feature_id: str,
     allowed_options: dict[str, list],
 ) -> dict:
-    stored_actions = {
-        str(item or "").strip()
-        for item in (character.get("actions") if isinstance(character.get("actions"), list) else [])
-    }
+    stored_actions = _stored_action_ids(character)
     return {
         "actionId": action_id,
         "variantId": variant_id,
@@ -7751,10 +8152,7 @@ def _append_ready_minimax_h3_capabilities(character: dict, result: list[dict]) -
     visual_class = normalized_visual_class(character.get("visualClass"))
     if visual_class not in {"anime", "realistic"} or (character.get("kind") != "provider_character" and character_asset_path(character, "avatar") is None):
         return
-    stored_actions = {
-        str(value or "").strip()
-        for value in (character.get("actions") if isinstance(character.get("actions"), list) else [])
-    }
+    stored_actions = _stored_action_ids(character)
     for action_id in ("h3-image-video", "h3-reference-video"):
         product_action = "image-video" if action_id == "h3-image-video" else "reference-video"
         variant = minimax_h3_character_variant(visual_class, product_action)
@@ -7824,12 +8222,14 @@ def apply_character_capability_runtime(character: dict, capability: dict, runtim
     runtime_ready = item.get("releaseReady") is not False
     runtime_reason = "" if runtime_ready else str(item.get("releaseReason") or "此角色功能正在重新驗證")
     if runtime is not None and item.get("variantId") == "voice-speak.persona.v1":
-        voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+        voice = character.get("voice")
+        if not isinstance(voice, dict):
+            voice = {}
         persona = str(voice.get("persona") or "").strip()
         online = bool(runtime.get("breezyOnline"))
         persona_ids = {
             str(value or "").strip()
-            for value in (runtime.get("personaIds") if isinstance(runtime.get("personaIds"), list) else [])
+            for value in (runtime["personaIds"] if isinstance(runtime.get("personaIds"), list) else [])
             if str(value or "").strip()
         }
         if not online:
@@ -7878,7 +8278,7 @@ def finalize_character_capabilities(
     exact_visual_class = normalized_visual_class(character.get("visualClass"))
     if exact_visual_class == "unknown" and capabilities:
         raise RuntimeError("尚未分類角色不可發布 capability")
-    seen = {"actionId": set(), "featureId": set(), "variantId": set()}
+    seen: dict[str, set[str]] = {"actionId": set(), "featureId": set(), "variantId": set()}
     result = []
     for raw in capabilities:
         item = apply_character_capability_runtime(character, raw, runtime)
@@ -7921,7 +8321,9 @@ def legacy_character_capabilities(character: dict, runtime: dict | None = None) 
         return []
     visual_class = normalized_visual_class(character.get("visualClass"))
     kind = str(character.get("kind") or "").strip().lower()
-    voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+    voice = character.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
     persona = str(voice.get("persona") or "").strip()
     voice_allowed_options = {
         # This exact variant is the live, role-bound Breezy persona route.
@@ -8187,7 +8589,9 @@ def apply_character_capability_settings(character: dict, capability: dict, setti
         resolved["positive"] = f"{ANIME_I2V_MOTION_PROMPTS.get(motion_preset, '')}, {ANIME_I2V_STYLE_PROMPT}".strip(", ")
         resolved["negative"] = f"{WAN_DEFAULT_NEGATIVE}, {ANIME_I2V_NEGATIVE}"
     elif variant_id == "voice-speak.persona.v1":
-        voice = character.get("voice") if isinstance(character.get("voice"), dict) else {}
+        voice = character.get("voice")
+        if not isinstance(voice, dict):
+            voice = {}
         persona = str(voice.get("persona") or "").strip()
         if not persona:
             raise ValueError("此角色尚未綁定 voice.persona")
@@ -8232,7 +8636,9 @@ def apply_character_capability_settings(character: dict, capability: dict, setti
     # Only fields listed in allowedOptions are variant-constrained.  Other
     # feature settings (prompt text, quality, numeric tuning, etc.) continue to
     # use the feature builder's normal validation.
-    allowed_options = capability.get("allowedOptions") if isinstance(capability.get("allowedOptions"), dict) else {}
+    allowed_options = capability.get("allowedOptions")
+    if not isinstance(allowed_options, dict):
+        allowed_options = {}
     for option_id, allowed_values in allowed_options.items():
         if option_id not in resolved or resolved.get(option_id) in (None, ""):
             continue
@@ -8259,7 +8665,9 @@ def feature_fields_for_client(
     available_models: set[str],
     available_nodes: set[str] | None = None,
 ) -> list[dict]:
-    fields = feature.get("fields") if isinstance(feature.get("fields"), list) else []
+    fields = feature.get("fields")
+    if not isinstance(fields, list):
+        fields = []
     if feature.get("id") == "text2img" and not dopsd_model_ready(available_models):
         fields = [field for field in fields if field.get("id") != "useDopsd"]
     result = []
@@ -8267,7 +8675,9 @@ def feature_fields_for_client(
     for field in fields:
         item = dict(field)
         if feature.get("id") == "voice-speak" and field.get("id") == "cloneEngine" and clone_runtime:
-            options = field.get("options") if isinstance(field.get("options"), list) else []
+            options = field.get("options")
+            if not isinstance(options, list):
+                options = []
             item["options"] = [
                 dict(option) if isinstance(option, dict) else option
                 for option in options
@@ -8302,13 +8712,18 @@ def validate_feature_option_contract(feature: dict, settings: dict) -> dict:
     option must never silently switch to a different engine or workflow mode.
     """
     resolved = settings if isinstance(settings, dict) else {}
-    for field in feature.get("fields") if isinstance(feature.get("fields"), list) else []:
+    fields = feature.get("fields")
+    for field in fields if isinstance(fields, list) else []:
+        if not isinstance(field, dict):
+            raise ValueError("invalid feature field declaration")
         field_id = str(field.get("id") or "")
         if not field_id or field_id not in resolved or resolved.get(field_id) in (None, ""):
             continue
         if field.get("type") != "select" and field.get("display") != "cards":
             continue
-        options = field.get("options") if isinstance(field.get("options"), list) else []
+        options = field.get("options")
+        if not isinstance(options, list):
+            options = []
         allowed = {
             str(option.get("value") if isinstance(option, dict) else option)
             for option in options
@@ -8360,8 +8775,13 @@ def validate_voice_generation_contract(
     return resolved
 
 
+_INPUT_RECEIPT_PRUNE_CURSOR: dict[tuple[str, str], int] = {}
+_INPUT_RECEIPT_PRUNE_LOCK = threading.Lock()
+
+
 def record_input_upload_owner(filename: str, user: dict | None) -> None:
     """Bind a completed upload/import to its owner and immutable source bytes."""
+    from safe_paths import contained_path
     import sqlite3
     from contextlib import closing
 
@@ -8369,7 +8789,7 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
     if not owner:
         raise PermissionError("請先登入")
     bare = resolve_server_file(filename)
-    source = (COMFY_INPUT / bare).resolve()
+    source = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
     size, digest = source.stat().st_size, sha256_file(source)
     root = JOB_INDEX_PATH.parent / ".input-ownership"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -8388,11 +8808,29 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
         db.execute("CREATE TABLE IF NOT EXISTS inputs (root TEXT NOT NULL, name TEXT NOT NULL, owner TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(root,name))")
         db.execute("INSERT OR REPLACE INTO inputs VALUES (?,?,?,?,?,?)",
                    (str(COMFY_INPUT.resolve()), bare, owner, size, digest, time.time()))
-        db.execute("DELETE FROM inputs WHERE rowid NOT IN (SELECT rowid FROM inputs ORDER BY created DESC LIMIT 10000)")
+        input_root = COMFY_INPUT.resolve()
+        scope = (str(input_root), owner)
+        count = db.execute("SELECT COUNT(*) FROM inputs WHERE root=? AND owner=?", scope).fetchone()[0]
+        if count > 10000:
+            with _INPUT_RECEIPT_PRUNE_LOCK:
+                cursor = _INPUT_RECEIPT_PRUNE_CURSOR.get(scope, 0)
+            rows = db.execute("SELECT rowid,name FROM inputs WHERE root=? AND owner=? AND rowid>? ORDER BY rowid LIMIT 512",
+                              (*scope, cursor)).fetchall()
+            for rowid, name in rows:
+                try:
+                    source = (input_root / name).resolve()
+                    if source.is_relative_to(input_root) and source.is_file():
+                        continue
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                db.execute("DELETE FROM inputs WHERE rowid=? AND root=? AND owner=?", (rowid, *scope))
+            with _INPUT_RECEIPT_PRUNE_LOCK:
+                _INPUT_RECEIPT_PRUNE_CURSOR[scope] = rows[-1][0] if len(rows) == 512 else 0
 
 
 def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
     """Read only owner evidence first; hash a source only for its recorded owner."""
+    from safe_paths import contained_path
     import sqlite3
     from contextlib import closing
 
@@ -8407,7 +8845,7 @@ def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
                              (str(COMFY_INPUT.resolve()), bare)).fetchone()
         if not row or row[0] != owner:
             return False
-        source = (COMFY_INPUT / bare).resolve()
+        source = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
         return source.stat().st_size == row[1] and hmac.compare_digest(sha256_file(source), row[2])
     except (OSError, ValueError, sqlite3.Error):
         return False
@@ -8544,7 +8982,7 @@ def plan_colab_generation_request(raw_body, submitted_by: dict | None, service_t
     if provider != 'colab' and settings.get('voiceId'):
         if files.get('voice'):
             raise ValueError('聲音庫與上傳音檔不能同時使用')
-        resolve_voice_reference(str(settings['voiceId']), submitted_by, service_token)
+        lookup_voice_reference(str(settings['voiceId']), submitted_by, service_token)
         files = {**files, 'voice': {'_plannedServerBound': True}}
         if provider in {'comfy_cloud', 'runninghub'}:
             settings = {key: value for key, value in settings.items() if key != 'voiceId'}
@@ -8564,11 +9002,16 @@ def validate_generation_file_contract(feature: dict, files) -> dict:
         files = {}
     if not isinstance(files, dict):
         raise ValueError("files must be an object")
-    upload_specs = {
-        str(item.get("id") or ""): item
-        for item in (feature.get("uploads") if isinstance(feature.get("uploads"), list) else [])
-        if str(item.get("id") or "")
-    }
+    uploads = feature.get("uploads")
+    upload_specs = {}
+    for item in uploads if isinstance(uploads, list) else []:
+        if not isinstance(item, dict):
+            raise ValueError("invalid feature upload declaration")
+        slot_id = str(item.get("id") or "")
+        if slot_id in upload_specs:
+            raise ValueError("duplicate feature upload declaration")
+        if slot_id:
+            upload_specs[slot_id] = item
     unknown = sorted(str(slot) for slot, value in files.items() if value and str(slot) not in upload_specs)
     if unknown:
         raise ValueError("不支援的上傳欄位：" + ", ".join(unknown))
@@ -8608,14 +9051,20 @@ def continuation_actions_for_item(
         item.get("provenanceTrusted") is True
         and str(item.get("characterAttribution") or "") == "server"
     )
-    character_summary = item.get("character") if isinstance(item.get("character"), dict) else {}
+    character_summary = item.get("character")
+    if not isinstance(character_summary, dict):
+        character_summary = {}
     character_id = str(character_summary.get("id") or item.get("characterId") or "").strip()
     source_variant_id = str(item.get("variantId") or "").strip()
     source_visual_class = normalized_visual_class(
         item.get("visualClass") or character_summary.get("visualClass")
     )
-    provenance = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
-    source_action = item.get("action") if isinstance(item.get("action"), dict) else {}
+    provenance = item.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
+    source_action = item.get("action")
+    if not isinstance(source_action, dict):
+        source_action = {}
     source_action_id = safe_path_segment(str(provenance.get("actionId") or source_action.get("id") or ""), "")
     trusted_character = trusted_character and all((
         str(provenance.get("schema") or "") == "castle.output-provenance.v1",
@@ -9178,7 +9627,7 @@ def resolve_owned_provider_character_photoshoot(
         "_characterBaseModelSha256": CLIPMODE_SDXL_BASE_MODEL_SHA256,
         "_characterVisualClass": visual_class,
     }
-    context = {
+    context: dict[str, object] = {
         "id": character_id,
         "name": str(character.get("display_name") or character_id)[:160],
         "kind": "provider_character",
@@ -9231,7 +9680,7 @@ def resolve_owned_provider_character_photoshoot(
             "capabilityId": CLIPMODE_CHARACTER_PHOTOSHOOT_VARIANT_ID,
             "mode": "canonical-profile-instantid-reactor",
         }
-        receipt = {
+        receipt: dict[str, str | int] = {
             "kind": "server-bound-canonical-profile",
             "capabilityId": CLIPMODE_CHARACTER_PHOTOSHOOT_VARIANT_ID,
             "identityMode": "canonical-profile-instantid-reactor",
@@ -9317,7 +9766,7 @@ def normalize_output_provenance_receipt(receipt, require_signature: bool = True)
         issued_at = int(receipt.get("issuedAt") or 0)
     except (TypeError, ValueError):
         return None
-    normalized = {
+    normalized: dict = {
         "schema": str(receipt.get("schema") or ""),
         "authority": str(receipt.get("authority") or ""),
         "promptId": str(receipt.get("promptId") or "").strip(),
@@ -9332,16 +9781,23 @@ def normalize_output_provenance_receipt(receipt, require_signature: bool = True)
         "contentSha256": str(receipt.get("contentSha256") or "").strip().lower(),
         "issuedAt": issued_at,
     }
+    voice_only = (
+        normalized["featureId"] == "voice-speak"
+        and not any(normalized[field] for field in ("characterId", "characterName", "actionId", "actionLabel", "variantId"))
+        and normalized["visualClass"] == "unknown"
+    )
     if (
         normalized["schema"] != OUTPUT_PROVENANCE_SCHEMA
         or normalized["authority"] != OUTPUT_PROVENANCE_AUTHORITY
         or not prompt_id_hint_valid(normalized["promptId"])
         or not normalized["ownerEmail"]
-        or not normalized["characterId"]
-        or normalized["visualClass"] == "unknown"
-        or not normalized["featureId"]
-        or not normalized["actionId"]
-        or not normalized["variantId"]
+        or (not voice_only and (
+            not normalized["characterId"]
+            or normalized["visualClass"] == "unknown"
+            or not normalized["featureId"]
+            or not normalized["actionId"]
+            or not normalized["variantId"]
+        ))
         or not re.fullmatch(r"[0-9a-f]{64}", normalized["contentSha256"])
         or normalized["issuedAt"] <= 0
     ):
@@ -9383,7 +9839,7 @@ def normalize_minimax_h3_output_provenance_receipt(
         "revision": str(manifest.get("revision") or "").strip(),
         "sha256": str(manifest.get("sha256") or "").strip().lower(),
     }
-    normalized = {
+    normalized: dict = {
         "schema": str(receipt.get("schema") or ""),
         "authority": str(receipt.get("authority") or ""),
         "scope": str(receipt.get("scope") or ""),
@@ -9444,7 +9900,11 @@ def output_provenance_signature(receipt: dict, key: bytes) -> str:
 
 
 def issue_output_provenance_receipt(path: Path, prompt_id: str, indexed: dict) -> dict | None:
-    projection = indexed_output_provenance(prompt_id, {str(prompt_id): indexed})
+    if indexed.get("jobKind") == "castle.voice_speak_guarded":
+        # Ownership only: a voice receipt must never invent character authority.
+        projection = {"provenance": {"featureId": "voice-speak"}}
+    else:
+        projection = indexed_output_provenance(prompt_id, {str(prompt_id): indexed})
     if not projection:
         return None
     provenance = projection["provenance"]
@@ -9472,6 +9932,11 @@ def issue_output_provenance_receipt(path: Path, prompt_id: str, indexed: dict) -
     return receipt
 
 
+# The orchestrator worker runs inside this process. Hand it the issuer so a task never has to
+# import this module a second time under another name.
+castle_orchestrator.tasks.set_output_provenance_issuer(issue_output_provenance_receipt)
+
+
 def issue_minimax_h3_output_provenance_receipt(
     path: Path,
     prompt_id: str,
@@ -9488,7 +9953,9 @@ def issue_minimax_h3_output_provenance_receipt(
         or str(indexed.get("featureId") or "") != feature_id
     ):
         return None
-    output = worker_receipt.get("output") if isinstance(worker_receipt.get("output"), dict) else {}
+    output = worker_receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     receipt = normalize_minimax_h3_output_provenance_receipt({
         "schema": MINIMAX_H3_OUTPUT_PROVENANCE_SCHEMA,
         "authority": OUTPUT_PROVENANCE_AUTHORITY,
@@ -9756,7 +10223,16 @@ def bind_character_capability_files(
 
 
 def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
-    source = Path(str(file_info.get("_characterAssetPath") or ""))
+    from safe_paths import contained_entry, contained_path
+    source = None
+    for root in [*CHARACTER_ASSET_ALLOWED_ROOTS, WARDROBE_ROOT, ANIME_SCENE_ROOT, COMFY_INPUT]:
+        try:
+            source = Path(contained_path(root, str(file_info.get("_characterAssetPath") or "")))
+            break
+        except ValueError:
+            continue
+    if source is None:
+        raise ValueError("角色造型檔案在送出前已變更，請重新選擇")
     expected_hash = str(file_info.get("_characterAssetHash") or "").strip()
     theme = safe_path_segment(str(file_info.get("_characterAssetTheme") or ""), "outfit")
     if not source.is_file() or not expected_hash or sha256_file(source) != expected_hash:
@@ -9765,14 +10241,16 @@ def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
     cid = safe_path_segment(str(character_id or "character"), "character")
     suffix = source.suffix.lower() if source.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else ".png"
     filename = f"castle_character_{cid}_{theme}_{expected_hash[:12]}{suffix}"
-    target = COMFY_INPUT / filename
+    target = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / filename, "角色造型暫存路徑無效"))
     input_root = COMFY_INPUT.resolve()
     if target.exists():
         if not target.resolve().is_relative_to(input_root) or not target.is_file():
             raise ValueError("角色造型暫存路徑無效")
         if sha256_file(target) == expected_hash:
             return filename
-    temporary = COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+    temporary = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"))
+    if temporary.is_symlink():
+        raise ValueError("角色造型暫存路徑無效")
     try:
         shutil.copy2(source, temporary)
         os.replace(temporary, target)
@@ -9810,7 +10288,7 @@ def _clean_character(raw: dict, fallback_id: str | None = None) -> dict:
     if visibility not in ("official", "private"):
         visibility = "private" if owner_email or character_type == "experimental" else "official"
     now = time.time()
-    item = {
+    item: dict[str, object] = {
         "id": cid,
         "name": name,
         "kind": kind,
@@ -9869,8 +10347,8 @@ def is_seed_owned_character(entry: dict) -> bool:
     return bool(character_id and character_id in _official_seed_map())
 
 
-def _merge_dict_preserve_paths(seed_value: dict, existing_value: dict, preserve_keys: set[str]) -> dict:
-    result = _json_copy(seed_value) or {}
+def _merge_dict_preserve_paths(seed_value: object, existing_value: object, preserve_keys: set[str]) -> dict:
+    result = (_json_copy(seed_value) or {}) if isinstance(seed_value, dict) else {}
     existing = existing_value if isinstance(existing_value, dict) else {}
     for key in preserve_keys:
         if key in existing:
@@ -9891,13 +10369,13 @@ def _merge_official_character(existing: dict, seed: dict) -> dict:
         existing.get("actions") if "actions" in existing else seed.get("actions")
     )
     merged["voice"] = _merge_dict_preserve_paths(
-        seed.get("voice") if isinstance(seed.get("voice"), dict) else {},
-        existing.get("voice") if isinstance(existing.get("voice"), dict) else {},
+        seed.get("voice"),
+        existing.get("voice"),
         {"voiceLibraryIds", "notes"},
     )
     merged["assets"] = _merge_dict_preserve_paths(
-        seed.get("assets") if isinstance(seed.get("assets"), dict) else {},
-        existing.get("assets") if isinstance(existing.get("assets"), dict) else {},
+        seed.get("assets"),
+        existing.get("assets"),
         {"outfits", "rig", "characterMedia", "notes"},
     )
     return _clean_character(merged, seed.get("id"))
@@ -9905,8 +10383,12 @@ def _merge_official_character(existing: dict, seed: dict) -> dict:
 
 def _official_character_identity_matches(existing: dict, seed: dict) -> bool:
     """Only merge a seed into an entry already carrying that official identity."""
-    existing_source = existing.get("source") if isinstance(existing.get("source"), dict) else {}
-    seed_source = seed.get("source") if isinstance(seed.get("source"), dict) else {}
+    existing_source = existing.get("source")
+    if not isinstance(existing_source, dict):
+        existing_source = {}
+    seed_source = seed.get("source")
+    if not isinstance(seed_source, dict):
+        seed_source = {}
     return bool(
         existing.get("id") == seed.get("id")
         and existing.get("kind") == seed.get("kind")
@@ -9920,11 +10402,11 @@ def _official_character_identity_matches(existing: dict, seed: dict) -> bool:
 
 
 def save_character_index(entries: list[dict]) -> None:
-    CHARACTER_LIBRARY.mkdir(parents=True, exist_ok=True)
-    tmp = CHARACTER_INDEX.with_name(f".{CHARACTER_INDEX.name}.tmp-{os.getpid()}")
-    payload = {"version": 1, "updated": time.time(), "characters": entries}
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, CHARACTER_INDEX)
+    global _CHARACTER_INDEX_CACHE
+    with _CHARACTER_LOCK:
+        payload = {"version": 1, "updated": time.time(), "characters": entries}
+        atomic_write_json(CHARACTER_INDEX, payload, 0o600)
+        _CHARACTER_INDEX_CACHE = None
 
 
 def load_character_posts() -> list[dict]:
@@ -9933,7 +10415,7 @@ def load_character_posts() -> list[dict]:
     except (FileNotFoundError, json.JSONDecodeError):
         data = []
     raw_posts = data.get("posts") if isinstance(data, dict) else data
-    posts = []
+    posts: list[dict] = []
     for item in raw_posts if isinstance(raw_posts, list) else []:
         if not isinstance(item, dict):
             continue
@@ -9941,6 +10423,10 @@ def load_character_posts() -> list[dict]:
         character_id = safe_path_segment(str(item.get("characterId") or "").lower(), "")
         if not re.fullmatch(r"[a-f0-9]{16}", post_id) or not character_id:
             continue
+        try:
+            timestamp = float(item.get("ts") or 0)
+        except (ValueError, TypeError, OverflowError):
+            timestamp = 0.0
         posts.append({
             "id": post_id,
             "characterId": character_id,
@@ -9949,7 +10435,7 @@ def load_character_posts() -> list[dict]:
             "length": str(item.get("length") or ""),
             "text": str(item.get("text") or ""),
             "engine": str(item.get("engine") or ""),
-            "ts": float(item.get("ts") or 0),
+            "ts": timestamp if math.isfinite(timestamp) else 0.0,
             "ownerEmail": normalize_email(str(item.get("ownerEmail") or "")),
         })
     posts.sort(key=lambda item: item.get("ts", 0), reverse=True)
@@ -10040,36 +10526,45 @@ def append_character_post(character_id: str, settings: dict, result: dict, owner
 
 
 def load_character_index() -> list[dict]:
-    try:
-        data = json.loads(CHARACTER_INDEX.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        data = []
-    items = data.get("characters") if isinstance(data, dict) else data
-    existing = []
-    changed = not bool(items if isinstance(items, list) else [])
-    for item in (items if isinstance(items, list) else []):
-        if not isinstance(item, dict):
-            continue
-        clean = _clean_character(item)
-        existing.append(clean)
-        if clean != item:
-            changed = True
-    by_id = {item["id"]: item for item in existing}
-    for seed in _official_seed_map().values():
-        if seed["id"] in by_id:
-            if not _official_character_identity_matches(by_id[seed["id"]], seed):
-                raise RuntimeError(f"角色 ID {seed['id']} 已被非官方角色使用，已停止自動同步")
-            merged = _merge_official_character(by_id[seed["id"]], seed)
-            if merged != by_id[seed["id"]]:
-                by_id[seed["id"]] = merged
+    global _CHARACTER_INDEX_CACHE
+    with _CHARACTER_LOCK:
+        seeds = _official_seed_map()
+        try:
+            version = _index_version(CHARACTER_INDEX)
+            cached = _CHARACTER_INDEX_CACHE
+            if cached is not None and version == cached[0] and seeds == cached[1]:
+                return json.loads(cached[2])
+            data = json.loads(CHARACTER_INDEX.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            data = []
+        items = data.get("characters") if isinstance(data, dict) else data
+        existing = []
+        changed = not bool(items if isinstance(items, list) else [])
+        for item in (items if isinstance(items, list) else []):
+            if not isinstance(item, dict):
+                continue
+            clean = _clean_character(item)
+            existing.append(clean)
+            if clean != item:
                 changed = True
-        else:
-            by_id[seed["id"]] = seed
-            changed = True
-    result = sorted(by_id.values(), key=_character_sort_key)
-    if changed:
-        save_character_index(result)
-    return result
+        by_id = {item["id"]: item for item in existing}
+        for seed in seeds.values():
+            if seed["id"] in by_id:
+                if not _official_character_identity_matches(by_id[seed["id"]], seed):
+                    raise RuntimeError(f"角色 ID {seed['id']} 已被非官方角色使用，已停止自動同步")
+                merged = _merge_official_character(by_id[seed["id"]], seed)
+                if merged != by_id[seed["id"]]:
+                    by_id[seed["id"]] = merged
+                    changed = True
+            else:
+                by_id[seed["id"]] = seed
+                changed = True
+        result = sorted(by_id.values(), key=_character_sort_key)
+        if changed:
+            save_character_index(result)
+            version = _index_version(CHARACTER_INDEX)
+        _CHARACTER_INDEX_CACHE = version, copy.deepcopy(seeds), json.dumps(result, ensure_ascii=False)
+        return result
 
 
 def _public_scrub(value):
@@ -10157,21 +10652,24 @@ def experimental_email_slug(email: str) -> str:
     return safe_path_segment(normalized.replace("@", "-").replace(".", "-"), "user")
 
 
-def experimental_character_dir(entry: dict) -> Path | None:
+def experimental_character_dir(entry: dict, *, for_delete: bool = False) -> Path | None:
+    from safe_paths import contained_entry, contained_path
     owner = normalize_email(str(entry.get("ownerEmail") or ""))
     cid = safe_path_segment(str(entry.get("id") or "").lower(), "")
     if not owner or not cid:
         return None
-    base = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid).resolve()
     try:
-        if not base.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-            return None
-    except OSError:
+        directory = CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid
+        if for_delete:
+            return Path(contained_entry(CHARACTER_USER_ASSET_ROOT, directory))
+        base = Path(contained_path(CHARACTER_USER_ASSET_ROOT, directory))
+    except (OSError, ValueError):
         return None
     return base
 
 
 def experimental_user_asset_path(entry: dict, filename: str) -> Path | None:
+    from safe_paths import contained_path
     if not is_experimental_character(entry):
         return None
     name = Path(str(filename or "")).name
@@ -10182,18 +10680,22 @@ def experimental_user_asset_path(entry: dict, filename: str) -> Path | None:
     base = experimental_character_dir(entry)
     if base is None:
         return None
-    target = (base / name).resolve()
     try:
-        if not target.is_relative_to(base.resolve()) or not target.is_file():
+        target = Path(contained_path(base, base / name))
+        if not target.is_file():
             return None
-    except OSError:
+    except (OSError, ValueError):
         return None
     return target
 
 
 def _character_media_public(entry: dict) -> list[dict]:
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
-    media = assets.get("characterMedia") if isinstance(assets.get("characterMedia"), list) else []
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
+    media = assets.get("characterMedia")
+    if not isinstance(media, list):
+        media = []
     cid = urllib.parse.quote(str(entry.get("id") or ""), safe="")
     result = []
     for item in media:
@@ -10211,7 +10713,9 @@ def _character_media_public(entry: dict) -> list[dict]:
 
 
 def _character_asset_source(entry: dict, kind: str):
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
     asset = assets.get(kind)
     if isinstance(asset, dict):
         return asset.get("sourcePath") or asset.get("path")
@@ -10258,10 +10762,18 @@ def character_asset_urls(entry: dict) -> dict[str, str]:
 
 
 def character_asset_readiness(entry: dict) -> dict[str, bool]:
-    assets = entry.get("assets") if isinstance(entry.get("assets"), dict) else {}
-    voice = entry.get("voice") if isinstance(entry.get("voice"), dict) else {}
-    outfits = assets.get("outfits") if isinstance(assets.get("outfits"), dict) else {}
-    rig = assets.get("rig") if isinstance(assets.get("rig"), dict) else {}
+    assets = entry.get("assets")
+    if not isinstance(assets, dict):
+        assets = {}
+    voice = entry.get("voice")
+    if not isinstance(voice, dict):
+        voice = {}
+    outfits = assets.get("outfits")
+    if not isinstance(outfits, dict):
+        outfits = {}
+    rig = assets.get("rig")
+    if not isinstance(rig, dict):
+        rig = {}
     return {
         "avatar": character_asset_path(entry, "avatar") is not None,
         "card": character_asset_path(entry, "card") is not None,
@@ -10285,7 +10797,9 @@ def character_public(
         item.pop("ownerEmail", None)
         item.pop("visibility", None)
     else:
-        assets = item.get("assets") if isinstance(item.get("assets"), dict) else {}
+        assets = item.get("assets")
+        if not isinstance(assets, dict):
+            assets = {}
         assets["characterMedia"] = _character_media_public(entry)
         item["assets"] = assets
     item["workflowActions"] = [dict(CHARACTER_ACTION_BY_ID[action_id]) for action_id in item.get("actions", []) if action_id in CHARACTER_ACTION_BY_ID]
@@ -10370,6 +10884,8 @@ def provider_fabric_canonical_resource_resolver(
             and metadata.get("source") != "autoip_history"
         ):
             return True
+        if runtime is None:
+            return False
         try:
             classification = runtime.store.get_owned_remote_asset_classification(
                 actor.user_id, projection_id,
@@ -10631,13 +11147,14 @@ def provider_fabric_capability_materializer(
         remaining = list(intent.assets)
         bindings: dict[str, object] = {}
         slots = tuple(profile.input_slots)
-        for index, slot in enumerate(slots):
+        required: dict[object, int] = {}
+        for slot in slots:
+            required[slot.media_kind] = required.get(slot.media_kind, 0) + int(slot.minimum_count or 0)
+        linked_characters: set[str] = set()
+        for slot in slots:
             same_kind = [item for item in remaining if item.kind is slot.media_kind]
-            later_minimum = sum(
-                int(other.minimum_count or 0)
-                for other in slots[index + 1:]
-                if other.media_kind is slot.media_kind
-            )
+            required[slot.media_kind] -= int(slot.minimum_count or 0)
+            later_minimum = required[slot.media_kind]
             available = max(0, len(same_kind) - later_minimum)
             take = min(slot.maximum_count, available)
             if take < int(slot.minimum_count or 0):
@@ -10647,6 +11164,9 @@ def provider_fabric_capability_materializer(
                 )
             if take:
                 selected_assets = tuple(same_kind[:take])
+                if slot.identity_bearing:
+                    for asset in selected_assets:
+                        linked_characters.update(asset.character_ids)
                 bindings[slot.slot_id] = (
                     selected_assets[0]
                     if slot.maximum_count == 1
@@ -10661,26 +11181,9 @@ def provider_fabric_capability_materializer(
                 "input_cardinality_invalid",
                 "AutoIP received inputs outside the selected profile.",
             )
-        identity_assets = [
-            asset
-            for slot in slots if slot.identity_bearing and slot.slot_id in bindings
-            for asset in (
-                bindings[slot.slot_id]
-                if isinstance(bindings[slot.slot_id], tuple)
-                else (bindings[slot.slot_id],)
-            )
-        ]
-        # Text-only AutoIP operations intentionally have no identity-bearing
-        # input slot.  Require linked reference media only when this exact
-        # profile declares such a slot; otherwise T2I/T2V could never pass the
-        # production materializer despite a current compatibility receipt.
-        identity_slots = tuple(slot for slot in slots if slot.identity_bearing)
-        if identity_slots and any(
-            not any(
-                character.character_id in asset.character_ids
-                for asset in identity_assets
-            )
-            for character in intent.characters
+        # Text-only profiles do not require linked reference images.
+        if any(slot.identity_bearing for slot in slots) and any(
+            character.character_id not in linked_characters for character in intent.characters
         ):
             raise VariantProfileError(
                 "asset_identity_mismatch",
@@ -10826,8 +11329,12 @@ def character_context_for_generation(character_id: str, user: dict | None = None
 def character_post_extra(character: dict) -> str:
     if not character:
         return ""
-    style = character.get("style") if isinstance(character.get("style"), dict) else {}
-    language_model = character.get("languageModel") if isinstance(character.get("languageModel"), dict) else {}
+    style = character.get("style")
+    if not isinstance(style, dict):
+        style = {}
+    language_model = character.get("languageModel")
+    if not isinstance(language_model, dict):
+        language_model = {}
     lines = [
         f"角色名稱：{character.get('name', '')}",
         f"角色類型：{character.get('kind', '')}",
@@ -10858,10 +11365,10 @@ def workflow_extra_data(
     action_id: str = "",
     variant_id: str = "",
 ) -> dict:
-    workflow = {"id": workflow_id}
+    workflow: dict[str, object] = {"id": workflow_id}
     if character:
         workflow["character"] = character
-    extra_data = {"extra_pnginfo": {"workflow": workflow}}
+    extra_data: dict[str, object] = {"extra_pnginfo": {"workflow": workflow}}
     if submitted_by:
         extra_data["submittedBy"] = {
             "email": normalize_email(str(submitted_by.get("email") or "")),
@@ -10883,10 +11390,15 @@ def workflow_extra_data(
     return extra_data
 
 
+def _index_version(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def load_job_index() -> dict[str, dict]:
     with _JOB_INDEX_LOCK:
         try:
-            mtime = JOB_INDEX_PATH.stat().st_mtime_ns
+            mtime = _index_version(JOB_INDEX_PATH)
         except FileNotFoundError:
             _JOB_INDEX_CACHE["mtime"] = None
             _JOB_INDEX_CACHE["jobs"] = {}
@@ -10895,17 +11407,17 @@ def load_job_index() -> dict[str, dict]:
             return {}
         cached_jobs = _JOB_INDEX_CACHE.get("jobs")
         if _JOB_INDEX_CACHE.get("mtime") == mtime and isinstance(cached_jobs, dict):
-            return dict(cached_jobs)
+            return copy.deepcopy(cached_jobs)
         try:
             data = json.loads(JOB_INDEX_PATH.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            jobs = {}
+            return {}
         else:
             raw = data.get("jobs") if isinstance(data, dict) else data
             jobs = raw if isinstance(raw, dict) else {}
         _JOB_INDEX_CACHE["mtime"] = mtime
-        _JOB_INDEX_CACHE["jobs"] = dict(jobs)
-        return dict(jobs)
+        _JOB_INDEX_CACHE["jobs"] = copy.deepcopy(jobs)
+        return jobs
 
 
 def submitted_by_email(value) -> str:
@@ -10921,14 +11433,18 @@ def submitted_by_email(value) -> str:
         extra_data = values[3] if len(values) > 3 and isinstance(values[3], dict) else {}
     if not isinstance(extra_data, dict):
         return ""
-    submitted_by = extra_data.get("submittedBy") if isinstance(extra_data.get("submittedBy"), dict) else {}
+    submitted_by = extra_data.get("submittedBy")
+    if not isinstance(submitted_by, dict):
+        submitted_by = {}
     email = normalize_email(str(submitted_by.get("email") or ""))
     if email:
         return email
     workflow = ((extra_data.get("extra_pnginfo") or {}).get("workflow") or {})
     if not isinstance(workflow, dict):
         return ""
-    submitted_by = workflow.get("submittedBy") if isinstance(workflow.get("submittedBy"), dict) else {}
+    submitted_by = workflow.get("submittedBy")
+    if not isinstance(submitted_by, dict):
+        submitted_by = {}
     return normalize_email(str(submitted_by.get("email") or ""))
 
 
@@ -10974,34 +11490,27 @@ def prompt_id_hint_valid(prompt_id: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", pid))
 
 
-def history_output_members(outputs) -> set[tuple[str, str, str]]:
-    members: set[tuple[str, str, str]] = set()
-
-    def add_output(out) -> None:
-        if not isinstance(out, dict):
-            return
-        filename = str(out.get("filename") or "")
-        if not filename:
-            return
-        members.add((filename, str(out.get("subfolder") or ""), str(out.get("type") or "output")))
-
-    if isinstance(outputs, dict):
-        nodes = outputs.values()
-    elif isinstance(outputs, list):
-        nodes = outputs
-    else:
-        nodes = []
-    for node in nodes:
+def _history_outputs(outputs):
+    if not isinstance(outputs, (dict, list)):
+        return
+    for node in outputs.values() if isinstance(outputs, dict) else outputs:
         if not isinstance(node, dict):
             continue
-        if "filename" in node:
-            add_output(node)
-        for key in ("images", "gifs", "audio", "video"):
-            values = node.get(key)
-            if isinstance(values, list):
-                for out in values:
-                    add_output(out)
-    return members
+        if node.get("filename"):
+            yield None, node
+        for kind, key in (("image", "images"), ("audio", "audio"), ("video", "gifs"), ("video", "video")):
+            rows = node.get(key)
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict) and row.get("filename"):
+                        yield kind, row
+
+
+def history_output_members(outputs) -> set[tuple[str, str, str]]:
+    return {
+        (str(row["filename"]), str(row.get("subfolder") or ""), str(row.get("type") or "output"))
+        for _, row in _history_outputs(outputs)
+    }
 
 
 def prompt_output_members(prompt_id: str, job_index: dict[str, dict] | None = None) -> tuple[set[tuple[str, str, str]], str]:
@@ -11012,7 +11521,7 @@ def prompt_output_members(prompt_id: str, job_index: dict[str, dict] | None = No
     with _PROMPT_OUTPUTS_CACHE_LOCK:
         cached = _PROMPT_OUTPUTS_CACHE.get(pid)
         if cached and now - float(cached.get("ts") or 0) <= _PROMPT_OUTPUTS_CACHE_TTL:
-            members = cached.get("members") if isinstance(cached.get("members"), set) else set()
+            members = cached["members"] if isinstance(cached.get("members"), set) else set()
             return set(members), str(cached.get("owner") or "")
     item = None
     if pid.startswith("local-"):
@@ -11099,11 +11608,11 @@ def save_job_index(jobs: dict[str, dict]) -> None:
         clean = dict(ordered)
         atomic_write_json(JOB_INDEX_PATH, {"version": 1, "updated": time.time(), "jobs": clean}, 0o600)
         try:
-            mtime = JOB_INDEX_PATH.stat().st_mtime_ns
+            mtime = _index_version(JOB_INDEX_PATH)
         except OSError:
             mtime = None
         _JOB_INDEX_CACHE["mtime"] = mtime
-        _JOB_INDEX_CACHE["jobs"] = dict(clean)
+        _JOB_INDEX_CACHE["jobs"] = copy.deepcopy(clean)
 
 
 def record_job_attribution(
@@ -11123,7 +11632,7 @@ def record_job_attribution(
     email = normalize_email(str(submitted_by.get("email") or ""))
     if not email:
         return
-    entry = {
+    entry: dict = {
         "email": email,
         "displayName": str(submitted_by.get("displayName") or email),
         "ts": time.time(),
@@ -11190,7 +11699,12 @@ def record_job_attribution(
             if any(str(existing.get(key) or "") != str(entry.get(key) or "") for key in immutable_keys):
                 print(f"WARNING refusing conflicting attribution for prompt {pid}")
                 return
-            entry["ts"] = float(existing.get("ts") or entry["ts"])
+            try:
+                saved_at = float(existing.get("ts") or entry["ts"])
+            except (ValueError, TypeError, OverflowError):
+                saved_at = entry["ts"]
+            if math.isfinite(saved_at):
+                entry["ts"] = saved_at
         jobs[pid] = entry
         save_job_index(jobs)
 
@@ -11202,6 +11716,22 @@ def strip_submitted_by(value):
     if isinstance(value, list):
         return [strip_submitted_by(item) for item in value]
     return value
+
+
+def _available_character_id(base: str, existing: set[str], *, reserve_official: bool = False) -> str:
+    if reserve_official:
+        aliases = wardrobe_aliases()
+        official = set(_official_seed_map())
+        existing = existing | official | set(aliases) | set(aliases.values())
+        existing.update(slug for cid in official if (slug := wardrobe_character_id(cid)))
+    if base not in existing:
+        return base
+    for number in range(2, len(existing) + 2):
+        suffix = f"-{number}"
+        candidate = base[:80 - len(suffix)] + suffix
+        if candidate not in existing:
+            return candidate
+    raise ValueError("無法配置角色 ID")
 
 
 def upsert_character(
@@ -11308,12 +11838,7 @@ def upsert_character(
             create_body = dict(body)
             create_body.setdefault("visualClass", "unknown")
             clean = _clean_character(create_body)
-            base = clean["id"]
-            cid = base
-            index = 2
-            while cid in by_id:
-                cid = safe_path_segment(f"{base}-{index}", "character")
-                index += 1
+            cid = _available_character_id(clean["id"], set(by_id))
             clean["id"] = cid
             clean["created"] = now
             clean["updated"] = now
@@ -11334,12 +11859,13 @@ def delete_character(character_id: str) -> bool:
             raise KeyError("Character not found")
         save_character_index(next_entries)
     if removed and is_experimental_character(removed):
-        base = experimental_character_dir(removed)
+        base = experimental_character_dir(removed, for_delete=True)
         if base:
             try:
-                resolved = base.resolve()
-                if resolved.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                    shutil.rmtree(resolved, ignore_errors=True)
+                if base.is_symlink():
+                    base.unlink()
+                else:
+                    shutil.rmtree(base, ignore_errors=True)
             except OSError:
                 pass
     return True
@@ -11549,7 +12075,7 @@ def _post_via_openai(system: str, user: str) -> str:
 
 def _post_via_claude_cli(system: str, user: str) -> str:
     proc = subprocess.run(
-        [CLAUDE_CLI, "-p", f"{system}\n\n{user}"],
+        [CLAUDE_CLI, "-p", f"{system}\n\n{user}"], check=False,
         capture_output=True, text=True, timeout=180, cwd="/tmp",
     )
     if proc.returncode != 0:
@@ -11658,21 +12184,24 @@ def _llm_complete(
     inline_images: tuple[dict, ...] = (),
 ) -> tuple[str, str]:
     """Best-available LLM for the assist feature: cloud key if present, else local CLI."""
-    if inline_images:
-        if not _lab_secret("GEMINI_API_KEY"):
-            raise ValueError("已選參考圖，但 Gemini 多模態尚未設定；這次沒有改寫提示詞")
-        return _post_via_gemini(system, user, inline_images), "Gemini 多模態"
-    try:
-        if _lab_secret("GEMINI_API_KEY"):
-            return _post_via_gemini(system, user), "Gemini API"
-        if _lab_secret("OPENAI_API_KEY"):
+    gemini = _lab_secret("GEMINI_API_KEY")
+    if inline_images and not gemini:
+        raise ValueError("已選參考圖，但 Gemini 多模態尚未設定；這次沒有改寫提示詞")
+    if gemini or _lab_secret("OPENAI_API_KEY"):
+        try:
+            if inline_images:
+                return _post_via_gemini(system, user, inline_images), "Gemini 多模態"
+            if gemini:
+                return _post_via_gemini(system, user), "Gemini API"
             return _post_via_openai(system, user), "OpenAI API"
-    except Exception:
-        pass
+        except Exception:
+            # A lost reply cannot prove the cloud provider did not process the prompt.
+            raise ValueError("雲端改寫結果未確認，未轉送其他服務。請先確認供應商狀態。") from None
     return _post_via_claude_cli(system, user), "Claude（本機）"
 
 
 def _assist_reference_parts(references: object) -> tuple[dict, ...]:
+    from safe_paths import contained_path
     if references in (None, []):
         return ()
     if not isinstance(references, list) or len(references) > ASSIST_MAX_REFERENCES:
@@ -11690,7 +12219,7 @@ def _assist_reference_parts(references: object) -> tuple[dict, ...]:
             raw, declared_type = decode_data_url(data_url, ASSIST_MAX_REFERENCE_BYTES)
         else:
             bare = resolve_server_file(server_file)
-            path = (COMFY_INPUT / bare).resolve()
+            path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
             size = path.stat().st_size
             if size > ASSIST_MAX_REFERENCE_BYTES:
                 raise RequestTooLarge("參考圖檔案過大")
@@ -11847,7 +12376,9 @@ def _minimax_h3_sidecar(
     settings: dict,
     graph: dict,
 ) -> Path:
-    output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+    output = receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     output_path = Path(str(output.get("path") or ""))
     try:
         resolved_output = output_path.resolve(strict=True)
@@ -12026,7 +12557,9 @@ def run_minimax_h3_web_job(
             settings=settings,
             graph=graph,
         )
-        output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+        output = receipt.get("output")
+        if not isinstance(output, dict):
+            output = {}
         with _LOCAL_JOB_LOCK:
             job = LOCAL_JOBS.get(job_id)
             if job:
@@ -12567,7 +13100,7 @@ def _clipmode_photoshoot_attempt_graph(
     seed = _clipmode_photoshoot_attempt_seed(base_seed, attempt_index)
     # JSON round-tripping is also the canonical graph hashing representation;
     # it avoids sharing mutable nested input dictionaries between attempts.
-    attempt_graph = json.loads(json.dumps(graph, ensure_ascii=False))
+    attempt_graph = _json_copy(graph, strict=True)
     attempt_graph[sampler_id]["inputs"]["seed"] = seed
     attempt_graph[save_id]["inputs"]["filename_prefix"] = (
         f"Castle/{CLIPMODE_PHOTOSHOOT_STAGING_FOLDER}/"
@@ -12857,7 +13390,7 @@ def run_clipmode_photoshoot_worker(spec_path_value: str) -> dict:
                 attempt_graph = graph
                 attempt_seed = accepted_seed
                 active_prompt_id = job_id
-            attempt_extra_data = json.loads(json.dumps(extra_data, ensure_ascii=False))
+            attempt_extra_data = _json_copy(extra_data, strict=True)
             public = attempt_extra_data.get("castlePublicSettings")
             if isinstance(public, dict):
                 public["seed"] = attempt_seed
@@ -13045,7 +13578,9 @@ def _clipmode_photoshoot_sidecar(
     variant_id: str,
     created: float,
 ) -> Path:
-    output = receipt.get("output") if isinstance(receipt.get("output"), dict) else {}
+    output = receipt.get("output")
+    if not isinstance(output, dict):
+        output = {}
     output_path = Path(str(output.get("path") or ""))
     try:
         resolved_output = output_path.resolve(strict=True)
@@ -13064,7 +13599,7 @@ def _clipmode_photoshoot_sidecar(
     if not character_id or not submitted_email:
         raise ValueError("角色身份寫真作品歸屬資料無效")
     workflow = f"castle-{CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID}-web"
-    public_settings = {
+    public_settings: dict = {
         "prompt": str(settings.get("prompt") or "")[:4_000],
         "negative_prompt": str(settings.get("negative_prompt") or "")[:4_000],
         "effective_prompt": str(
@@ -13076,15 +13611,21 @@ def _clipmode_photoshoot_sidecar(
             or ""
         )[:4_000],
         "aspect_ratio": str(settings.get("aspect_ratio") or ""),
-        "seed": int(receipt.get("accepted_seed")),
-        "quality_attempt": int(receipt.get("accepted_attempt")),
+        "seed": receipt["accepted_seed"],
+        "quality_attempt": receipt["accepted_attempt"],
         "quality_attempt_max": (
             CLIPMODE_PHOTOSHOOT_MAX_ATTEMPTS if visual_class == "realistic" else 1
         ),
     }
-    quality = receipt.get("quality") if isinstance(receipt.get("quality"), dict) else {}
-    quality_metrics = quality.get("metrics") if isinstance(quality.get("metrics"), dict) else {}
-    quality_thresholds = quality.get("thresholds") if isinstance(quality.get("thresholds"), dict) else {}
+    quality = receipt.get("quality")
+    if not isinstance(quality, dict):
+        quality = {}
+    quality_metrics = quality.get("metrics")
+    if not isinstance(quality_metrics, dict):
+        quality_metrics = {}
+    quality_thresholds = quality.get("thresholds")
+    if not isinstance(quality_thresholds, dict):
+        quality_thresholds = {}
     parameters = [
         {"id": "prompt", "label": "Prompt", "value": public_settings["prompt"]},
         {
@@ -13609,7 +14150,7 @@ BUILDERS = {
 def gallery_limit(query: str, default: int = 200, cap: int = 500) -> int:
     params = urllib.parse.parse_qs(query, keep_blank_values=True)
     try:
-        raw = int((params.get("max_items") or [default])[0])
+        raw = int((params.get("max_items") or [str(default)])[0])
     except (TypeError, ValueError):
         raw = default
     return max(1, min(raw, cap))
@@ -13818,7 +14359,9 @@ def durable_output_provenance(
             sidecar_version = 0
         data["version"] = max(2, sidecar_version)
         data["promptId"] = receipt["promptId"]
-        submitted_by = data.get("submittedBy") if isinstance(data.get("submittedBy"), dict) else {}
+        submitted_by = data.get("submittedBy")
+        if not isinstance(submitted_by, dict):
+            submitted_by = {}
         data["submittedBy"] = {
             **submitted_by,
             "email": receipt["ownerEmail"],
@@ -13829,7 +14372,9 @@ def durable_output_provenance(
         data["variantId"] = projection["variantId"]
         data["visualClass"] = projection["visualClass"]
         data["provenance"] = receipt
-        outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+        outputs = data.get("outputs")
+        if not isinstance(outputs, list):
+            outputs = []
         updated_outputs = []
         found = False
         for raw_output in outputs:
@@ -13925,12 +14470,16 @@ def persist_output_history_detail(
         data["workflow"] = str(workflow or "")[:240]
         data["feature"] = str(feature or FEATURE_BY_ID[clean_feature_id].get("title") or clean_feature_id)[:240]
         data["featureId"] = clean_feature_id
-        submitted_by = data.get("submittedBy") if isinstance(data.get("submittedBy"), dict) else {}
+        submitted_by = data.get("submittedBy")
+        if not isinstance(submitted_by, dict):
+            submitted_by = {}
         data["submittedBy"] = {**submitted_by, "email": owner_email}
         if clean_parameters or "detailParameters" not in data:
             data["detailParameters"] = clean_parameters
 
-        outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+        outputs = data.get("outputs")
+        if not isinstance(outputs, list):
+            outputs = []
         if not any(
             isinstance(output, dict)
             and str(output.get("filename") or "") == filename
@@ -13951,6 +14500,8 @@ def persist_output_history_detail(
             atomic_write_json(sidecar_path, data, 0o600)
         except OSError:
             return False
+    if view_type == "output":
+        library_service.schedule_output_index(path, prompt_id, owner_email)
     return True
 
 
@@ -14047,8 +14598,12 @@ def gallery_file_item(
         base_params["promptId"] = prompt_hint
     params = urllib.parse.urlencode(base_params)
     dl_params = urllib.parse.urlencode({**base_params, "dl": "1"})
-    sidecar_settings = (sidecar or {}).get("settings") if isinstance((sidecar or {}).get("settings"), dict) else {}
-    sidecar_raw_character = (sidecar or {}).get("character") if isinstance((sidecar or {}).get("character"), dict) else {}
+    sidecar_settings = (sidecar or {}).get("settings")
+    if not isinstance(sidecar_settings, dict):
+        sidecar_settings = {}
+    sidecar_raw_character = (sidecar or {}).get("character")
+    if not isinstance(sidecar_raw_character, dict):
+        sidecar_raw_character = {}
     sidecar_character = gallery_character_summary(sidecar_raw_character) or gallery_character_summary(sidecar_settings)
     sidecar_variant_id = str(
         (sidecar or {}).get("variantId")
@@ -14087,7 +14642,9 @@ def gallery_file_item(
     )
     folder_character = gallery_folder_character(subfolder)
     folder_action = gallery_folder_action(subfolder, filename)
-    raw_sidecar_action = (sidecar or {}).get("action") if isinstance((sidecar or {}).get("action"), dict) else {}
+    raw_sidecar_action = (sidecar or {}).get("action")
+    if not isinstance(raw_sidecar_action, dict):
+        raw_sidecar_action = {}
     sidecar_action = None
     if raw_sidecar_action.get("id") or raw_sidecar_action.get("label"):
         sidecar_action = {
@@ -14331,7 +14888,7 @@ def renamed_gallery_sidecar_data(
     else:
         data.pop("promptId", None)
 
-    submitted_by = dict(data.get("submittedBy")) if isinstance(data.get("submittedBy"), dict) else {}
+    submitted_by = dict(data["submittedBy"]) if isinstance(data.get("submittedBy"), dict) else {}
     clean_owner = normalize_email(owner_email)
     if clean_owner:
         submitted_by["email"] = clean_owner
@@ -14352,7 +14909,9 @@ def renamed_gallery_sidecar_data(
             if value not in (None, "", [], {}):
                 data[key] = _json_copy(value) if isinstance(value, (dict, list)) else value
 
-    outputs = data.get("outputs") if isinstance(data.get("outputs"), list) else []
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list):
+        outputs = []
     updated_outputs = []
     replaced = False
     for raw in outputs:
@@ -14380,7 +14939,7 @@ def renamed_gallery_sidecar_data(
 
 def move_file_no_replace(source: Path, destination: Path) -> None:
     """Move a regular file without POSIX rename's overwrite behavior."""
-    os.link(source, destination)
+    os.link(source, destination, follow_symlinks=False)
     try:
         source.unlink()
     except BaseException:
@@ -14399,7 +14958,7 @@ def gallery_snapshot_items(items: list[dict], limit: int, balanced: bool = False
     groups: dict[str, list[dict]] = {}
     for item in ordered:
         groups.setdefault(str(item.get("kind") or ""), []).append(item)
-    selected = []
+    selected: list[dict] = []
     offset = 0
     while len(selected) < limit:
         added = False
@@ -14548,8 +15107,12 @@ def comfy_error_payload(raw: str) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    root_error = data.get("error") if isinstance(data.get("error"), dict) else {}
-    node_errors = data.get("node_errors") if isinstance(data.get("node_errors"), dict) else {}
+    root_error = data.get("error")
+    if not isinstance(root_error, dict):
+        root_error = {}
+    node_errors = data.get("node_errors")
+    if not isinstance(node_errors, dict):
+        node_errors = {}
     root_type = _comfy_safe_technical_identifier(root_error.get("type"))
     root_message = str(root_error.get("message") or "").strip()
     is_validation = (
@@ -14564,14 +15127,18 @@ def comfy_error_payload(raw: str) -> dict | None:
     for node in list(node_errors.values())[:24]:
         if not isinstance(node, dict):
             continue
-        errors = node.get("errors") if isinstance(node.get("errors"), list) else []
+        errors = node.get("errors")
+        if not isinstance(errors, list):
+            errors = []
         for item in errors[:24]:
             if not isinstance(item, dict):
                 continue
             reason_type = _comfy_safe_technical_identifier(item.get("type"))
             if reason_type in _COMFY_PUBLIC_ERROR_TYPES and reason_type not in reason_types:
                 reason_types.append(reason_type)
-            extra = item.get("extra_info") if isinstance(item.get("extra_info"), dict) else {}
+            extra = item.get("extra_info")
+            if not isinstance(extra, dict):
+                extra = {}
             input_name = _comfy_safe_technical_identifier(extra.get("input_name"))
             if not input_name:
                 # Comfy's required-input error uses the bare input name as its
@@ -14693,7 +15260,9 @@ def prompt_ui_metadata(extra_data: dict | None, indexed: dict | None = None) -> 
     workflow_meta = ((extra.get("extra_pnginfo") or {}).get("workflow") or {})
     if not isinstance(workflow_meta, dict):
         workflow_meta = {}
-    character = workflow_meta.get("character") if isinstance(workflow_meta.get("character"), dict) else {}
+    character = workflow_meta.get("character")
+    if not isinstance(character, dict):
+        character = {}
     # Once a prompt has a Castle job-index entry, that server snapshot is the
     # authority. Never let client-carried workflow metadata override it.
     if index:
@@ -14858,7 +15427,7 @@ def history_error_items(history: dict, limit: int = 8) -> list[dict]:
         prompt = item.get("prompt") or []
         meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
         workflow = (((meta.get("extra_pnginfo") or {}).get("workflow") or {}).get("id") or "")
-        message = next(
+        message: dict = next(
             (m[1] for m in reversed(status.get("messages") or []) if m and m[0] == "execution_error"),
             {},
         )
@@ -14894,7 +15463,9 @@ def history_job_items(history: dict, job_index: dict[str, dict], limit: int = 20
         prompt = item.get("prompt") or []
         graph = prompt[2] if len(prompt) > 2 and isinstance(prompt[2], dict) else {}
         meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
-        status = item.get("status") if isinstance(item.get("status"), dict) else {}
+        status = item.get("status")
+        if not isinstance(status, dict):
+            status = {}
         workflow = prompt_workflow_id(meta)
         status_str = str(status.get("status_str") or "").strip().lower()
         message_types = {
@@ -14936,8 +15507,12 @@ def gallery_terminal_job_items(images: list[dict], job_index: dict[str, dict]) -
         prompt_id = str(item.get("promptId") or "")
         if not prompt_id or prompt_id == "disk" or prompt_id in jobs:
             continue
-        character = item.get("character") if isinstance(item.get("character"), dict) else {}
-        action = item.get("action") if isinstance(item.get("action"), dict) else {}
+        character = item.get("character")
+        if not isinstance(character, dict):
+            character = {}
+        action = item.get("action")
+        if not isinstance(action, dict):
+            action = {}
         indexed = job_index.get(prompt_id) if prompt_id in job_index else {}
         jobs[prompt_id] = {
             "promptId": prompt_id,
@@ -15018,7 +15593,9 @@ def _conditioning_text_source(
     node = graph.get(node_id)
     if not isinstance(node, dict):
         return None
-    inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+    inputs = node.get("inputs")
+    if not isinstance(inputs, dict):
+        inputs = {}
     if str(node.get("class_type") or "") == "CLIPTextEncode":
         text = inputs.get("text")
         if isinstance(text, str) and text:
@@ -15053,7 +15630,9 @@ def _unique_graph_values(graph: dict, class_types: set[str], input_names: tuple[
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in class_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         for name in input_names:
             value = inputs.get(name)
             if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -15093,7 +15672,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node_id, node in graph.items():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in native_h3_conditioning_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         prompt_value = inputs.get("prompt")
         if prompt_source is None and isinstance(prompt_value, str) and prompt_value:
             prompt_source = (str(node_id), _primitive_prompt_value(prompt_value))
@@ -15104,7 +15685,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in sampler_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         if prompt_source is None:
             prompt_source = _conditioning_text_source(
                 graph, _prompt_graph_reference(inputs.get("positive"), graph), "positive",
@@ -15118,7 +15701,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node_id, node in graph.items():
         if not isinstance(node, dict) or str(node.get("class_type") or "") != "CLIPTextEncode":
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         value = inputs.get("text")
         if isinstance(value, str) and value:
             clip_texts.append((str(node_id), _primitive_prompt_value(value)))
@@ -15148,7 +15733,9 @@ def history_generation_parameters(graph: dict, workflow_id: object = "") -> list
     for node in graph.values():
         if not isinstance(node, dict) or str(node.get("class_type") or "") not in dimension_types:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         width, height = inputs.get("width"), inputs.get("height")
         if (
             isinstance(width, int) and not isinstance(width, bool) and width > 0
@@ -15212,7 +15799,7 @@ def embedded_media_prompt_graph(path: Path) -> dict:
                     "-show_entries", "format_tags=prompt",
                     "-of", "json",
                     str(path),
-                ],
+                ], check=False,
                 capture_output=True,
                 timeout=15,
             )
@@ -15251,7 +15838,9 @@ def embedded_media_prompt_graph(path: Path) -> dict:
             continue
         node_id = str(raw_node_id)[:128]
         class_type = str(raw_node.get("class_type") or "")[:240]
-        inputs = raw_node.get("inputs") if isinstance(raw_node.get("inputs"), dict) else {}
+        inputs = raw_node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         if node_id and class_type:
             graph[node_id] = {"class_type": class_type, "inputs": inputs}
     return graph
@@ -15264,7 +15853,9 @@ def embedded_prompt_input_names(graph: dict) -> list[str]:
             "LoadImage", "LoadVideo", "VHS_LoadVideo", "LoadAudio",
         }:
             continue
-        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = {}
         for key in ("image", "video", "audio"):
             value = inputs.get(key)
             if not isinstance(value, str) or not value.strip():
@@ -15277,10 +15868,12 @@ def embedded_prompt_input_names(graph: dict) -> list[str]:
 
 def history_prompt_detail(prompt_id: str, history_item: dict) -> dict:
     prompt = history_item.get("prompt") or []
+    if not isinstance(prompt, (list, tuple)):
+        prompt = []
     graph = prompt[2] if len(prompt) > 2 and isinstance(prompt[2], dict) else {}
     meta = prompt[3] if len(prompt) > 3 and isinstance(prompt[3], dict) else {}
     workflow = (((meta.get("extra_pnginfo") or {}).get("workflow") or {}).get("id") or "")
-    nodes = []
+    nodes: list[dict] = []
     for node_id, node in graph.items():
         if not isinstance(node, dict):
             continue
@@ -15301,20 +15894,21 @@ def history_prompt_detail(prompt_id: str, history_item: dict) -> dict:
                 "inputs": inputs,
             }
         )
-    nodes.sort(key=lambda item: (not item["id"].isdigit(), int(item["id"]) if item["id"].isdigit() else item["id"]))
-    outputs = []
-    for node in (history_item.get("outputs") or {}).values():
-        for kind, key in (("image", "images"), ("audio", "audio"), ("video", "gifs"), ("video", "video")):
-            for out in node.get(key, []):
-                outputs.append(
-                    {
-                        "kind": kind,
-                        "filename": out.get("filename", ""),
-                        "subfolder": out.get("subfolder", ""),
-                        "type": out.get("type", "output"),
-                    }
-                )
-    status = history_item.get("status") or {}
+    def node_order(node: dict) -> tuple:
+        key = node["id"]
+        if key.isdecimal():
+            number = key.lstrip("0") or "0"
+            return (0, len(number), number)
+        return (1, key)
+
+    nodes.sort(key=node_order)
+    outputs = [
+        {"kind": kind, "filename": out["filename"], "subfolder": out.get("subfolder", ""),
+         "type": out.get("type", "output")}
+        for kind, out in _history_outputs(history_item.get("outputs")) if kind
+    ]
+    status = history_item.get("status")
+    status = status if isinstance(status, dict) else {}
     feature_id = workflow_feature_id(workflow)
     parameters = history_generation_parameters(graph, workflow)
     if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID:
@@ -15531,26 +16125,27 @@ def save_users(users: dict[str, dict]) -> None:
         for email, record in users.items()
         if normalize_email(email) and isinstance(record, dict)
     }
-    atomic_write_json(USERS_PATH, {"version": 1, "updated": time.time(), "users": clean}, 0o600)
-    try:
-        mtime = USERS_PATH.stat().st_mtime_ns
-    except OSError:
-        mtime = None
-    _USERS_CACHE["mtime"] = mtime
-    _USERS_CACHE["users"] = clean
+    with _USERS_LOCK:
+        atomic_write_json(USERS_PATH, {"version": 1, "updated": time.time(), "users": clean}, 0o600)
+        try:
+            mtime = _index_version(USERS_PATH)
+        except OSError:
+            mtime = None
+        _USERS_CACHE["mtime"] = mtime
+        _USERS_CACHE["users"] = copy.deepcopy(clean)
 
 
 def load_users() -> dict[str, dict]:
     with _USERS_LOCK:
         try:
-            mtime = USERS_PATH.stat().st_mtime_ns
+            mtime = _index_version(USERS_PATH)
         except FileNotFoundError:
             users = seed_users()
             save_users(users)
             return dict(users)
         cached_users = _USERS_CACHE.get("users")
         if _USERS_CACHE.get("mtime") == mtime and isinstance(cached_users, dict):
-            return dict(cached_users)
+            return copy.deepcopy(cached_users)
         try:
             data = json.loads(USERS_PATH.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
@@ -15562,8 +16157,8 @@ def load_users() -> dict[str, dict]:
             if normalize_email(email) and isinstance(record, dict)
         }
         _USERS_CACHE["mtime"] = mtime
-        _USERS_CACHE["users"] = users
-        return dict(users)
+        _USERS_CACHE["users"] = copy.deepcopy(users)
+        return users
 
 
 def user_for_email(email: str) -> dict | None:
@@ -15682,12 +16277,14 @@ def _session_store_file_lock():
 def _normalize_session_record(record: object, now: float) -> dict | None:
     if not isinstance(record, dict):
         return None
-    try:
-        expires = float(record.get("expires"))
-        created = float(record.get("created"))
-    except (TypeError, ValueError):
+    if isinstance(record.get("expires"), bool) or isinstance(record.get("created"), bool):
         return None
-    if not math.isfinite(expires) or not math.isfinite(created) or expires <= now:
+    try:
+        expires = float(record["expires"])
+        created = float(record["created"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(expires) or not math.isfinite(created) or expires <= max(now, created):
         return None
     role = str(record.get("role") or "user")
     if role not in ("admin", "user"):
@@ -15805,17 +16402,18 @@ def session_create(identity: dict) -> str:
         role = "user"
     now = time.time()
     expires_at = now + session_ttl_for_role(role)
+    email = normalize_email(str(identity.get("email") or ""))
     session = {
         "expires": expires_at,
         "created": now,
-        "email": normalize_email(str(identity.get("email") or "")),
+        "email": email,
         "role": role,
         "displayName": str(identity.get("displayName") or identity.get("email") or ""),
     }
     credential_version = (
         local_credential_version()
-        if session["email"] in SYNTHETIC_SESSION_EMAILS
-        else user_credential_version(user_for_email(session["email"]))
+        if email in SYNTHETIC_SESSION_EMAILS
+        else user_credential_version(user_for_email(email))
     )
     if credential_version:
         session["credentialVersion"] = credential_version
@@ -15946,16 +16544,25 @@ def login_record_success(ip: str) -> None:
 
 
 def load_voice_index() -> list[dict]:
-    try:
-        data = json.loads(VOICE_INDEX.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
-    return data if isinstance(data, list) else []
+    global _VOICE_INDEX_CACHE
+    with _VOICE_LOCK:
+        try:
+            version = _index_version(VOICE_INDEX)
+            if _VOICE_INDEX_CACHE is None or _VOICE_INDEX_CACHE[0] != version:
+                _VOICE_INDEX_CACHE = version, VOICE_INDEX.read_text(encoding="utf-8")
+            # Cache immutable text. Each request owns its decoded settings.
+            data = json.loads(_VOICE_INDEX_CACHE[1])
+        except (FileNotFoundError, json.JSONDecodeError):
+            _VOICE_INDEX_CACHE = None
+            return []
+        return data if isinstance(data, list) else []
 
 
 def save_voice_index(entries: list[dict]) -> None:
-    VOICE_LIBRARY.mkdir(parents=True, exist_ok=True)
-    VOICE_INDEX.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+    global _VOICE_INDEX_CACHE
+    with _VOICE_LOCK:
+        atomic_write_json(VOICE_INDEX, entries, 0o600)
+        _VOICE_INDEX_CACHE = None
 
 
 def voice_public(entry: dict, user: dict | None = None) -> dict:
@@ -16056,16 +16663,17 @@ def validate_view_query(query: str) -> str:
     return urllib.parse.urlencode(clean)
 
 
-def resolve_view_path(filename: str, subfolder: str, view_type: str) -> Path | None:
+def resolve_view_path(filename: str, subfolder: str, view_type: str, *, for_mutation: bool = False) -> Path | None:
     """On-disk path for a validated /view item, or None if the bucket is unknown.
     Guards against escaping the bucket dir even though the parts are pre-validated."""
+    from safe_paths import contained_entry, contained_path
     base = VIEW_DIRS.get(view_type)
     if base is None:
         return None
     target = (base / subfolder / filename) if subfolder else (base / filename)
-    target = target.resolve()
-    if not target.is_relative_to(base.resolve()):
-        raise ValueError("Invalid path")
+    if for_mutation:
+        return Path(contained_entry(base, target, "Invalid path"))
+    target = Path(contained_path(base, target, "Invalid path"))
     return target
 
 
@@ -16140,7 +16748,9 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     """Return owner-scoped, allowlisted generation provenance for one asset."""
 
     asset = store.get_owned_remote_asset(owner_user_id, projection_id)
-    metadata = asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {}
+    metadata = asset.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     intent_id = str(metadata.get("intent_id") or "")
     if (
         metadata.get("source") != "autoip_generation"
@@ -16156,10 +16766,14 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
     # follows only after the same owner is proven to own both asset and intent.
     status = store.get_intent_status(intent_id, owner_user_id)
     record = store.get_intent(intent_id)
-    intent = record.get("intent") if isinstance(record.get("intent"), dict) else {}
-    payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+    intent = record.get("intent")
+    if not isinstance(intent, dict):
+        intent = {}
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
     instruction = (
-        payload.get("creative_instruction")
+        payload["creative_instruction"]
         if isinstance(payload.get("creative_instruction"), dict)
         else {}
     )
@@ -16168,26 +16782,32 @@ def owned_asset_generation_detail(store, owner_user_id: str, projection_id: str)
         for key in _GENERATION_DETAIL_INSTRUCTION_KEYS
         if (text := _generation_detail_text(instruction.get(key)))
     }
-    raw_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
-    options = {}
+    raw_options = payload.get("options")
+    if not isinstance(raw_options, dict):
+        raw_options = {}
+    options: dict[str, bool | int | float | str] = {}
     for key, value in raw_options.items():
         if key not in _GENERATION_DETAIL_OPTION_KEYS:
             continue
         if isinstance(value, bool) or (
-            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            isinstance(value, int) and abs(value) <= 2**53 - 1
+        ) or (
+            isinstance(value, float) and math.isfinite(value)
         ):
             options[key] = value
         elif isinstance(value, str) and 0 < len(value) <= 100 and "\x00" not in value:
             options[key] = value
-    characters = []
-    for item in intent.get("characters") if isinstance(intent.get("characters"), list) else []:
+    characters: list[dict] = []
+    for item in intent["characters"] if isinstance(intent.get("characters"), list) else []:
         if not isinstance(item, dict) or len(characters) >= 16:
             continue
         character_id = _generation_detail_text(item.get("character_id"), 160)
         display_name = _generation_detail_text(item.get("display_name"), 160)
         if character_id:
             characters.append({"id": character_id, "name": display_name or character_id})
-    grant = payload.get("capability_grant") if isinstance(payload.get("capability_grant"), dict) else {}
+    grant = payload.get("capability_grant")
+    if not isinstance(grant, dict):
+        grant = {}
     module = _generation_detail_text(grant.get("profile_key"), 240)
     return {
         "schema_version": "castle.asset-generation-detail.response.v1",
@@ -16249,6 +16869,36 @@ def get_pipeline_execution():
         return _PIPELINE_EXECUTION
 
 
+_ACCESS_STATUS_CACHE: dict[str, tuple[float, str | None]] = {}
+_ACCESS_STATUS_LOCK = threading.Lock()
+_ACCESS_STATUS_FETCHES = threading.BoundedSemaphore(2)
+
+
+def _status_access_email(handler: Handler) -> str | None:
+    address = str(handler.headers.get("Cf-Access-Authenticated-User-Email") or "")
+    cookie = parse_cookies(handler.headers.get("Cookie")).get("CF_Authorization", "")
+    if not normalize_email(address) or not cookie:
+        return None
+    key = hashlib.sha256((cookie + "\0" + address).encode("utf-8")).hexdigest()
+    with _ACCESS_STATUS_LOCK:
+        cached = _ACCESS_STATUS_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        _ACCESS_STATUS_CACHE.pop(key, None)
+    if not _ACCESS_STATUS_FETCHES.acquire(blocking=False):
+        return None
+    try:
+        email = handler.verified_access_email()
+        with _ACCESS_STATUS_LOCK:
+            _ACCESS_STATUS_CACHE.pop(key, None)
+            while len(_ACCESS_STATUS_CACHE) >= 256:
+                _ACCESS_STATUS_CACHE.pop(next(iter(_ACCESS_STATUS_CACHE)))
+            _ACCESS_STATUS_CACHE[key] = (time.monotonic() + (60 if email else 15), email)
+        return email
+    finally:
+        _ACCESS_STATUS_FETCHES.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CastleComfyWeb/0.1"
     MAX_CHUNK_LINE = 4096
@@ -16258,7 +16908,7 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} - {fmt % args}")
 
     def read_chunked_body(self, max_bytes: int) -> bytes:
-        chunks = []
+        chunks: list[bytes] = []
         total = 0
         while True:
             try:
@@ -16407,16 +17057,31 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def client_ip(self) -> str:
-        # Behind the public tunnel every peer is loopback, so prefer the real
-        # client IP the tunnel forwards. CF-Connecting-IP is set by Cloudflare
-        # and not attacker-controllable for tunneled requests.
-        cf = self.headers.get("CF-Connecting-IP")
-        if cf:
-            return cf.strip()
-        forwarded = self.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return self.client_address[0] if self.client_address else "unknown"
+        import ipaddress
+        peer = self.client_address[0] if self.client_address else "unknown"
+        def address(value):
+            value = str(value or "")
+            if "\r" in value or "\n" in value:
+                return None
+            value = value.strip()
+            if value.startswith("[") and value.endswith("]"):
+                value = value[1:-1]
+            try:
+                return ipaddress.ip_address(value)
+            except ValueError:
+                return None
+        parsed_peer = address(peer)
+        if not parsed_peer or not (parsed_peer.is_loopback or (
+            isinstance(parsed_peer, ipaddress.IPv6Address)
+            and parsed_peer.ipv4_mapped and parsed_peer.ipv4_mapped.is_loopback
+        )):
+            return peer
+        for value in (self.headers.get("CF-Connecting-IP"),
+                      str(self.headers.get("X-Forwarded-For") or "").rsplit(",", 1)[-1]):
+            candidate = address(value)
+            if candidate is not None:
+                return str(candidate)
+        return str(parsed_peer)
 
     def send_json(self, data: dict, status: int = 200, cache_control: str | None = None, *, nosniff: bool = False) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -16546,6 +17211,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "private, no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             self.wfile.write(raw)
         except ConnectionError:
@@ -16564,7 +17230,8 @@ class Handler(BaseHTTPRequestHandler):
             status = 400
         if isinstance(error, urllib.error.HTTPError):
             try:
-                body = error.read(64 * 1024).decode("utf-8")
+                with error:
+                    body = error.read(64 * 1024).decode("utf-8")
                 comfy_error = comfy_error_payload(body) if body else None
                 if comfy_error is not None:
                     message = str(comfy_error["message"])
@@ -16574,7 +17241,7 @@ class Handler(BaseHTTPRequestHandler):
                         "technical_detail": str(comfy_error["technical_detail"]),
                     }
             except Exception:
-                pass
+                message = f"HTTP {error.code}，無法讀取上游錯誤內容"
         print(f"ERROR {self.path}: {message}", flush=True)
         payload = {"ok": False, "error": message, **public_details}
         user = self.current_user() if hasattr(self, "headers") else None
@@ -16600,6 +17267,7 @@ class Handler(BaseHTTPRequestHandler):
         cache_control: str | None = None,
         *,
         trusted: bool = False,
+        deny_framing: bool = False,
     ) -> None:
         try:
             size = path.stat().st_size
@@ -16628,6 +17296,8 @@ class Handler(BaseHTTPRequestHandler):
         length = max(0, end - start + 1)
         self.send_response(206 if byte_range else 200)
         self.send_header("Content-Type", content_type)
+        if deny_framing:
+            self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
@@ -16692,6 +17362,7 @@ class Handler(BaseHTTPRequestHandler):
             target = CANONICAL_WEB_ORIGIN + "/" + parsed.path.lstrip("/")
             if parsed.query:
                 target += "?" + parsed.query
+            target = re.sub(r"[\x00-\x1f\x7f]", "", target).replace("\r", "").replace("\n", "")
             self.send_response(308)
             self.send_header("Location", target)
             self.send_header("Cache-Control", "no-store")
@@ -16739,12 +17410,11 @@ class Handler(BaseHTTPRequestHandler):
             return "tunnel-legacy"
         return "local"
 
-    def access_identity(self) -> str | None:
+    def verified_access_email(self) -> str | None:
         email = normalize_email(str(self.headers.get("Cf-Access-Authenticated-User-Email") or ""))
         cookies = parse_cookies(self.headers.get("Cookie"))
         cf_auth = cookies.get("CF_Authorization", "")
         if not CASTLE_ACCESS_TEAM_DOMAIN or not email or not cf_auth:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         try:
             url = f"https://{CASTLE_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/get-identity"
@@ -16753,19 +17423,39 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(response.read().decode("utf-8"))
             confirmed = normalize_email(str(data.get("email") or ""))
         except Exception:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         if confirmed != email:
-            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
             return None
         return email
 
+    def access_identity(self) -> str | None:
+        email = self.verified_access_email()
+        if email is None:
+            self.send_json({"ok": False, "error": "無法驗證 Cloudflare 身分，請重試"}, 503)
+        return email
+
     def origin_allowed(self) -> bool:
-        origin = str(self.headers.get("Origin") or "").strip()
-        if not origin:
-            return True
-        host = (urllib.parse.urlparse(origin).netloc or "").lower()
-        return host in ALLOWED_ORIGIN_HOSTS
+        import ipaddress
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return str(self.headers.get("Sec-Fetch-Site") or "").strip().lower() != "cross-site"
+        try:
+            parsed = urllib.parse.urlsplit(str(origin).strip())
+            if (parsed.scheme not in ("http", "https") or parsed.username is not None
+                or parsed.password is not None or parsed.path not in ("", "/")
+                or parsed.query or parsed.fragment or parsed.netloc.lower() not in ALLOWED_ORIGIN_HOSTS):
+                return False
+            if parsed.scheme == "https":
+                return True
+            host = parsed.hostname or ""
+            try:
+                literal = ipaddress.ip_address(host)
+                loopback = literal.is_loopback
+            except ValueError:
+                loopback = host == "localhost"
+            return loopback or self.headers.get("X-Forwarded-Proto") in (None, "http")
+        except ValueError:
+            return False
 
     def require_auth(self) -> bool:
         if self.is_authenticated():
@@ -16846,21 +17536,25 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def set_session_cookie(self, token: str, max_age: int = 60 * 60 * 24 * 30) -> None:
-        secure = self.headers.get("X-Forwarded-Proto") == "https"
+        secure = self.headers.get("X-Forwarded-Proto") == "https" or self.request_lane() != "local"
         cookie = f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
         if secure:
             cookie += "; Secure"
         self.send_header("Set-Cookie", cookie)
 
     def clear_session_cookie(self) -> None:
+        secure = self.headers.get("X-Forwarded-Proto") == "https" or self.request_lane() != "local"
         self.send_header(
             "Set-Cookie",
-            f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+            f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" + ("; Secure" if secure else ""),
         )
 
     def request_origin(self) -> str:
-        proto = self.headers.get("X-Forwarded-Proto") or "http"
-        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1:8190"
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or f"127.0.0.1:{LOCAL_WEB_PORT}"
+        local = self.request_lane() == "local"
+        if host.lower() not in ALLOWED_ORIGIN_HOSTS:
+            return CANONICAL_WEB_ORIGIN if CANONICAL_WEB_ORIGIN and not local else f"http://127.0.0.1:{LOCAL_WEB_PORT}"
+        proto = "https" if self.headers.get("X-Forwarded-Proto") == "https" or not local else "http"
         return f"{proto}://{host}"
 
     def google_redirect_uri(self) -> str:
@@ -16899,7 +17593,7 @@ class Handler(BaseHTTPRequestHandler):
         access_email = None
         needs_setup = False
         if lane == "access" and not user:
-            access_email = normalize_email(str(self.headers.get("Cf-Access-Authenticated-User-Email") or ""))
+            access_email = _status_access_email(self)
             access_user = user_for_email(access_email) if access_email else None
             needs_setup = bool(access_user and not access_user.get("disabled") and (access_user.get("mustSetPassword") or not access_user.get("passwordHash")))
         self.send_json({
@@ -17915,7 +18609,10 @@ class Handler(BaseHTTPRequestHandler):
         if not path.is_relative_to(STATIC_ROOT) or not path.is_file():
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
-        self.send_local_file(path, cache_control="no-cache", trusted=True)
+        self.send_local_file(
+            path, cache_control="no-cache", trusted=True,
+            deny_framing=path == STATIC_ROOT / "index.html",
+        )
 
     def proxy_json(self, path: str) -> None:
         try:
@@ -18163,7 +18860,7 @@ class Handler(BaseHTTPRequestHandler):
         except ProductionStoreConflict:
             self.send_production_error(409, "production_conflict", "Production list integrity validation failed.")
         except Exception:
-            LOG.exception("production list failed")
+            logging.getLogger(__name__).exception("production list failed")
             self.send_production_error(500, "production_unavailable", "Production list is temporarily unavailable.")
 
     def api_production_resume(self, path: str) -> None:
@@ -18286,11 +18983,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("production preparation route is invalid")
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             profile_catalog = {profile.key: profile for profile in profiles}
             body = self.read_provider_json(128 * 1024)
@@ -18328,11 +19021,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("production preparation options route is invalid")
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             result = production_shot_preparation_options(
                 production_state_store(), actor.user_id, match.group(1), match.group(2),
                 profiles=runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts),
@@ -18714,11 +19403,7 @@ class Handler(BaseHTTPRequestHandler):
             canonical = bind_canonical_brief_characters(body, canonical_characters)
             draft = compile_brief_request(canonical)
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             runtime, actor = self._provider_runtime_actor()
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             rights_by_character = {}
@@ -18809,10 +19494,7 @@ class Handler(BaseHTTPRequestHandler):
             canonical = bind_canonical_brief_characters(brief, canonical_characters)
             draft = compile_brief_request(canonical)
             h3_gate = provider_fabric_h3_audit_source()
-            contract_states = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contract_states or {}).items() if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             runtime, actor = self._provider_runtime_actor()
             profiles = runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts)
             rights_by_character = {}
@@ -19073,11 +19755,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_provider_json(8 * 1024)
             runtime, actor = self._provider_runtime_actor()
             h3_gate = provider_fabric_h3_audit_source()
-            contracts = h3_gate.get("contracts") if isinstance(h3_gate, dict) else {}
-            ready_contracts = {
-                contract_id for contract_id, ready in (contracts or {}).items()
-                if ready is True
-            }
+            ready_contracts = ready_h3_contracts(h3_gate)
             result = prepare_asset_handoff(
                 runtime.store, actor.user_id, match.group(1), body,
                 runtime.autoip_profiles(actor) + h3_character_profiles(ready_contracts),
@@ -19296,7 +19974,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Durable polling remains the recovery path.  The signed
                 # delivery has already been replay-claimed, so asking AutoIP to
                 # resend it cannot make reconciliation safer.
-                pass
+                logging.getLogger(__name__).warning(
+                    "AutoIP webhook accepted. Reconciliation deferred to the durable poller."
+                )
             self.send_json({
                 "schema_version": 1,
                 "ok": True,
@@ -19600,7 +20280,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             role = str(body.get("role") or "user")
@@ -19632,7 +20312,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             with _USERS_LOCK:
@@ -19667,7 +20347,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             with _USERS_LOCK:
@@ -19812,9 +20492,39 @@ class Handler(BaseHTTPRequestHandler):
 
             with _VOICEOVER_LOCK:
                 VOICEOVER_ROOT.mkdir(parents=True, exist_ok=True)
-                existing = self._presenter_voice_existing_batch(request_id)
+                idempotency_key = f"presenter-voice-{request_id}"
+                run = castle_orchestrator.find_run_by_idempotency_key(idempotency_key)
+                if run is not None:
+                    output_dir = Path(str((run.get("input") or {}).get("output_dir") or "")).resolve()
+                    existing = output_dir.name
+                    if (
+                        not VOICEOVER_BATCH_ID_RE.fullmatch(existing)
+                        or output_dir != voiceover_batch_dir(existing).resolve()
+                        or output_dir.parent != VOICEOVER_ROOT.resolve()
+                        or not output_dir.is_dir()
+                    ):
+                        raise ValueError("Invalid job id")
+                    batch = voiceover_read_json(output_dir / "batch.json", {})
+                    if not isinstance(batch, dict):
+                        batch = {}
+                    if batch.get("run_id") != run["id"] or batch.get("presenter_request_id") != request_id or batch.get("integration") != "presenter-voice":
+                        batch.setdefault("created", int(time.time()))
+                        batch.setdefault("count", 1)
+                        batch.setdefault("redo_runs", {})
+                        batch.update({"run_id": run["id"], "integration": "presenter-voice", "presenter_request_id": request_id})
+                        voiceover_atomic_write_json(output_dir / "batch.json", batch)
+                else:
+                    existing = self._presenter_voice_existing_batch(request_id)
                 if existing:
-                    batch = voiceover_read_json(voiceover_batch_dir(existing) / "batch.json", {})
+                    batch_dir = voiceover_batch_dir(existing)
+                    batch = voiceover_read_json(batch_dir / "batch.json", {})
+                    if not batch.get("run_id"):
+                        stored_segments = validate_voiceover_segments(voiceover_read_json(batch_dir / "segments.json", []))
+                        result = castle_orchestrator.create_run_api(
+                            self._voiceover_payload(existing, stored_segments, batch_dir, candidates=3, idempotency_key=idempotency_key)
+                        )
+                        batch["run_id"] = str((result.get("run") or {}).get("id") or "")
+                        voiceover_atomic_write_json(batch_dir / "batch.json", batch)
                     self.send_json({
                         "ok": True,
                         "batchId": existing,
@@ -19827,18 +20537,44 @@ class Handler(BaseHTTPRequestHandler):
                 batch_dir = voiceover_batch_dir(batch_id)
                 batch_dir.mkdir(parents=True, exist_ok=False)
                 voiceover_atomic_write_json(batch_dir / "segments.json", segments)
-                result = castle_orchestrator.create_run_api(
-                    self._voiceover_payload(batch_id, segments, batch_dir, candidates=3)
-                )
-                run_id = str((result.get("run") or {}).get("id") or "")
-                voiceover_atomic_write_json(batch_dir / "batch.json", {
-                    "run_id": run_id,
+                batch = {
+                    "run_id": "",
                     "created": int(time.time()),
                     "count": 1,
                     "redo_runs": {},
                     "integration": "presenter-voice",
                     "presenter_request_id": request_id,
-                })
+                }
+                voiceover_atomic_write_json(batch_dir / "batch.json", batch)
+                result = castle_orchestrator.create_run_api(
+                    self._voiceover_payload(batch_id, segments, batch_dir, candidates=3, idempotency_key=idempotency_key)
+                )
+                run = castle_orchestrator.find_run_by_idempotency_key(idempotency_key)
+                if run is not None and isinstance(run.get("input"), dict):
+                    try:
+                        output_dir = Path(str(run["input"].get("output_dir") or "")).resolve()
+                        existing = output_dir.name
+                        reused = (
+                            output_dir != batch_dir.resolve()
+                            and VOICEOVER_BATCH_ID_RE.fullmatch(existing)
+                            and output_dir == voiceover_batch_dir(existing).resolve()
+                            and output_dir.parent == VOICEOVER_ROOT.resolve()
+                            and output_dir.is_dir()
+                        )
+                    except (OSError, RuntimeError, ValueError):
+                        reused = False
+                    if reused:
+                        (batch_dir / "segments.json").unlink()
+                        (batch_dir / "batch.json").unlink()
+                        try:
+                            batch_dir.rmdir()
+                        except OSError:
+                            pass
+                        self.send_json({"ok": True, "batchId": existing, "runId": run["id"], "reused": True}, 200)
+                        return
+                run_id = str((result.get("run") or {}).get("id") or "")
+                batch["run_id"] = run_id
+                voiceover_atomic_write_json(batch_dir / "batch.json", batch)
             self.send_json({"ok": True, "batchId": batch_id, "runId": run_id, "reused": False}, 202)
         except ValueError as error:
             self.send_json({"ok": False, "error": str(error)}, 400)
@@ -19895,11 +20631,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             self.send_error_json(error, 500)
 
-    def _voiceover_payload(self, batch_id: str, segments: list[dict], output_dir: Path, *, candidates: int = 0, redo: bool = False) -> dict:
+    def _voiceover_payload(self, batch_id: str, segments: list[dict], output_dir: Path, *, candidates: int = 0, redo: bool = False, idempotency_key: str = "") -> dict:
         return {
             "workflow_type": "castle.voxcpm_tts_batch",
             "title": f"簡報配音 {len(segments)} 段",
-            "idempotency_key": f"voiceover-{batch_id}-{int(time.time())}-{secrets.token_hex(4)}",
+            "idempotency_key": idempotency_key or f"voiceover-{batch_id}-{int(time.time())}-{secrets.token_hex(4)}",
             "input": {
                 "mode": "lora",
                 "segments": segments,
@@ -19968,16 +20704,25 @@ class Handler(BaseHTTPRequestHandler):
             status = run_status
         elif run_status in {"completed", "completed_approved"} and status == "running":
             status = "done"
-        records = {
-            int(item.get("index") or 0): item
-            for item in ((manifest or {}).get("segments") if isinstance((manifest or {}).get("segments"), list) else [])
-            if isinstance(item, dict)
-        }
-        redo_runs = (batch or {}).get("redo_runs") if isinstance((batch or {}).get("redo_runs"), dict) else {}
-        redo_status = {str(k): voiceover_run_status(str(v or "")) for k, v in redo_runs.items()}
+        def indexed(rows):
+            for row in rows if isinstance(rows, list) else []:
+                if not isinstance(row, dict) or type(row.get("index")) not in (int, str):
+                    continue
+                try:
+                    index = int(row["index"])
+                except ValueError:
+                    continue
+                if index > 0:
+                    yield index, row
+
+        records = dict(indexed(manifest.get("segments")))
+        redo_runs = batch.get("redo_runs")
+        redo_status = {
+            str(k): voiceover_run_status(str(v or ""))
+            for k, v in redo_runs.items()
+        } if isinstance(redo_runs, dict) else {}
         out_segments = []
-        for item in segments if isinstance(segments, list) else []:
-            index = int(item.get("index") or 0)
+        for index, item in indexed(segments):
             record = records.get(index, {})
             filename = Path(str(record.get("file") or f"seg_{index:02d}.wav")).name
             wav = batch_dir / filename
@@ -20024,7 +20769,9 @@ class Handler(BaseHTTPRequestHandler):
     def api_voiceover_extract_pptx(self) -> None:
         try:
             body = self.read_json(MAX_UPLOAD_BODY)
-            file_info = body.get("file") if isinstance(body.get("file"), dict) else {}
+            file_info = body.get("file")
+            if not isinstance(file_info, dict):
+                file_info = {}
             raw, _content_type = decode_data_url(str(file_info.get("dataUrl") or ""), VOICEOVER_MAX_PPTX_BYTES)
             self.send_json(extract_pptx_notes_segments(raw))
         except RequestTooLarge:
@@ -20100,7 +20847,9 @@ class Handler(BaseHTTPRequestHandler):
                 if status not in {"done", "cancelled"}:
                     self.send_json({"ok": False, "error": "批次還在進行中"}, 409)
                     return
-                redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+                redo_runs = batch.get("redo_runs")
+                if not isinstance(redo_runs, dict):
+                    redo_runs = {}
                 for run_id in redo_runs.values():
                     if not voiceover_terminal_status(voiceover_run_status(str(run_id or ""))):
                         self.send_json({"ok": False, "error": "已有重生正在進行中"}, 409)
@@ -20127,6 +20876,8 @@ class Handler(BaseHTTPRequestHandler):
     def api_voiceover_restore(self, path: str) -> None:
         try:
             batch_id, index = self._voiceover_batch_parts(path, "restore")
+            if index is None:
+                raise ValueError("段落編號錯誤")
             batch_dir = voiceover_batch_dir(batch_id)
             if not batch_dir.is_dir():
                 raise KeyError("找不到批次")
@@ -20136,12 +20887,14 @@ class Handler(BaseHTTPRequestHandler):
                 if str((manifest or {}).get("status") or "") == "running":
                     self.send_json({"ok": False, "error": "批次還在進行中"}, 409)
                     return
-                redo_runs = batch.get("redo_runs") if isinstance(batch.get("redo_runs"), dict) else {}
+                redo_runs = batch.get("redo_runs")
+                if not isinstance(redo_runs, dict):
+                    redo_runs = {}
                 for run_id in redo_runs.values():
                     if not voiceover_terminal_status(voiceover_run_status(str(run_id or ""))):
                         self.send_json({"ok": False, "error": "已有重生正在進行中"}, 409)
                         return
-                segment = voiceover_restore_segment(batch_dir, int(index))
+                segment = voiceover_restore_segment(batch_dir, index)
             self.send_json({"ok": True, "segment": segment})
         except KeyError as error:
             self.send_json({"ok": False, "error": str(error)}, 404)
@@ -20566,27 +21319,36 @@ class Handler(BaseHTTPRequestHandler):
         user = self.current_user()
         is_admin = bool(user and user.get("role") == "admin")
 
-        def event_prompt_id(message: dict) -> str:
-            data = message.get("data") if isinstance(message.get("data"), dict) else {}
-            for key in ("prompt_id", "promptId"):
-                value = data.get(key)
-                if value:
-                    return str(value)
-            return ""
-
-        def event_visible(raw: dict | str) -> bool:
-            if is_admin:
-                return True
+        def visible_event(raw):
             try:
                 message = json.loads(raw) if isinstance(raw, str) else raw
-            except json.JSONDecodeError:
-                return True
+            except (ValueError, RecursionError):
+                return None
             if not isinstance(message, dict):
-                return True
-            prompt_id = event_prompt_id(message)
-            if not prompt_id:
-                return True
-            return user_can_access_job(user, prompt_id, message, load_job_index())
+                return None
+            kind = message.get("type")
+            if not isinstance(kind, str) or kind.startswith("castle_"):
+                return None
+            if is_admin:
+                return message
+            data = message.get("data")
+            if not isinstance(data, dict):
+                return None
+            prompt_id = data.get("prompt_id", data.get("promptId"))
+            if prompt_id is None and kind == "status":
+                # Only the global queue count is public, never the upstream session id.
+                status = data.get("status")
+                info = status.get("exec_info") if isinstance(status, dict) else None
+                count = info.get("queue_remaining") if isinstance(info, dict) else None
+                if type(count) is int and count >= 0:
+                    return {"type": "status", "data": {"status": {"exec_info": {"queue_remaining": count}}}}
+                return None
+            if (not isinstance(prompt_id, str) or not prompt_id.strip()
+                    or data.get("promptId", prompt_id) != prompt_id):
+                return None
+            if user_can_access_job(user, prompt_id, None, load_job_index()):
+                return message
+            return None
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -20600,18 +21362,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {raw}\n\n".encode("utf-8"))
             self.wfile.flush()
 
+        with _MONITOR_LOCK:
+            _MONITORS[client_id] = normalize_email((user or {}).get("email", ""))
         try:
             emit({"type": "castle_connected", "data": {"client_id": client_id}})
             for message in comfy_ws_messages(client_id):
-                if event_visible(message):
-                    emit(message)
+                if isinstance(message, bytes):
+                    preview = _preview_event(message, user)
+                    if preview:
+                        emit(preview)
+                else:
+                    event = visible_event(message)
+                    if event is not None:
+                        emit(event)
         except (BrokenPipeError, ConnectionResetError):
             return
-        except Exception as error:
+        except Exception:
             try:
-                emit({"type": "castle_error", "data": {"error": str(error)}})
-            except Exception:
-                pass
+                emit({"type": "castle_error", "data": {"error": "工作監控連線中斷，請重新連線"}})
+            except (OSError, ValueError):
+                return
+        finally:
+            with _MONITOR_LOCK:
+                _MONITORS.pop(client_id, None)
 
     def api_job_cancel(self) -> None:
         try:
@@ -20749,6 +21522,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = (console.write_credential if method == 'PUT' else console.delete_credential)(parts[1], body)
             elif len(parts) == 3 and parts[0] == 'connections' and parts[2] == 'test' and method == 'POST':
                 result = console.test(parts[1], body)
+                if parts[1] == 'local': invalidate_object_info_cache()
             elif parts == ['platform-admin'] and method == 'GET':
                 result = console.admin_snapshot(load_users())
             elif parts == ['platform-admin','local-grant'] and method == 'PATCH':
@@ -20771,18 +21545,19 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def api_compute(self, path: str, mutate: bool) -> None:
+        def respond(payload, status=200):
+            self.send_json(payload, status, cache_control='private, no-store')
         if path == '/api/compute/collector-health' and not mutate:
             # Deployment smoke only: no adapter construction, polling or start.
             user = self.current_user()
             if not user or user.get('role') != 'admin':
-                self.send_json({'ok': False}, 403)
+                respond({'ok': False}, 403)
                 return
             from compute_collector import enabled
             collector = _RECEIPT_COLLECTOR
             thread = collector._thread if collector is not None else None
-            self.send_json({'ok': True, 'enabled': enabled(),
-                            'thread_alive': bool(thread and thread.is_alive())},
-                           cache_control='no-store')
+            respond({'ok': True, 'enabled': enabled(),
+                            'thread_alive': bool(thread and thread.is_alive())})
             return
         from compute_web import ComputeWeb
         from compute_routing import ComputeRoutingError
@@ -20797,7 +21572,9 @@ class Handler(BaseHTTPRequestHandler):
             visible_features = [feature for feature in FEATURE_BY_ID.values()
                 if not feature.get('operatorOnly') or is_operator_user(web.user)]
             if parts == ['preferences']:
-                result = (web.preferences.save(web.owner, body, {f['id'] for f in visible_features})
+                from compute_preview import admin_reason
+                result = (web.preferences.save(web.owner, body, {f['id'] for f in visible_features},
+                              refuse=lambda feature, lane: bool(admin_reason(web.user, feature, lane)))
                           if mutate else web.preferences.get(web.owner))
             elif not mutate and parts == ['recipe-catalog']:
                 from compute_recipe_catalog import recipe_catalog
@@ -20807,7 +21584,7 @@ class Handler(BaseHTTPRequestHandler):
             elif not mutate and parts == ['capabilities']:
                 from compute_capabilities import capabilities
                 from compute_recipe_catalog import recipe_catalog
-                result = capabilities(visible_features, web.hosted.public_config(web.owner), recipe_catalog())
+                result = capabilities(visible_features, web.hosted.public_config(web.owner), recipe_catalog(), web.user)
             elif not mutate and parts == ['pipeline-features']:
                 from compute_recipes import feature_registry
                 result = {'features': feature_registry({f['id']: f for f in visible_features})}
@@ -20901,9 +21678,9 @@ class Handler(BaseHTTPRequestHandler):
             elif mutate and len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
                 result = web.router.cancel(web.owner, parts[1])
             else:
-                self.send_json({"ok": False, "error": {"code": "compute_request_not_found", "message": "找不到這項運算操作"}}, 404)
+                respond({"ok": False, "error": {"code": "compute_request_not_found", "message": "找不到這項運算操作"}}, 404)
                 return
-            self.send_json({"ok": True, **result})
+            respond({"ok": True, **result})
         except ComputeRoutingError as error:
             code = "compute_request_not_found" if error.code == "not_found" else error.code
             payload = {"ok": False, "error": {"code": code, "message": str(error)}}
@@ -20919,18 +21696,18 @@ class Handler(BaseHTTPRequestHandler):
                 # These typed engine errors occur before its retry transaction
                 # commits. Unknown transport/server failures remain ambiguous.
                 payload['submission_state'] = 'not_submitted'
-            self.send_json(payload, error.status)
+            respond(payload, error.status)
         except HostedComputeError as error:
-            self.send_json({'ok': False, 'error': {'code': error.code, 'message': str(error)}}, error.status)
+            respond({'ok': False, 'error': {'code': error.code, 'message': str(error)}}, error.status)
         except PermissionError:
-            self.send_json({'ok': False, 'error': {'code': 'forbidden', 'message': '目前帳號沒有這項操作權限'}}, 403)
+            respond({'ok': False, 'error': {'code': 'forbidden', 'message': '目前帳號沒有這項操作權限'}}, 403)
         except (RequestBodyError, ValueError):
             payload = {"ok": False, "error": {"code": "compute_request_invalid", "message": "運算請求格式不正確"}}
             if mutate and path == '/api/compute/pipelines' and not pipeline_creation_started:
                 payload['submission_state'] = 'not_submitted'
-            self.send_json(payload, 400)
+            respond(payload, 400)
         except Exception:
-            self.send_json({"ok": False, "error": {"code": "compute_unavailable", "message": "運算狀態暫時無法確認；請查詢原任務"}}, 503)
+            respond({"ok": False, "error": {"code": "compute_unavailable", "message": "運算狀態暫時無法確認；請查詢原任務"}}, 503)
 
     def api_colab(self, path: str, mutate: bool) -> None:
         owner = str((self.current_user() or {}).get("email") or "")
@@ -20945,9 +21722,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise colab_service.ColabError("只能管理自己的 Colab 連線")
             if not mutate and not parts:
                 result = service.snapshot(owner)
+                from compute_preview import restrict
+                result["voice_lane"] = restrict({"eligible": True, "reasons": []}, self.current_user(), "voice-speak")
             elif not mutate and parts == ["session"]:
                 result = service.sessions.snapshot(owner)
             elif mutate and parts == ["session", "open"]:
+                from provider_console import REASONS
+                reason = self._provider_console().gate("colab")
+                if reason: raise colab_service.ColabError(REASONS.get(reason, "平台暫時不可用"))
                 service.sessions.open(owner)
                 result = service.sessions.snapshot(owner)
             elif mutate and parts == ["session", "close"]:
@@ -20960,6 +21742,13 @@ class Handler(BaseHTTPRequestHandler):
             elif mutate and len(parts) == 3 and parts[0] == "accounts":
                 result = service.account_action(owner, parts[1], parts[2], body)
             elif mutate and parts == ["jobs"]:
+                from compute_preview import ADMIN_ONLY, admin_reason
+                job = body.get("job")
+                if isinstance(job, dict):
+                    bundle = job.get("bundle")
+                    if not isinstance(bundle, dict): bundle = {}
+                    voice_feature = "voice-speak" if job.get("type") == "tts" else bundle.get("feature") if job.get("engine") == "castle_native_p1" else None
+                    if admin_reason(self.current_user(), voice_feature): raise colab_service.ColabError(ADMIN_ONLY)
                 from provider_console import REASONS
                 reason = self._provider_console().gate("colab")
                 if reason: raise colab_service.ColabError(REASONS.get(reason, "平台暫時不可用"))
@@ -20984,7 +21773,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_features(self) -> None:
         try:
-            self.send_json({"ok": True, "studios": STUDIOS, "features": feature_status()})
+            invalidate_object_info_cache()
+            answer = object_info_answer()
+            if answer is None:
+                # The studio shows its recovery panel on this refusal. A list built without any
+                # answer would report every model as missing while ComfyUI is only unreachable.
+                raise RuntimeError("影像生成服務暫時無法連線，請稍後再試。")
+            self.send_json({"ok": True, "studios": STUDIOS, "features": feature_status(answer)})
         except Exception as error:
             self.send_error_json(error, 502)
 
@@ -21171,6 +21966,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             target = None
+            if kind in {"outfit", "pose"} and wardrobe_character_id(character["id"], character) is None:
+                self.send_json({"ok": False, "error": "Character asset not found"}, 404)
+                return
             if kind == "outfit":
                 theme = str((params.get("theme") or [""])[0] or "")
                 if theme not in WARDROBE_THEMES:
@@ -21226,17 +22024,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_wardrobe_upload(self, path: str) -> None:
+        from safe_paths import contained_entry
         try:
             parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
             if len(parts) != 4 or parts[3] != "wardrobe":
                 self.send_json({"ok": False, "error": "Wardrobe not found"}, 404)
                 return
             character = get_character_entry(parts[2])
-            if not user_can_edit_character(self.current_user(), character, self.is_orchestrator_service_authenticated()):
+            user = self.current_user()
+            service_token = self.is_orchestrator_service_authenticated()
+            if not user_can_edit_character(user, character, service_token):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             body = self.read_json(WARDROBE_REFERENCE_MAX_FILE_BYTES * 2)
-            file_info = body.get("file") if isinstance(body.get("file"), dict) else body
+            file_info = body["file"] if isinstance(body.get("file"), dict) else body
             raw, content_type = decode_data_url(
                 str(file_info.get("dataUrl") or ""),
                 WARDROBE_REFERENCE_MAX_FILE_BYTES,
@@ -21256,12 +22057,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("參考收藏空間已滿，請先刪除不需要的圖片")
                 target_dir = character_wardrobe_upload_dir(character["id"])
                 target_dir.mkdir(parents=True, exist_ok=True)
-                target = (target_dir / target_name).resolve()
-                if not target.is_relative_to(target_dir.resolve()):
-                    raise ValueError("Invalid wardrobe filename")
-                temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")
+                target = Path(contained_entry(target_dir.resolve(), target_dir / target_name, "Invalid wardrobe filename"))
+                temporary = Path(contained_entry(target_dir, target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")))
                 try:
-                    temporary.write_bytes(raw)
+                    with temporary.open("xb") as stream:
+                        stream.write(raw)
                     os.chmod(temporary, 0o600)
                     os.replace(temporary, target)
                 finally:
@@ -21271,7 +22071,7 @@ class Handler(BaseHTTPRequestHandler):
                         pass
                 outfits = uploaded_wardrobe_items(character["id"])
                 item = next((entry for entry in outfits if entry.get("filename") == target_name), None)
-                all_outfits = wardrobe_outfits_for_character(character["id"])
+                all_outfits = wardrobe_outfits_for_user(character, user, service_token)
             self.send_json(
                 {"ok": True, "item": item, "outfits": all_outfits},
                 cache_control="private, no-store",
@@ -21290,22 +22090,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Wardrobe reference not found"}, 404)
                 return
             character = get_character_entry(parts[2])
-            if not user_can_edit_character(self.current_user(), character, False):
+            user = self.current_user()
+            service_token = self.is_orchestrator_service_authenticated()
+            if not user_can_edit_character(user, character, False):
                 self.send_json({"ok": False, "error": "沒有權限"}, 403)
                 return
             with _WARDROBE_LOCK:
-                target = uploaded_wardrobe_asset_path(character["id"], parts[4])
+                target = uploaded_wardrobe_asset_path(character["id"], parts[4], for_delete=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Wardrobe reference not found"}, 404)
                     return
-                thumbnail = wardrobe_thumbnail_cache_path(target)
+                thumbnail = None if target.is_symlink() else wardrobe_thumbnail_cache_path(target)
                 target.unlink()
                 if thumbnail is not None:
                     try:
                         thumbnail.unlink()
                     except FileNotFoundError:
                         pass
-                outfits = wardrobe_outfits_for_character(character["id"])
+                outfits = wardrobe_outfits_for_user(character, user, service_token)
             self.send_json({"ok": True, "outfits": outfits}, cache_control="private, no-store")
         except KeyError as error:
             self.send_error_json(error, 404)
@@ -21336,6 +22138,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_experimental_create(self) -> None:
+        from safe_paths import contained_entry, contained_path
         try:
             user = self.current_user()
             email = normalize_email(str((user or {}).get("email") or ""))
@@ -21346,17 +22149,13 @@ class Handler(BaseHTTPRequestHandler):
             name = str(body.get("name") or "").strip()[:120]
             if not name:
                 raise ValueError("請輸入角色名稱")
-            photos = body.get("photos") if isinstance(body.get("photos"), list) else []
+            photos = body.get("photos")
+            if not isinstance(photos, list):
+                photos = []
             photos = photos[:6]
             if not photos:
                 raise ValueError("請至少上傳一張照片")
-            with _CHARACTER_LOCK:
-                current_entries = load_character_index()
-                owned_count = sum(1 for item in current_entries if is_experimental_character(item) and normalize_email(str(item.get("ownerEmail") or "")) == email)
-            if owned_count >= EXPERIMENTAL_MAX_PER_USER:
-                self.send_json({"ok": False, "error": "超過實驗角色數量上限"}, 403)
-                return
-            decoded = []
+            decoded: list[dict] = []
             incoming_total = 0
             for item in photos:
                 if not isinstance(item, dict):
@@ -21378,64 +22177,65 @@ class Handler(BaseHTTPRequestHandler):
                 decoded.append({"raw": raw, "contentType": content_type, "suffix": suffix, "name": str(item.get("name") or "photo")})
             if not decoded:
                 raise ValueError("請至少上傳一張照片")
-            if experimental_total_bytes_for_user(email) + incoming_total > EXPERIMENTAL_MAX_TOTAL_BYTES:
-                self.send_json({"ok": False, "error": "超過上傳空間上限"}, 403)
-                return
-
-            cid_base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
-            with _CHARACTER_LOCK:
-                existing_ids = {item["id"] for item in load_character_index()}
-            cid = cid_base
-            index = 2
-            while cid in existing_ids:
-                cid = safe_path_segment(f"{cid_base}-{index}", "experimental")
-                index += 1
-            target_dir = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid).resolve()
-            if not target_dir.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                raise ValueError("Invalid upload path")
-            target_dir.mkdir(parents=True, exist_ok=True)
-            media = []
-            for item in decoded:
-                target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
-                target = (target_dir / Path(target_name).name).resolve()
-                if not target.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                    raise ValueError("Invalid upload filename")
-                target.write_bytes(item["raw"])
-                media.append({
-                    "label": Path(item["name"]).stem[:80] or "角色照片",
-                    "status": "ready",
-                    "sourcePath": str(target),
-                    "contentType": item["contentType"],
-                })
-            body = {
-                "id": cid,
-                "name": name,
-                "kind": "custom",
-                "type": "experimental",
-                "visualClass": "unknown",
-                "group": "experimental",
-                "tagline": "私人實驗角色",
-                "profile": "",
-                "personality": "",
-                "origin": "實驗場上傳",
-                "color": "#64748b",
-                "ownerEmail": email,
-                "visibility": "private",
-                "style": {
-                    "base": "selectable",
-                    "substyle": "",
-                    "fixedPrompt": name,
-                    "negativePrompt": "lowres, bad anatomy, watermark, text",
-                },
-                "assets": {
-                    "avatar": media[0],
-                    "characterMedia": media,
-                    "voiceRefs": [],
-                },
-                "source": {"system": "castle", "sourceType": "experimental"},
-                "actions": ["photoshoot", "group-photo", "multi-angle-selfie", "image-video", "dance", "post"],
-            }
-            saved = upsert_character(body, server_side=True)
+            with _CHARACTER_LOCK, ExitStack() as rollback:
+                current_entries = load_character_index()
+                owned_count = sum(
+                    1 for item in current_entries if is_experimental_character(item)
+                    and normalize_email(str(item.get("ownerEmail") or "")) == email
+                )
+                if owned_count >= EXPERIMENTAL_MAX_PER_USER:
+                    self.send_json({"ok": False, "error": "超過實驗角色數量上限"}, 403)
+                    return
+                if experimental_total_bytes_for_user(email) + incoming_total > EXPERIMENTAL_MAX_TOTAL_BYTES:
+                    self.send_json({"ok": False, "error": "超過上傳空間上限"}, 403)
+                    return
+                base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
+                cid = _available_character_id(base, {item["id"] for item in current_entries}, reserve_official=True)
+                target_dir = Path(contained_path(CHARACTER_USER_ASSET_ROOT, CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid, "Invalid upload path"))
+                target_dir.mkdir(parents=True, exist_ok=True)
+                media = []
+                for item in decoded:
+                    target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
+                    target = Path(contained_entry(CHARACTER_USER_ASSET_ROOT.resolve(), target_dir / Path(target_name).name, "Invalid upload filename"))
+                    with target.open("xb") as stream:
+                        rollback.callback(target.unlink, missing_ok=True)
+                        stream.write(item["raw"])
+                    media.append({
+                        "label": Path(item["name"]).stem[:80] or "角色照片",
+                        "status": "ready",
+                        "sourcePath": str(target),
+                        "contentType": item["contentType"],
+                    })
+                body = {
+                    "id": cid,
+                    "name": name,
+                    "kind": "custom",
+                    "type": "experimental",
+                    "visualClass": "unknown",
+                    "group": "experimental",
+                    "tagline": "私人實驗角色",
+                    "profile": "",
+                    "personality": "",
+                    "origin": "實驗場上傳",
+                    "color": "#64748b",
+                    "ownerEmail": email,
+                    "visibility": "private",
+                    "style": {
+                        "base": "selectable",
+                        "substyle": "",
+                        "fixedPrompt": name,
+                        "negativePrompt": "lowres, bad anatomy, watermark, text",
+                    },
+                    "assets": {
+                        "avatar": media[0],
+                        "characterMedia": media,
+                        "voiceRefs": [],
+                    },
+                    "source": {"system": "castle", "sourceType": "experimental"},
+                    "actions": ["photoshoot", "group-photo", "multi-angle-selfie", "image-video", "dance", "post"],
+                }
+                saved = upsert_character(body, server_side=True)
+                rollback.pop_all()
             character = character_public_for_user(
                 get_character_entry(saved["id"]),
                 user,
@@ -21552,9 +22352,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_library(self, path: str, query: str) -> None:
         try:
+            user = self.current_user()
+            if not user or not user.get("email"):
+                raise PermissionError("請先登入")
             params = urllib.parse.parse_qs(query, keep_blank_values=True)
             context = library_server_context()
-            user = self.current_user()
             if path == "/api/library":
                 self.send_json(library_service.list_items(context, user, params))
                 return
@@ -21579,8 +22381,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_library_mutate(self, path: str) -> None:
         try:
-            body = self.read_json(MAX_TEXT_BODY)
             user = self.current_user()
+            if not user or not user.get("email"):
+                raise PermissionError("請先登入")
+            body = self.read_json(MAX_TEXT_BODY)
             context = library_server_context()
             store = library_service.catalog(context)
             if path == "/api/library/import":
@@ -21766,7 +22570,7 @@ class Handler(BaseHTTPRequestHandler):
             if direct is None:
                 return False
             access_metadata = None
-            access_index = None
+            access_index: dict | None = None
             if direct_found and direct_data is not None:
                 owner_email = direct_sidecar_owner_email(direct_found[0], direct_data, prompt_id)
                 access_metadata = {"submittedBy": {"email": owner_email}} if owner_email else {}
@@ -21857,7 +22661,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with _GALLERY_MUTATION_LOCK:
-                target = resolve_view_path(filename, subfolder, view_type)
+                target = resolve_view_path(filename, subfolder, view_type, for_mutation=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Invalid type"}, 400)
                     return
@@ -21882,6 +22686,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_history_rename(self) -> None:
+        from safe_paths import contained_entry
         try:
             (filename, subfolder, view_type), body = self._view_parts_from_body()
             target = resolve_view_path(filename, subfolder, view_type)
@@ -21904,23 +22709,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with _GALLERY_MUTATION_LOCK:
-                target = resolve_view_path(filename, subfolder, view_type)
+                target = resolve_view_path(filename, subfolder, view_type, for_mutation=True)
                 if target is None:
                     self.send_json({"ok": False, "error": "Invalid type"}, 400)
                     return
                 if not target.is_file():
                     self.send_json({"ok": False, "error": "檔案不存在"}, 404)
                     return
-                destination = target.with_name(new_filename).resolve()
                 base = VIEW_DIRS[view_type].resolve()
-                if not destination.is_relative_to(base):
+                try:
+                    destination = Path(contained_entry(base, target.with_name(new_filename), "Invalid path"))
+                except ValueError:
                     self.send_json({"ok": False, "error": "Invalid path"}, 400)
                     return
                 if destination.exists():
                     self.send_json({"ok": False, "error": "同名檔案已存在"}, 409)
                     return
                 old_sidecar = direct_sidecar_path(target)
-                new_sidecar = direct_sidecar_path(destination)
+                new_sidecar = Path(contained_entry(base, direct_sidecar_path(destination), "Invalid path"))
                 if new_sidecar.exists():
                     self.send_json({"ok": False, "error": "同名素材資料已存在"}, 409)
                     return
@@ -21943,7 +22749,7 @@ class Handler(BaseHTTPRequestHandler):
                     subfolder=subfolder,
                     view_type=view_type,
                 )
-                staging_sidecar = new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")
+                staging_sidecar = Path(contained_entry(base, new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")))
                 atomic_write_json(staging_sidecar, sidecar_data, 0o600)
                 try:
                     move_file_no_replace(target, destination)
@@ -22328,6 +23134,44 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 400)
 
     def _generate_result(self, raw_body, *, compute_lane="local", compute_limits=None, request_id=None):
+        # Preserve every pre-existing name, including reused character inputs. Names only: the
+        # input folder holds thousands of files and this runs for every request.
+        input_root = COMFY_INPUT.resolve()
+        try:
+            existing = set(os.listdir(COMFY_INPUT))
+        except FileNotFoundError:
+            existing = set()
+        except OSError:
+            existing = None
+        staged, receipts = set(), set()
+        self._compute_dispatch_started = False
+        try:
+            return self._generate_staged_result(raw_body, compute_lane=compute_lane,
+                compute_limits=compute_limits, request_id=request_id, staged=staged, receipts=receipts)
+        except Exception:
+            if not self._compute_dispatch_started and existing is not None:
+                for filename in staged:
+                    try:
+                        source = COMFY_INPUT / filename
+                        resolved = source.resolve()
+                        if (Path(filename).name != filename or filename in existing or source.is_symlink()
+                                or not resolved.is_relative_to(input_root)):
+                            continue
+                        source.unlink(missing_ok=True)
+                        if filename in receipts:
+                            import sqlite3
+                            from contextlib import closing
+                            database = JOB_INDEX_PATH.parent / ".input-ownership" / "receipts.sqlite3"
+                            if database.is_file() and not database.is_symlink() and not database.parent.is_symlink():
+                                with closing(sqlite3.connect(database, timeout=5)) as db, db:
+                                    owner = normalize_email(str((self.current_user() or {}).get("email") or ""))
+                                    db.execute("DELETE FROM inputs WHERE root=? AND name=? AND owner=?",
+                                               (str(COMFY_INPUT.resolve()), filename, owner))
+                    except Exception:
+                        pass
+            raise
+
+    def _generate_staged_result(self, raw_body, *, compute_lane="local", compute_limits=None, request_id=None, staged, receipts):
         from provider_console import REASONS
         reason = self._provider_console().gate(compute_lane)
         if reason:
@@ -22466,11 +23310,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("請從聲音庫挑選或上傳要對嘴的語音")
         resolved_voice_reference = ""
         if voice_id:
-            resolved_voice_reference = resolve_voice_reference(
-                voice_id,
-                submitted_by,
-                self.is_orchestrator_service_authenticated(),
-            )
+            resolved_voice_reference = voice_id
         if character_context:
             settings["_characterId"] = character_context["id"]
             settings["_characterName"] = character_context["name"]
@@ -22494,6 +23334,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if compute_lane in {'comfy_cloud', 'runninghub'}:
             from compute_routing import ComputeRejected
+            if resolved_voice_reference:
+                lookup_voice_reference(voice_id, submitted_by, self.is_orchestrator_service_authenticated())
             settings = {key: value for key, value in settings.items() if key != 'voiceId'}
             if body.get('computeVisualClass'):
                 visual = body['computeVisualClass']
@@ -22520,7 +23362,9 @@ class Handler(BaseHTTPRequestHandler):
             status_runtime_reason = str((status or {}).get("runtimeReason") or "")
             if status and feature_id == "voice-speak" and str(settings.get("voiceSource") or "persona") == "library":
                 clone_engine = str(settings.get("cloneEngine") or "taiwan").strip()
-                runtime_options = status.get("runtimeOptions") if isinstance(status.get("runtimeOptions"), dict) else None
+                runtime_options = status.get("runtimeOptions")
+                if not isinstance(runtime_options, dict):
+                    runtime_options = None
                 available_clone_engines = (
                     [str(value) for value in runtime_options.get("cloneEngine", [])]
                     if runtime_options is not None
@@ -22545,7 +23389,12 @@ class Handler(BaseHTTPRequestHandler):
         if feature_id == CLIPMODE_CHARACTER_PHOTOSHOOT_FEATURE_ID:
             settings = prepare_clipmode_photoshoot_effective_prompts(settings)
 
+        # Only per-request names belong in rollback. Character and profile caches are shared.
         uploads = {}
+        if resolved_voice_reference:
+            resolved_voice_reference = resolve_voice_reference(
+                voice_id, submitted_by, self.is_orchestrator_service_authenticated())
+            staged.add(resolved_voice_reference)
         for slot, file_info in submitted_files.items():
             if not file_info:
                 continue
@@ -22555,16 +23404,20 @@ class Handler(BaseHTTPRequestHandler):
                 uploads[slot] = resolve_server_file(file_info["serverFile"])
             elif compute_lane in {"colab", "comfy_cloud", "runninghub"}:
                 uploads[slot] = stage_colab_uploaded_file(file_info, slot)
+                staged.add(uploads[slot])
                 if (submitted_by or {}).get("email"):
                     try:
                         record_input_upload_owner(uploads[slot], submitted_by)
+                        receipts.add(uploads[slot])
                     except Exception as error:
                         print(f"input_receipt_failed exception={type(error).__name__}", flush=True)
             else:
                 uploads[slot] = save_uploaded_file(file_info, slot)
+                staged.add(uploads[slot])
                 if (submitted_by or {}).get("email"):
                     try:
                         record_input_upload_owner(uploads[slot], submitted_by)
+                        receipts.add(uploads[slot])
                     except Exception as error:
                         print(f"input_receipt_failed exception={type(error).__name__}", flush=True)
 
@@ -22575,8 +23428,8 @@ class Handler(BaseHTTPRequestHandler):
         if compute_lane in {'comfy_cloud', 'runninghub'}:
             effective = {'featureId': feature.get('referenceFeatureId', feature_id), 'settings': settings, 'files': {slot: {} for slot in uploads}}
             resolved = {slot: (COMFY_INPUT / filename).resolve() for slot, filename in uploads.items()}
-            self._compute_dispatch_started = True
             service = get_hosted_compute_service()
+            self._compute_dispatch_started = True
             result = service.submit(str((submitted_by or {}).get('email') or ''), compute_lane,
                 request_id, effective, compute_limits or {}, resolved_files=resolved)
             service.start()
@@ -22591,15 +23444,17 @@ class Handler(BaseHTTPRequestHandler):
                 request_id=request_id, account_id=limits.get("account_id"),
                 gpu=limits.get("gpu", "L4"), max_units=limits.get("max_units", 20),
                 max_minutes=limits.get("max_minutes", 60))
-            self._compute_dispatch_started = True
             service = get_colab_service()
+            self._compute_dispatch_started = True
             owner = str((submitted_by or {}).get("email") or "")
             try:
                 return service.submit(owner, colab_body)
-            except colab_service.ColabError:
+            except colab_service.ColabError as error:
                 try:
                     existing = service.job(owner, request_id)
                 except colab_service.ColabError:
+                    if error.code == "runner_pin_mismatch":
+                        raise ComputeRejected(str(error), code=error.code) from None
                     raise ComputeRejected("Colab 執行前檢查未通過，尚未申請 GPU", code="colab_admission_rejected") from None
                 return service.public_job(existing)
         if compute_lane != "local":
@@ -22624,7 +23479,7 @@ class Handler(BaseHTTPRequestHandler):
                         clone_settings["prefix"] = f"Castle/voice-speak_{engine_tag}_{safe_path_segment(voice_id, 'voice')}"
                 prompt = voice_clone_prompt(clone_settings, uploads)
                 payload = {
-                    "client_id": CLIENT_ID,
+                    "client_id": monitor_client(self, submitted_by),
                     "prompt": prompt,
                     "extra_data": workflow_extra_data("castle-voice-speak-library-web", character_context, submitted_by, action_id, variant_id),
                 }
@@ -22636,8 +23491,9 @@ class Handler(BaseHTTPRequestHandler):
                 return ({"ok": True, **result, **({"variantId": variant_id} if variant_id else {})})
                 return
             if bool(settings.get("qualityGate")):
+                validate_guarded_voice_request(settings)
                 self._compute_dispatch_started = True
-                result = start_guarded_voice_job(settings)
+                result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                 record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voice-speak", action_id, variant_id)
                 return ({**result, **({"variantId": variant_id} if variant_id else {})})
                 return
@@ -22647,14 +23503,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(f"不支援的語音引擎：{engine}")
             if engine == "breezy":
                 if bool(settings.get("qualityGate")):
+                    validate_guarded_voice_request(settings)
                     self._compute_dispatch_started = True
-                    result = start_guarded_voice_job(settings)
+                    result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                     record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
                     return (result)
                     return
                 prompt = voice_speak_prompt(settings, uploads)
                 payload = {
-                    "client_id": CLIENT_ID,
+                    "client_id": monitor_client(self, submitted_by),
                     "prompt": prompt,
                     "extra_data": workflow_extra_data("castle-voice-speak-web", character_context, submitted_by, action_id, variant_id),
                 }
@@ -22665,6 +23522,7 @@ class Handler(BaseHTTPRequestHandler):
                     record_job_attribution(result.get("prompt_id") or result.get("promptId"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
                 return ({"ok": True, **result})
                 return
+            validate_voxcpm_voice_request(settings, uploads)
             self._compute_dispatch_started = True
             result = start_voxcpm_voice_job(settings, uploads)
             record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
@@ -22702,7 +23560,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         payload = {
-            "client_id": CLIENT_ID,
+            "client_id": monitor_client(self, submitted_by),
             "prompt": prompt,
             "extra_data": workflow_extra_data(f"castle-{feature_id}-web", character_context, submitted_by, action_id, variant_id),
         }
@@ -22836,16 +23694,16 @@ class Handler(BaseHTTPRequestHandler):
             if content_type == "application/json" and not raw_upload:
                 body = self.read_json(MAX_UPLOAD_BODY)
                 slot = re.sub(r"[^a-z0-9_-]+", "", str(body.get("slot") or "").lower())[:32] or "file"
-                file_info = body.get("file") if isinstance(body.get("file"), dict) else {}
+                file_info = body.get("file")
+                if not isinstance(file_info, dict):
+                    file_info = {}
                 original_name = str(file_info.get("name") or "")
                 filename = save_uploaded_file(file_info, slot)
             else:
                 slot = re.sub(r"[^a-z0-9_-]+", "", str((params.get("slot") or [""])[0]).lower())[:32] or "file"
                 encoded_name = str(self.headers.get("X-Castle-Filename") or (params.get("name") or [""])[0] or "upload")
-                original_name = Path(urllib.parse.unquote(encoded_name)).name
                 raw = self.read_body(MAX_UPLOAD_DECODED)
-                if not raw:
-                    raise RequestBodyError("Upload body is empty")
+                original_name, content_type = validate_media_upload(raw, urllib.parse.unquote(encoded_name), content_type)
                 filename = save_uploaded_bytes(raw, original_name, content_type, slot)
             record_input_upload_owner(filename, self.current_user())
             self.send_json({"ok": True, "filename": filename, "name": original_name or filename})
@@ -22939,11 +23797,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 refreshed_action = next((action for action in refreshed_actions if action.get("id") == next_action_id), None)
                 if refreshed_action is None:
-                    imported = (COMFY_INPUT / str(result.get("filename") or "")).resolve()
+                    from safe_paths import contained_entry
                     try:
-                        if imported.is_relative_to(COMFY_INPUT.resolve()):
-                            imported.unlink()
-                    except OSError:
+                        imported = Path(contained_entry(COMFY_INPUT, COMFY_INPUT / str(result.get("filename") or "")))
+                        imported.unlink()
+                    except (OSError, ValueError):
                         pass
                     self.send_json({
                         "ok": False,
@@ -22993,8 +23851,12 @@ class Handler(BaseHTTPRequestHandler):
             )
             character = None
             if isinstance(item, dict):
-                provenance = item.get("provenance") if isinstance(item.get("provenance"), dict) else {}
-                summary = item.get("character") if isinstance(item.get("character"), dict) else {}
+                provenance = item.get("provenance")
+                if not isinstance(provenance, dict):
+                    provenance = {}
+                summary = item.get("character")
+                if not isinstance(summary, dict):
+                    summary = {}
                 character_id = str(summary.get("id") or "").strip()
                 visual_class = normalized_visual_class(item.get("visualClass"))
                 if (
@@ -23382,6 +24244,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "personas": [], "daemon": False})
 
     def api_voices_upload(self) -> None:
+        from safe_paths import contained_path
         try:
             user = self.current_user()
             body = self.read_json(MAX_UPLOAD_BODY)
@@ -23429,7 +24292,7 @@ class Handler(BaseHTTPRequestHandler):
                 entry["settings"] = settings_meta
             with _VOICE_LOCK:
                 VOICE_LIBRARY.mkdir(parents=True, exist_ok=True)
-                (VOICE_LIBRARY / filename).write_bytes(raw)
+                Path(contained_path(VOICE_LIBRARY, VOICE_LIBRARY / filename)).write_bytes(raw)
                 entries = load_voice_index()
                 entries.insert(0, entry)
                 save_voice_index(entries)
@@ -23534,7 +24397,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise PermissionError("沒有權限刪除這個聲音")
                 save_voice_index([e for e in entries if e["id"] != voice_id])
                 try:
-                    (VOICE_LIBRARY / target["filename"]).unlink()
+                    voice_file = contained_voice_library_file(target.get("filename"), for_delete=True)
+                    if voice_file is not None:
+                        voice_file.unlink()
                 except OSError:
                     pass
             self.send_json({"ok": True})
@@ -23559,8 +24424,8 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
-        path = (VOICE_LIBRARY / entry["filename"]).resolve()
-        if not path.is_relative_to(VOICE_LIBRARY.resolve()) or not path.is_file():
+        path = contained_voice_library_file(entry.get("filename"))
+        if path is None:
             self.send_json({"ok": False, "error": "Not found"}, 404)
             return
         self.send_local_file(
@@ -23577,6 +24442,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("CASTLE_COMFY_WEB_PORT", "8190")))
     parser.add_argument("--clipmode-photoshoot-worker", default="")
     args = parser.parse_args()
+    configure_local_origin(args.port)
     if args.clipmode_photoshoot_worker:
         try:
             run_clipmode_photoshoot_worker(args.clipmode_photoshoot_worker)
@@ -23584,7 +24450,14 @@ def main() -> None:
             print(f"角色身份寫真 worker 失敗：{error}", file=sys.stderr, flush=True)
             raise SystemExit(1) from error
         return
-    server = CastleThreadingHTTPServer((args.host, args.port), Handler)
+    try:
+        server = CastleThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        print(f"Cannot start the Web UI: {args.host}:{args.port} is already in use. "
+              "Choose an unused port with --port or stop the other application.", file=sys.stderr)
+        raise SystemExit(1) from None
     colab_root = Path(os.environ.get("CASTLE_COLAB_ROOT", _CASTLE_DATA_HOME / "web-comfyui/colab"))
     from comfy_checkpoint_context import write_checkpoint_context
     write_checkpoint_context(globals(), colab_root)

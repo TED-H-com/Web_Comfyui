@@ -1,8 +1,6 @@
 """Independent safe-expectation adaptation of the original 30 probes. Snapshot only.
 Schema/media are mocked where snapshot omits catalog; lifecycle code is real.
 """
-import ast
-import importlib.util
 import json
 from pathlib import Path
 import socket
@@ -13,8 +11,8 @@ import pytest
 CANDIDATE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(CANDIDATE/'webui'), str(CANDIDATE)]
 from colab_service import ColabService, BridgeError, encoded
-from compute_parity.colab import ColabNative
-from compute_parity.journal import Journal
+from compute_parity.colab import ColabNative as ColabNative
+from compute_parity.journal import Journal as Journal
 
 class Crash(BaseException): pass
 
@@ -54,6 +52,8 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(ColabService, 'start', lambda self:None)
     def forbidden(*args, **kw): raise AssertionError('network prohibited')
     monkeypatch.setattr(socket.socket, 'connect', forbidden)
+    from colab_test_catalog import write_admission_bundle
+    write_admission_bundle(tmp_path)
     b = Bridge(); clock = [1000000.0]
     s = ColabService(tmp_path/'colab', b, lambda:clock[0])
     account = s.create_account('owner','test')['id']

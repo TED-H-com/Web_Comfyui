@@ -320,28 +320,35 @@ def execute_edit_timeline(
         )
         if completed.returncode != 0:
             raise RuntimeError("ffmpeg could not assemble the reviewed timeline")
-        duration, fps = _probe(staged_output, timeline)
-        _create_contact_sheet(ffmpeg, staged_output, staged_contact_sheet, duration)
+        measured_duration, fps = _probe(staged_output, timeline)
+        _create_contact_sheet(ffmpeg, staged_output, staged_contact_sheet, measured_duration)
         contact_width, contact_height = _probe_contact_sheet(staged_contact_sheet)
         byte_size, digest = _stable_sha(staged_output)
         contact_size, contact_digest = _stable_sha(staged_contact_sheet)
-        os.link(staged_output, output)
+        # Publish the playable file last. A failed link never grants ownership of its target.
+        files = [(staged_contact_sheet, contact_sheet)]
+        if staged_subtitle is not None and subtitle is not None:
+            files.append((staged_subtitle, subtitle))
+        files.append((staged_output, output))
+        published = []
         try:
-            os.link(staged_contact_sheet, contact_sheet)
-            if subtitle is not None:
-                os.link(staged_subtitle, subtitle)
+            for staged, final in files:
+                os.link(staged, final)
+                published.append((staged, final))
         except BaseException:
-            output.unlink(missing_ok=True)
-            contact_sheet.unlink(missing_ok=True)
-            if subtitle is not None:
-                subtitle.unlink(missing_ok=True)
+            for staged, final in reversed(published):
+                try:
+                    if os.path.samestat(staged.stat(), final.lstat()):
+                        final.unlink()
+                except FileNotFoundError:
+                    continue
             raise
     return EditReceipt(
         timeline.timeline_hash, output, digest, byte_size, subtitle,
         subtitle is not None, contact_sheet, contact_digest, contact_size,
         contact_width, contact_height, soundtrack is not None, soundtrack is not None,
         len(effects),
-        round(duration, 6), timeline.width, timeline.height, round(fps, 6),
+        round(measured_duration, 6), timeline.width, timeline.height, round(fps, 6),
     )
 
 

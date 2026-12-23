@@ -23,13 +23,13 @@ def apply_overlay(repository,commit,root,relative,pinned,*,registry=REGISTRY):
         if len(matches)!=1:raise OverlayMismatch()
         row=matches[0];patch=registry/row['patch']
         if patch.is_symlink() or not patch.resolve().is_relative_to(registry.resolve()) or digest(patch.read_bytes())!=row['patch_sha256']:raise OverlayMismatch()
-        head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
+        head=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'], timeout=30,text=True).strip()
         if head!=commit:raise OverlayMismatch()
         for extra in (['--check'],[]):
-            subprocess.run(['git','-C',str(root),'apply',*extra,str(patch)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            subprocess.run(['git','-C',str(root),'apply',*extra,str(patch)], timeout=30,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if digest(target.read_bytes())!=pinned:raise OverlayMismatch()
         return True
-    except (OSError,ValueError,KeyError,subprocess.SubprocessError) as error:
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         raise OverlayMismatch('node_overlay_mismatch') from None
 
 def after_checkout(plan,cache,args):
@@ -68,7 +68,7 @@ def verify_breezy_inventory(plan,cache):
         inventory=json.loads((REGISTRY/'breezy-inventory.json').read_text())
         voice=plan['voice_runtime'];root=Path(cache)/'BreezyVoice'
         if (voice['repository'],voice['commit'])!=(inventory['repository'],inventory['commit']):raise OverlayMismatch()
-        if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()!=voice['commit']:raise OverlayMismatch()
+        if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'], timeout=30,text=True).strip()!=voice['commit']:raise OverlayMismatch()
         for relative,expected in inventory['files'].items():
             path=root/relative
             if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or digest(path.read_bytes())!=expected:raise OverlayMismatch()

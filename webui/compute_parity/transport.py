@@ -8,6 +8,20 @@ import urllib.request
 import uuid
 from .contracts import ParityError, fail, safe_relative
 
+def _redirect(error, url, hop):
+    """Consume the error here. The next hop must pass its provider allowlist."""
+    try:
+        with error:
+            if hop >= 3 or error.code not in {301, 302, 303, 307, 308}:
+                return None
+            location = error.headers.get('Location') if error.headers else None
+            if not isinstance(location, str) or not location or re.search(r'[\x00-\x20\\]', location):
+                return None
+            return urllib.parse.urljoin(url, location)
+    except Exception:
+        return None
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs): return None
 
@@ -80,10 +94,11 @@ class Transport:
             return result
         except urllib.error.HTTPError as error:
             try:
-                raw=error.read(65537)
-                body=json.loads(raw) if len(raw)<=65536 else {}
+                with error:
+                    raw=error.read(65537)
+                    body=json.loads(raw) if len(raw)<=65536 else {}
             except Exception:body={}
-            status=error.code;error.close()
+            status=error.code
             safe=ParityError('provider_http','供應商 HTTP 回應未確認；保留原請求')
             safe.diagnostics=attempt_diagnostics(stage,body,status=status,error='http')
             rid=prompt_identity(body)
@@ -121,12 +136,9 @@ class Transport:
             try:
                 response=self._opener.open(urllib.request.Request(url,headers={'Accept':'application/octet-stream'}),timeout=60)
             except urllib.error.HTTPError as error:
-                location=error.headers.get('Location') if error.headers else None
-                if error.code in {301,302,303,307,308} and location and not re.search(r'[\x00-\x20\\]',location) and hop<3:
-                    try:next_url=urllib.parse.urljoin(url,location)
-                    except ValueError:pass
-                error.close()
-            except Exception:pass
+                next_url = _redirect(error, url, hop)
+            except Exception:
+                response = None
             if next_url is not None:url=next_url;continue
             if response is None:fail('output_download_failed','RunningHub 成果下載未完成或轉址超過三次')
             raw=None
@@ -144,10 +156,11 @@ class Transport:
     def download_output(self,url,*,expected_size=None):
         """Bounded Cloud content redirects. Credentials are permanently dropped on origin change."""
         if not self.enabled:fail('build_only','此版本僅建置；尚未開放供應商呼叫')
+        if not isinstance(url, str):
+            fail('output_url_invalid','成果來源不在核准的 Cloud 儲存服務')
         if url.startswith('/') and not url.startswith('//'):url='https://cloud.comfy.org'+url
         allowed={'cloud.comfy.org','cdn.comfy.org','comfy-hub-assets.comfy.org','storage.googleapis.com'}
-        original=urllib.parse.urlsplit(url).hostname
-        auth=original=='cloud.comfy.org'
+        auth=True
         for hop in range(4):
             try:parsed=urllib.parse.urlsplit(url);port=parsed.port
             except ValueError:fail('output_url_invalid','成果來源不在核准的 Cloud 儲存服務')
@@ -155,18 +168,21 @@ class Transport:
                 fail('output_url_invalid','成果來源不在核准的 Cloud 儲存服務')
             if parsed.hostname=='cloud.comfy.org' and not re.fullmatch(r'/api/v2/assets/[a-f0-9-]{36}/content',parsed.path):
                 fail('output_url_invalid','Cloud 成果路徑不正確')
-            if parsed.hostname!=original:auth=False
+            if parsed.hostname!='cloud.comfy.org':auth=False
             headers={'Accept':'application/octet-stream'}
             if auth:headers['Authorization']='Bearer '+self._key
+            response = next_url = None
             try:
                 response=self._opener.open(urllib.request.Request(url,headers=headers),timeout=60)
             except urllib.error.HTTPError as error:
-                location=error.headers.get('Location')
-                status=error.code;error.close()
-                if status in {301,302,303,307,308} and location and hop<3:
-                    url=urllib.parse.urljoin(url,location);continue
+                next_url = _redirect(error, url, hop)
+            except Exception:
+                response = None
+            if next_url is not None:
+                url = next_url
+                continue
+            if response is None:
                 fail('output_download_failed','Cloud 成果下載未完成')
-            except Exception:fail('output_download_failed','Cloud 成果下載未完成')
             try:
                 with response:
                     declared=response.headers.get('Content-Length')

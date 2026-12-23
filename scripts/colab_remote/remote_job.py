@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import argparse
 import copy
+from importlib import import_module
+from types import ModuleType
+
+fcntl: ModuleType | None
 try:
-    import fcntl
+    fcntl = import_module("fcntl")
 except ImportError:  # Parent-side manifest validation also works on Windows.
     fcntl = None
 import hashlib
@@ -29,14 +33,13 @@ import urllib.parse
 import urllib.request
 import uuid
 
+G: ModuleType | None
+U: ModuleType | None
 _HELPER_IMPORT_ERROR = None
 try:
-    if __package__:
-        from . import h3graph as G
-        from . import upstream_runtime as U
-    else:
-        import h3graph as G
-        import upstream_runtime as U
+    _prefix = f"{__package__}." if __package__ else ""
+    G = import_module(_prefix + "h3graph")
+    U = import_module(_prefix + "upstream_runtime")
 except Exception as exc:
     # An incomplete upload must still report a bound terminal status, so the
     # controller can release its paid assignment instead of polling forever.
@@ -145,19 +148,28 @@ def atomic_json(path, value):
 
 def contained(root, relative, *, exists=False):
     root = Path(root)
-    if not isinstance(relative, str) or not relative or '\\' in relative:
+    if not isinstance(relative, str) or not relative or '\\' in relative or '\0' in relative:
         raise ValidationError('Invalid relative file path')
     rel = Path(relative)
     if rel.is_absolute() or any(p in {'.', '..'} for p in rel.parts):
         raise ValidationError('File path escapes job directory')
-    candidate = root / rel
-    if not candidate.resolve().is_relative_to(root.resolve()):
+    root = os.path.realpath(root)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    candidate = os.path.abspath(os.path.join(root, rel))
+    if not candidate.startswith(prefix):
         raise ValidationError('File path escapes job directory')
     cursor = candidate
     while cursor != root:
-        if cursor.is_symlink():
+        cursor = os.path.abspath(cursor)
+        if not cursor.startswith(prefix):
+            raise ValidationError('File path escapes job directory')
+        if os.path.islink(cursor):
             raise ValidationError('Symlink paths are not accepted')
-        cursor = cursor.parent
+        cursor = os.path.dirname(cursor)
+    resolved = os.path.realpath(candidate)
+    if not resolved.startswith(prefix):
+        raise ValidationError('File path escapes job directory')
+    candidate = Path(resolved)
     if exists and not candidate.is_file():
         raise ValidationError('Referenced input file is missing')
     return candidate
@@ -661,11 +673,11 @@ class Runner:
             raise ValidationError('Invalid or oversized output artifact')
         target = contained(self.root, 'out/' + ident + suffix)
         target.parent.mkdir(exist_ok=True)
-        if source != target:
+        if os.path.realpath(source) != str(target):
             temporary = target.with_suffix(target.suffix + '.tmp')
             shutil.copyfile(source, temporary)
             os.replace(temporary, target)
-        result = {'path': target.relative_to(self.root).as_posix(), 'size': size, 'sha256': file_digest(target),
+        result = {'path': target.relative_to(os.path.realpath(self.root)).as_posix(), 'size': size, 'sha256': file_digest(target),
                   'kind': 'audio' if kind == 'tts' else kind, 'seed': seed,
                   'prompt_id': self.state['jobs'][ident]['submission']['prompt_id']}
         return result
@@ -737,9 +749,9 @@ def watchdog(job_dir, deadline, runner_pid):
     (root / 'cancel.requested').touch()
     try:
         # Isolate a possibly blocking notebook RPC and bound its duration.
-        subprocess.run([sys.executable, '-c', 'from google.colab import runtime; runtime.unassign()'],
+        subprocess.run([sys.executable, '-c', 'from google.colab import runtime; runtime.unassign()'], check=True,
                        timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.SubprocessError):
         pass
     try:
         if os.getpgid(runner_pid) == runner_pid:

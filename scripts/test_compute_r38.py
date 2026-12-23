@@ -2,7 +2,7 @@
 import json,subprocess,uuid
 from pathlib import Path
 import pytest
-from review_r37_fixture import rig,reserve,submit,session
+from review_r37_fixture import rig as rig,reserve,submit,session
 from colab_service import BridgeError,ColabError
 from scripts.colab_transport_diagnostics import capture,sanitize
 

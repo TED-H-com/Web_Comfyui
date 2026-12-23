@@ -69,7 +69,7 @@ def test_pins_match_provenance_and_only_reviewed_assets_ship():
 
 
 def scan(root):
-    return subprocess.run([sys.executable, str(ROOT / 'scripts/check_public_release.py'), '--root', str(root)],
+    return subprocess.run([sys.executable, str(ROOT / 'scripts/check_public_release.py'), '--root', str(root)], check=False,
                           capture_output=True, text=True, timeout=20)
 
 

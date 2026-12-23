@@ -144,7 +144,7 @@ def canonical_quality_assessment(
         code = row.get("code")
         evidence = row.get("evidence")
         confidence = row.get("confidence")
-        if code not in QC_CATASTROPHIC_CODES or code in seen:
+        if not isinstance(code, str) or code not in QC_CATASTROPHIC_CODES or code in seen:
             raise ValueError(f"catastrophic defect {position} has an invalid code")
         if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 500:
             raise ValueError(f"catastrophic defect {position} has invalid evidence")
@@ -170,7 +170,7 @@ def canonical_quality_assessment(
         normalized_issues.append(issue.strip())
     if not isinstance(summary, str) or not summary.strip() or len(summary) > 1000:
         raise ValueError("quality summary is invalid")
-    if assessment_status not in {"MEASURED", "UNAVAILABLE"}:
+    if not isinstance(assessment_status, str) or assessment_status not in {"MEASURED", "UNAVAILABLE"}:
         raise ValueError("quality assessment status is invalid")
     if assessment_status == "UNAVAILABLE" and normalized_defects:
         raise ValueError(
@@ -209,12 +209,19 @@ def validate_quality_assessment(value: object) -> dict:
         "catastrophic_defects", "issues", "summary", "verdict",
     }:
         raise ValueError("quality assessment has the wrong shape")
+    if (
+        type(value["score"]) is not int
+        or type(value["goal_score"]) is not int
+        or type(value["goal_met"]) is not bool
+        or not isinstance(value["assessment_status"], str)
+    ):
+        raise ValueError("quality assessment has invalid score or status types")
     expected = canonical_quality_assessment(
         dimensions=value.get("dimensions"),
         catastrophic_defects=value.get("catastrophic_defects"),
         issues=value.get("issues"),
         summary=value.get("summary"),
-        assessment_status=value.get("assessment_status"),
+        assessment_status=value["assessment_status"],
     )
     if dict(value) != expected:
         raise ValueError("quality assessment disagrees with the KPI policy")

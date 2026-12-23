@@ -1,9 +1,9 @@
 """r30 regression: trimmed authenticated provider GET fixtures plus adversarial cases."""
-import copy,io,json,time,uuid,urllib.error
+import copy,io,json,time,urllib.error
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from test_compute_parity_p1 import bundle,files,oid,FakeTransport,no_network,seal
+from test_compute_parity_p1 import bundle as bundle,files,oid,FakeTransport,no_network as no_network,seal
 from compute_parity.adapters import RunningHubNative,CloudNative,AutoIPPublic,call
 from compute_parity.journal import Journal
 from compute_parity.contracts import compile_request,dependency_probe,ParityError
@@ -194,7 +194,7 @@ def test_autoip_terminal_settlement_monotonic_and_outer_id(tmp_path):
  a=AutoIPPublic(NS(fingerprint='account',request=get),j)
  router=ComputeRouter(tmp_path/'router.db',{'autoip':ComputeAdapter(inspect=lambda *a:{'eligible':True},submit=lambda *a:Runtime.receipt(j.get('owner',rid)),status=lambda o,r:Runtime.receipt(a.poll(o,r)))})
  # Use ordinary public router submission, with only the adapter dispatch mocked.
- result=router.submit('owner',rid,{'featureId':'dance','settings':{}},placement='autoip')
+ router.submit('owner',rid,{'featureId':'dance','settings':{}},placement='autoip')
  first=router.status('owner',rid,refresh=True)
  assert first['state']=='completed'
  assert first['actual_cost']=={'unit':'credits','amount':100}
@@ -278,7 +278,6 @@ def test_colab_fetches_sanitized_status_before_cleanup(tmp_path):
  assert events==['diagnostic_get','runtime_stop'] and 'SECRET' not in str(state)
 
 def test_colab_real_old_failure_does_not_claim_a100_shortage():
- from compute_parity.colab import ColabNative
  data=fixture('colab-failure.json')
  assert data['released'] and data['remote_phase']=='failed' and data['remote_diagnostics']=={}
  assert 'allocation_unavailable' not in str(data)
@@ -323,3 +322,22 @@ def test_pipeline_closure_blocks_dependents_and_retry_has_new_identity(tmp_path)
  original=result['steps'][0]['request_id'];new=pipeline.retry('owner',pid,'run')
  assert new['steps'][0]['request_id']!=original and submitted==[original]
  assert new['steps'][0]['attempt']==2
+
+
+@pytest.mark.parametrize("lane", ["comfy_cloud", "runninghub"])
+@pytest.mark.parametrize("location", [None, "https://[broken", b"private", "/bad\rheader"])
+def test_bad_redirect_releases_body_without_retaining_exception(lane, location):
+    from unittest.mock import Mock
+    transport = Transport(lane, "fixture-only", enabled=True)
+    stream = io.BytesIO(b"sensitive")
+    headers = {"Location": location} if location is not None else None
+    transport._opener = Mock()
+    transport._opener.open.side_effect = urllib.error.HTTPError(
+        "https://private", 302, "sensitive", headers, stream)
+    with pytest.raises(ParityError) as error:
+        if lane == "runninghub":
+            transport.download_runninghub_output({"filename": "output.png", "type": "output"})
+        else:
+            transport.download_output("https://cdn.comfy.org/output.png")
+    assert stream.closed and error.value.__context__ is None
+    assert transport._opener.open.call_count == 1

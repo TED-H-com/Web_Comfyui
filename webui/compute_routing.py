@@ -352,6 +352,8 @@ class ComputeRouter:
                 'estimated_cost': amount, 'currency': expected_currency,
                 'auto_eligible': snapshot.get('auto_eligible', True) is True,
             }
+            if snapshot.get('preview') is True:
+                row.update(preview=True, preview_label='[Preview]', auto_eligible=False)
             basis = snapshot.get('budget_basis')
             if basis in {'configured_estimate', 'provider_quote', 'usage_stop_threshold'}:
                 row['budget_basis'] = basis
@@ -385,6 +387,7 @@ class ComputeRouter:
         lane = planned['selected_lane']
         if lane is None:
             selected=next((c for c in planned.get('candidates',[]) if c['lane']==placement),{})
+            if 'preview_admin_only' in selected.get('reasons',[]):raise ComputeRejected('試演模式僅限管理員使用',code='preview_admin_only',status=403)
             if 'lane_stopped' in selected.get('reasons',[]):raise ComputeRejected('此平台已停止；尚未派送',code='lane_stopped')
             raise ComputeRejected('沒有符合設定、容量與預算的運算平台', code='no_eligible_lane', status=409)
         now = self.clock()

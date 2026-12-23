@@ -3,20 +3,19 @@
 Allocation rounds are serialized across owners by the controller flock and SQLite.
 An ambiguous request is looked up by its original UUID, never POSTed again.
 """
-import hashlib
 import inspect
 import json
 import logging
 import math
 import sqlite3
 import time
-from pathlib import Path
 import uuid
 
 logger = logging.getLogger(__name__)
 
 GPUS = ('A100', 'H100', 'G4')
 CLOSED = {'closed'}
+CATALOG_UNAVAILABLE = '找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。'
 HEARTBEAT = 300
 FAULT_LIMIT = 2
 FAULT_SPAN = 90
@@ -72,6 +71,8 @@ class WorkSessions:
     def __init__(self, service):
         self.s = service
         self._tick_stage = {}
+        self.tick_failures = 0
+        self.fault_record_failures = 0
         self._monotonic = time.monotonic
         self._recovery_anchors = {}
         self._admission_anchors = {}
@@ -167,6 +168,7 @@ class WorkSessions:
             if account_id and active['account_id'] != account_id:
                 raise ColabError('已開啟工作階段的帳號與估價不符')
             return active
+        self._require_shipped_sources()
         account_id = self.select_account(owner, quote, account_id)
         identity = self.s.bridge('account_identity', self.s.account_dir(account_id))
         subject = identity.get('subject_key')
@@ -229,8 +231,19 @@ class WorkSessions:
                 'attempts':0, 'gpu_index':0, 'retry_at':0, 'units_observed':0, 'session_units':0,
                 'job_units':0, 'last_tick':self.s.clock(), 'released':False}
 
+    def begin_admission(self,db,owner,bundle=None):
+        """Verify a replacement outside the write lock, then bind its snapshot."""
+        verified=False
+        while True:
+            db.execute('BEGIN IMMEDIATE')
+            rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM work_sessions')]
+            if verified or any(r['phase']!='closed' and r['owner']==owner for r in rows):return
+            db.rollback()
+            self._require_admission_sources(bundle)
+            verified=True
+
     def bind_admission(self, db, owner, job):
-        """Called inside the job INSERT transaction, before the worker can see it."""
+        """Called after begin_admission(), inside the job INSERT transaction."""
         from colab_service import encoded, ColabError
         rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM work_sessions')]
         state=next((r for r in rows if r['phase']!='closed' and r['owner']==owner),None)
@@ -431,18 +444,20 @@ class WorkSessions:
 
     def tick_all(self):
         for state in self.rows():
-            if state['phase']=='closed' and not self.closed_needs_reconciliation(state):continue
-            self.operation(state,'state')
-            # Starting another cycle never clears the durable recovery budget.
-            self.save(state['id'],cycle_session_ok=False,cycle_faulted=False,cycle_job=None)
             try:
+                if state['phase']=='closed' and not self.closed_needs_reconciliation(state):continue
+                self.operation(state,'state')
+                # Starting another cycle never clears the durable recovery budget.
+                self.save(state['id'],cycle_session_ok=False,cycle_faulted=False,cycle_job=None)
                 self.tick(state)
                 current=self.get(state['id'])
                 self.recovery_remaining(current)
                 self.save(state['id'],cycle_session_ok=True,cycle_job=current.get('active_job'))
                 if not current.get('active_job'):self.finish_cycle(state['id'])
             except Exception as error:
-                self.record_fault(state,error)
+                self.tick_failures+=1
+                try:self.record_fault(state,error)
+                except Exception:self.fault_record_failures+=1
 
     def record_fault(self,state,error,reconciling_launch=False):
         from colab_service import BridgeError
@@ -668,6 +683,56 @@ class WorkSessions:
         from scripts.colab_session_diagnostics import telemetry
         return self.save(state['id'],watchdog_armed=True,watchdog_identity=ack['watchdog_identity'],watchdog_runtime_id=state['runtime_id'],phase='uploading',startup_telemetry=telemetry(ack.get('startup_telemetry')))
 
+    def _catalog_bundles(self):
+        from colab_service import ColabError
+        from compute_parity.contracts import validate_bundle
+        catalog=self.s.root.parent/'compute-parity/bundles-r29'
+        try:
+            if catalog.parent.is_symlink() or catalog.is_symlink() or not catalog.is_dir():raise ValueError('catalog_unavailable')
+            bundles=[]
+            # iterdir, unlike glob, must report an unreadable catalog.
+            for path in sorted(catalog.iterdir()):
+                if path.suffix!='.json':continue
+                if path.is_symlink() or not path.is_file():raise ValueError('bundle_unavailable')
+                bundle=json.loads(path.read_text())
+                # The catalog index is metadata, not a model bundle.
+                if (path.name=='catalog.json' and isinstance(bundle,dict) and set(bundle)=={'schema_version','materials_sha256','cases'}
+                        and bundle['schema_version']==1 and isinstance(bundle['materials_sha256'],str) and len(bundle['materials_sha256'])==64
+                        and all(c in '0123456789abcdef' for c in bundle['materials_sha256'])
+                        and isinstance(bundle['cases'],list) and all(isinstance(c,dict) for c in bundle['cases'])):continue
+                if not isinstance(bundle,dict) or not bundle.get('bundle_sha256'):raise ValueError('bundle_identity_missing')
+                validate_bundle(bundle);bundles.append(bundle)
+            return bundles
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            raise ColabError(CATALOG_UNAVAILABLE) from None
+
+    def approved_catalog_bundles(self):
+        """Catalogue bundles for admission. An empty catalogue is refused like a missing one."""
+        from colab_service import ColabError
+        bundles=self._catalog_bundles()
+        if not bundles:raise ColabError(CATALOG_UNAVAILABLE)
+        return bundles
+
+    def _require_shipped_sources(self):
+        from colab_runner_pins import require_match
+        bundles=self.approved_catalog_bundles()
+        require_match(bundles)
+        return bundles
+
+    def _require_admission_sources(self,bundle=None):
+        """open()'s check; a native job's setup plan must also be one the catalogue lists."""
+        bundles=self._require_shipped_sources()
+        if bundle is not None:
+            from colab_service import ColabError
+            from scripts.colab_session_diagnostics import plan,plan_id
+            if plan_id(plan(bundle)) not in {plan_id(plan(b)) for b in bundles}:
+                raise ColabError(CATALOG_UNAVAILABLE)
+
+    def require_shipped_for_admission(self,owner,bundle=None):
+        """bind_admission() creates a session without open(); run open()'s check first."""
+        if any(s['phase']!='closed' for s in self.rows(owner)):return
+        self._require_admission_sources(bundle)
+
     def freeze(self,state):
         from colab_service import ROOT, private_write, digest, encoded
         directory = self.s.root/'sessions'/state['id']
@@ -684,15 +749,9 @@ class WorkSessions:
         entries.append(('colab_session_dependencies.py',(ROOT/'scripts/colab_session_dependencies.py').read_bytes()))
         for path in sorted((ROOT/'scripts/colab_session_overlays').iterdir()):
             if path.is_file():entries.append(('colab_session_overlays/'+path.name,path.read_bytes()))
-        catalog = self.s.root.parent/'compute-parity/bundles-r29'
         plans=[];node_requirements={}
         from scripts.colab_session_diagnostics import plan_id
-        for path in sorted(catalog.glob('*.json')):
-            bundle=json.loads(path.read_text())
-            if not bundle.get('bundle_sha256'):
-                continue
-            from compute_parity.contracts import validate_bundle
-            validate_bundle(bundle)
+        for bundle in self._catalog_bundles():
             plan={k:bundle[k] for k in ('core','node_packs','runtime_lock','feature','voice_runtime') if k in bundle}
             plan['models']=[m for m in bundle['models'] if not m.get('private')]
             plans.append(plan)
@@ -703,15 +762,14 @@ class WorkSessions:
         entries.append(('node-requirements.json',encoded({k:sorted(v) for k,v in node_requirements.items()}).encode()))
         uploads=[]
         for name,raw in entries:
-            private_write(directory/name,raw)
+            private_write(directory/name,raw,root=self.s.root)
             uploads.append({'path':name,'size':len(raw),'sha256':digest(raw)})
         from scripts.colab_session_diagnostics import plan_id
         from scripts.colab_session_archive import pack
-        archive=pack(entries);private_write(directory/'bootstrap.tar',archive)
+        archive=pack(entries);private_write(directory/'bootstrap.tar',archive,root=self.s.root)
         return self.save(state['id'],bootstrap_archive={'sha256':digest(archive),'size':len(archive)},archive_uploaded=False,archive_verified=False,uploads=uploads,upload_index=0,plan_catalog={plan_id(p):p for p in plans},prepared_plans=[],failed_plans={})
 
     def waiting(self,state):
-        from colab_service import TERMINAL
         with self.s.db() as db:
             rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM jobs WHERE owner=? ORDER BY rowid',(state['owner'],))]
         return [j for j in rows if j.get('session_id')==state['id'] and j['phase']=='queued' and not j.get('cancel_requested')]
@@ -876,8 +934,10 @@ class WorkSessions:
                 tail=self.s._exec(state,code).get('tail','')
                 # Remote output is untrusted: enforce the same structural grammar.
                 from scripts.colab_session_diagnostics import decode_tail
-                private_write(self.s.root/'sessions'/state['id']/((pid or 'bootstrap')+'.stderr.txt'),decode_tail(tail).encode())
-            except Exception:pass
+                private_write(self.s.root/'sessions'/state['id']/((pid or 'bootstrap')+'.stderr.txt'),decode_tail(tail).encode(),root=self.s.root)
+            except Exception:
+                from colab_service import _safe_warning
+                _safe_warning("Colab bootstrap diagnostics unavailable. Continuing plan recovery.")
             self.fail_plan(self.get(state['id']) if pid else state,diagnostic,reason)
 
     def attach(self,state,job):
@@ -895,7 +955,7 @@ class WorkSessions:
         deadline=min(self.s.clock()+job['max_minutes']*60,state['deadline_epoch'])
         path=self.s.root/'jobs'/job['id']/'manifest.json'
         manifest=json.loads(path.read_text());manifest['deadline_epoch']=deadline
-        raw=encoded(manifest).encode();private_write(path,raw)
+        raw=encoded(manifest).encode();private_write(path,raw,root=self.s.root)
         uploads=[u for u in job['uploads'] if not u['path'].startswith('runner/')]
         for item in uploads:
             if item['path']=='manifest.json':item.update(size=len(raw),sha256=digest(raw))

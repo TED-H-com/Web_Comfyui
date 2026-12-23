@@ -744,6 +744,8 @@ def _latest_task_progress(conn: sqlite3.Connection, task_id: str) -> dict | None
 def _run_public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     item = dict(row)
     item["input"] = json_loads(item.pop("input_json", None), {})
+    if isinstance(item["input"], dict):
+        item["input"].pop("_output_owner_email", None)
     tasks = conn.execute(
         "select * from tasks where run_id = ? order by created_at asc",
         (item["id"],),
@@ -787,6 +789,8 @@ def _recompute_reel_status_for_artifact(conn: sqlite3.Connection, artifact: dict
 def _task_public(row: sqlite3.Row | dict, conn: sqlite3.Connection | None = None) -> dict:
     item = dict(row)
     item["input"] = json_loads(item.pop("input_json", None), {})
+    if isinstance(item["input"], dict):
+        item["input"].pop("_output_owner_email", None)
     if item.get("log_uri"):
         item["log_url"] = f"/api/orchestrator/tasks/{item['id']}/log"
     if conn is not None:
@@ -801,7 +805,9 @@ def create_run_api(body: dict) -> dict:
     workflow_type = str(body.get("workflow_type") or body.get("workflowType") or "").strip()
     if not workflow_type:
         raise ValueError("workflow_type is required")
-    payload = body.get("input") if isinstance(body.get("input"), dict) else {}
+    payload = body.get("input")
+    if not isinstance(payload, dict):
+        payload = {}
     if workflow_type == "ai_sister.reel_pipeline":
         payload = _sanitize_reel_pipeline_input(payload)
     graph = _graph_from_body(workflow_type, payload, body)
@@ -816,7 +822,18 @@ def create_run_api(body: dict) -> dict:
     if isinstance(body.get("tasks"), list) and "tasks" not in run_input:
         run_input["tasks"] = body["tasks"]
     title = str(body.get("title") or infer_title(workflow_type, payload)).strip()[:160]
-    priority = int(body.get("priority") or 0)
+    raw_priority = body.get("priority")
+    if raw_priority is None or raw_priority == "":
+        priority = 0
+    elif type(raw_priority) in (int, str):
+        try:
+            priority = int(raw_priority)
+        except ValueError as error:
+            raise ValueError("priority must be an integer") from error
+    else:
+        raise ValueError("priority must be an integer")
+    if not -(2**63) <= priority < 2**63:
+        raise ValueError("priority is outside the SQLite integer range")
     idem = str(body.get("idempotency_key") or body.get("idempotencyKey") or "").strip() or None
     parent_run_id = str(body.get("parent_run_id") or body.get("parentRunId") or body.get("rerun_of_run_id") or "").strip() or None
     ihash = input_hash({"workflow_type": workflow_type, "input": run_input, "graph": graph})
@@ -850,7 +867,9 @@ def create_run_api(body: dict) -> dict:
             for task_spec in graph["tasks"]:
                 task_id = _new_id("task")
                 task_input = _task_input_for_spec(task_spec, payload)
-                bindings = task_spec.get("bindings") if isinstance(task_spec.get("bindings"), dict) else {}
+                bindings = task_spec.get("bindings")
+                if not isinstance(bindings, dict):
+                    bindings = {}
                 thash = task_input_signature(task_spec["task_type"], task_input)
                 task_payload = dict(task_input)
                 if bindings:
@@ -959,6 +978,8 @@ def list_runs_api(limit: int = 30, status: str | None = None) -> dict:
         for row in rows:
             item = dict(row)
             item["input"] = json_loads(item.pop("input_json", None), {})
+            if isinstance(item["input"], dict):
+                item["input"].pop("_output_owner_email", None)
             item["task_counts"] = {
                 r["status"]: r["count"]
                 for r in conn.execute(
@@ -1105,6 +1126,22 @@ def list_reel_reviews_api(limit: int = 80) -> dict:
         }
 
 
+def find_run_by_idempotency_key(key: str) -> dict | None:
+    """Read-only lookup of the run created for an idempotency key, in the public run shape."""
+    with connect() as conn:
+        try:
+            row = conn.execute("select * from workflow_runs where idempotency_key = ?", (key,)).fetchone()
+        except sqlite3.OperationalError as error:
+            if "no such table" in str(error):
+                return None
+            raise
+        if row is None:
+            return None
+        run = _run_public(conn, row)
+        run["events"] = list_events(conn, after=0, limit=100, run_id=run["id"])
+        return run
+
+
 def get_run_api(run_id: str) -> dict:
     initialize()
     with connect() as conn:
@@ -1192,7 +1229,7 @@ def rerun_run_api(run_id: str, body: dict | None = None) -> dict:
         "workflow_type": row["workflow_type"],
         "title": str(body.get("title") or f"{row['title']} rerun")[:160],
         "input": original_input if isinstance(original_input, dict) else {},
-        "priority": int(body.get("priority") if body.get("priority") is not None else row["priority"]),
+        "priority": body["priority"] if body.get("priority") is not None else row["priority"],
         "parent_run_id": run_id,
     }
     idem = str(body.get("idempotency_key") or body.get("idempotencyKey") or "").strip()
@@ -1653,22 +1690,19 @@ def adopt_artifact_api(body: dict) -> dict:
 
 
 def _adopt_item_body(raw, common: dict) -> dict:
+    item: dict
     if isinstance(raw, str):
         item = {"source_path": raw}
     elif isinstance(raw, dict):
         item = dict(raw)
     else:
         raise ValueError("adopt batch items must be objects or source path strings")
-    metadata = {}
-    if isinstance(common.get("metadata"), dict):
-        metadata.update(common["metadata"])
-    if isinstance(item.get("metadata"), dict):
-        metadata.update(item["metadata"])
-    tags = []
-    if isinstance(common.get("tags"), list):
-        tags.extend(common["tags"])
-    if isinstance(item.get("tags"), list):
-        tags.extend(item["tags"])
+    metadata, tags = {}, []
+    for source in (common, item):
+        if isinstance(source.get("metadata"), dict):
+            metadata.update(source["metadata"])
+        if isinstance(source.get("tags"), list):
+            tags.extend(source["tags"])
     return {
         "source_path": str(item.get("source_path") or item.get("sourcePath") or "").strip(),
         "run_id": str(item.get("run_id") or item.get("runId") or common.get("run_id") or common.get("runId") or "").strip() or None,
@@ -1939,19 +1973,20 @@ def make_artifact_proxy_api(artifact_id: str, body: dict | None = None) -> dict:
     output_name = str(body.get("output_name") or body.get("outputName") or "").strip()
     if not output_name:
         output_name = f"{path.stem}_proxy.mp4" if path.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"} else f"{path.stem}_proxy{path.suffix or '.bin'}"
-    request = {
-        "workflow_type": "artifact.make_proxy",
-        "title": str(body.get("title") or f"Make proxy for {artifact_id}")[:160],
-        "priority": int(body.get("priority") or 0),
-        "input": {
-            "source_path": str(path),
-            "source_artifact_id": artifact_id,
-            "output_name": output_name,
-        },
+    payload = {
+        "source_path": str(path),
+        "source_artifact_id": artifact_id,
+        "output_name": output_name,
     }
     for key in ("vf", "crf", "preset", "audio_bitrate"):
         if key in body:
-            request["input"][key] = body[key]
+            payload[key] = body[key]
+    request = {
+        "workflow_type": "artifact.make_proxy",
+        "title": str(body.get("title") or f"Make proxy for {artifact_id}")[:160],
+        "priority": body.get("priority"),
+        "input": payload,
+    }
     idem = str(body.get("idempotency_key") or body.get("idempotencyKey") or "").strip()
     if idem:
         request["idempotency_key"] = idem

@@ -1,7 +1,6 @@
 """Public distribution privacy boundaries, using only synthetic data."""
 from __future__ import annotations
 
-import importlib
 import json
 import os
 from pathlib import Path

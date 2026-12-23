@@ -1,8 +1,8 @@
 """r40 rev3: execute generated probes with real local PID/flock, no RPC/network."""
-import ast,contextlib,fcntl,io,json,os
+import contextlib,fcntl,io,json,os
 from pathlib import Path
 import pytest
-from review_r38_fixture import rig,session,submit
+from review_r38_fixture import rig as rig,session,submit
 from colab_service import BridgeError
 from colab_sessions import WorkSessions,bootstrap_progress_fault
 from compute_parity.provisioning import cap_exemptions

@@ -144,7 +144,17 @@ class ComputeWeb:
         except ComputeRejected as error:
             return {'eligible': False, 'reasons': [error.code]}
         status = next((x for x in self.s.feature_status() if x['id'] == feature['id']), {})
-        queue = self.s.request_json('/queue')
+        import http.client
+        try:
+            queue = self.s.request_json('/queue')
+            if (not isinstance(queue, dict) or not isinstance(queue.get('queue_running'), list)
+                    or not isinstance(queue.get('queue_pending'), list)):
+                raise ValueError('invalid queue')
+        except (OSError, TimeoutError, ValueError, http.client.HTTPException):
+            queue = {}
+            getattr(self.s, 'invalidate_object_info_cache', lambda: None)()
+            if feature.get('builder') != 'voxcpm_direct':
+                status = {**status, 'ready': False}
         active = {str(item[1]): True for key in ('queue_running', 'queue_pending')
                   for item in queue.get(key) or [] if isinstance(item, (list, tuple)) and len(item) > 1}
         for job in getattr(self.s, 'local_job_snapshot', lambda: [])():
@@ -827,10 +837,13 @@ class ComputeWeb:
         return self.router.submit(self.owner, body.get('request_id'), body.get('request'), placement, body.get('limits'))
 
     def preview(self, body):
-        if not isinstance(body, dict) or set(body) - {'request_id','request','placement','limits'}:
+        if (not isinstance(body, dict) or set(body) - {'request_id','request','placement','limits','refresh'}
+                or not isinstance(body.get('refresh', False), bool)):
             raise ComputeRoutingError('請求只能指定自己的生成設定')
         request = body.get('request') or {}
         limits = body.get('limits') or {}
+        if body.get('refresh'):
+            getattr(self.s, 'invalidate_object_info_cache', lambda: None)()
         result = self.router.preview(self.owner, request, self._placement(body), limits)
         snapshot = self.colab.snapshot(self.owner)
         result['accounts'] = [{k: a.get(k) for k in ('id','label','authenticated','balance_compute_units')} for a in snapshot['accounts']]

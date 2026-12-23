@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, TypeVar
 
 from .models import CapabilityOffering, CharacterRef, EvidenceState, RouteDecision
 from .router import DeterministicRouter, POLICY_VERSION
@@ -199,12 +199,15 @@ class _CandidateState:
                 self.reasons.append(code)
 
 
+_Entry = TypeVar("_Entry", VariantProfile, CapabilityOffering)
+
+
 def _catalog_by_key(
     values: Sequence[Any],
-    expected_type: type,
+    expected_type: type[_Entry],
     label: str,
-) -> dict[str, Any]:
-    catalog: dict[str, Any] = {}
+) -> dict[str, _Entry]:
+    catalog: dict[str, _Entry] = {}
     for value in values:
         if not isinstance(value, expected_type):
             raise ShadowRoutingError(
@@ -348,7 +351,10 @@ def shadow_route(
 
     decision = RouteDecision(None, None, (), (), POLICY_VERSION)
     if viable:
-        common_intent = viable[0].materialized.intent
+        first = viable[0].materialized
+        if first is None:
+            raise ShadowRoutingError("shadow_router_invariant", "Candidate has no materialized request.")
+        common_intent = first.intent
         decision = DeterministicRouter().route(
             common_intent,
             tuple(state.offering for state in viable if state.offering is not None),
@@ -375,9 +381,9 @@ def shadow_route(
             )
         state_by_key = {state.key: state for state in viable}
         for rejection in decision.rejections:
-            state = state_by_key.get(rejection.offering_key)
-            if state is not None:
-                state.add(rejection.reason_code)
+            rejected = state_by_key.get(rejection.offering_key)
+            if rejected is not None:
+                rejected.add(rejection.reason_code)
 
     eligible_keys = set(decision.candidate_keys)
     selected_key = (

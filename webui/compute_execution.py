@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 from pathlib import Path
@@ -96,9 +97,15 @@ class PipelineExecution:
             q = {k: v[0] for k, v in query.items()}
             if q['type'] != 'output' or q['promptId'] != task_id or not self.s.user_can_access_view_item(user, q['filename'], q['subfolder'], 'output', task_id):
                 raise PermissionError('找不到這個成果')
+            from safe_paths import contained_path
             source = self.s.COMFY_OUTPUT / q['subfolder'] / q['filename']
-            if source.is_symlink() or not source.resolve().is_relative_to(self.s.COMFY_OUTPUT.resolve()):
+            lexical = os.path.abspath(source)
+            if not lexical.startswith(os.path.abspath(self.s.COMFY_OUTPUT) + os.sep) or os.path.islink(lexical):
                 raise PermissionError('成果路徑不正確')
+            try:
+                source = Path(contained_path(self.s.COMFY_OUTPUT, source))
+            except ValueError as error:
+                raise PermissionError('成果路徑不正確') from error
         elif match := re.fullmatch(r'/api/colab/jobs/([^/]+)/files/([^/]+)', parsed.path):
             if unquote(match[1]) != task_id:
                 raise PermissionError('成果與原任務不一致')
@@ -136,6 +143,7 @@ class PipelineExecution:
         or video at most one hour. No client URL or path enters the resolver.
         """
         from PIL import Image
+        from safe_paths import contained_path
         from colab_service import validate_media
         source = Path(source)
         suffix = source.suffix.lower()
@@ -145,11 +153,31 @@ class PipelineExecution:
         kind = kinds.get(suffix)
         if kind is None or (expected_kind is not None and expected_kind != kind):
             raise ComputeRejected('成果類型不符合此素材欄位', code='artifact_kind_mismatch')
-        extension = '.jpg' if suffix == '.jpeg' else suffix
+        extension = {'.png': '.png', '.jpg': '.jpg', '.jpeg': '.jpg', '.webp': '.webp',
+                     '.wav': '.wav', '.mp3': '.mp3', '.flac': '.flac', '.m4a': '.m4a',
+                     '.mp4': '.mp4', '.mov': '.mov', '.webm': '.webm'}[suffix]
         root = self.s.COMFY_INPUT
         root.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:
+            roots = [self.s.COMFY_INPUT, self.s.COMFY_OUTPUT, self.root]
+            if hasattr(self.s, 'provider_database_path'):
+                roots.append(self.s.provider_database_path().parent)
+            lexical = os.path.abspath(source)
+            for allowed_root in roots:
+                # A data root may be reached through a symlink (~/comfyui -> /data/comfyui) and callers
+                # pass either spelling, so accept the source under both before resolving it.
+                if not lexical.startswith((os.path.abspath(allowed_root) + os.sep, os.path.realpath(allowed_root) + os.sep)):
+                    continue
+                if os.path.islink(lexical):
+                    raise ValueError('symlink source')
+                try:
+                    source = Path(contained_path(allowed_root, lexical))
+                    break
+                except ValueError:
+                    continue
+            else:
+                raise ValueError('source outside media roots')
             fd = os.open(source, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
             with os.fdopen(fd, 'rb') as reader, tempfile.NamedTemporaryFile(dir=root, prefix='.pipeline-', suffix=extension, delete=False) as writer:
                 temporary = Path(writer.name)
@@ -213,16 +241,30 @@ class PipelineExecution:
             self._wake.set()
 
     def _loop(self):
+        logger = logging.getLogger(__name__)
+        read_failures = 0
+        item_warning = False
         while True:
+            delay = 5
             try:
-                for work in self.engine.work_items(limit=50):
+                items = self.engine.work_items(limit=50)
+            except Exception:
+                # A failed inventory read cannot establish that dispatch is safe.
+                if not read_failures:
+                    logger.warning("Pipeline inventory unavailable. Delaying reconciliation.")
+                delay = min(60, 5 * 2 ** read_failures)
+                read_failures = min(4, read_failures + 1)
+            else:
+                read_failures = 0
+                failed = False
+                for work in items:
                     try:
                         self.engine.tick(work['owner'], work['pipeline_id'], max_steps=4)
                     except Exception:
-                        # Authorization/status failures never trigger another
-                        # submission. Keep the original durable identity.
-                        continue
-            except Exception:
-                pass
-            self._wake.wait(5)
+                        # Keep identity and receipts in the journal. Never log request data.
+                        failed = True
+                if failed and not item_warning:
+                    logger.warning("Pipeline reconciliation deferred for one or more jobs.")
+                item_warning = failed
+            self._wake.wait(delay)
             self._wake.clear()

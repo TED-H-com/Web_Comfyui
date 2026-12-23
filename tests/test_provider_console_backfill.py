@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from test_provider_console import env, write, card, legacy, SECRET
+from test_provider_console import env as env, write, card, legacy, SECRET
 from hosted_compute import HostedComputeService, PROVIDERS, _read, _write
 from provider_console_backfill import backfill, main
 from provider_fabric.config import SecretReference, SecretValue
@@ -153,7 +153,7 @@ def test_cli_dry_run_zero_writes_and_sanitized_error(env, capsys, monkeypatch):
     c = env.console(); write(c); overlay(c, 'runninghub').unlink()
     before = state(env.root)
     script = Path(__file__).resolve().parents[1] / 'webui/provider_console_backfill.py'
-    result = subprocess.run([sys.executable, '-B', str(script), '--state-root', str(env.root), '--dry-run'], capture_output=True, text=True)
+    result = subprocess.run([sys.executable, '-B', str(script), '--state-root', str(env.root), '--dry-run'], check=False, timeout=180, capture_output=True, text=True)
     assert result.returncode == 0 and state(env.root) == before
     assert all(type(v) is bool for v in json.loads(result.stdout).values())
     assert SECRET not in result.stdout + result.stderr

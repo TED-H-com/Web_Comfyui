@@ -1,13 +1,13 @@
 """Lightweight launcher tests: no model downloads, production state, or GPU calls."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
 import tempfile
+import socket
+import subprocess
 import unittest
 import sys
 from unittest.mock import patch
@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SPEC = importlib.util.spec_from_file_location("public_launcher", ROOT / "run.py")
+assert SPEC is not None and SPEC.loader is not None
 launcher = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(launcher)
 
@@ -97,6 +98,24 @@ class LauncherTests(unittest.TestCase):
         with self.environment(), patch.object(launcher, "_filesystem_type", return_value="tmpfs"):
             with self.assertRaises(launcher.ConfigurationError):
                 launcher.prepare_environment(create_dirs=False)
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and importlib.util.find_spec("PIL"),
+                         "the Linux server and Pillow are required for a real bind test")
+    def test_occupied_port_prints_a_recovery_instruction(self):
+        with self.environment(), socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "run.py"), "--no-env", "--port", str(port)], check=False,
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"127.0.0.1:{port}", result.stderr)
+            self.assertIn("Choose an unused port with --port", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            with socket.create_connection(("127.0.0.1", port), timeout=2):
+                pass  # The existing listener is still accepting connections.
 
     def test_check_redacts_credentials_and_does_not_import_server(self):
         class Response:

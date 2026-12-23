@@ -8,6 +8,8 @@ import pytest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'webui'))
 spec=importlib.util.spec_from_file_location('a8_server',ROOT/'webui/server.py')
+if spec is None or spec.loader is None:
+    raise ImportError("Cannot load fixture module for test_character_original")
 server=importlib.util.module_from_spec(spec);spec.loader.exec_module(server)
 
 @pytest.fixture

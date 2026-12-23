@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
+from typing import NoReturn
 
 from .config import Settings, settings_from_env
 from .cover_audit import validate_cover_audit
@@ -158,7 +159,7 @@ class ReelReleaseGateError(RuntimeError):
         self.detail = str(detail)
 
 
-def _fail(code: str, detail: str) -> None:
+def _fail(code: str, detail: str) -> NoReturn:
     raise ReelReleaseGateError(code, detail)
 
 
@@ -220,6 +221,15 @@ def open_read_only_connection(settings: Settings | None = None) -> sqlite3.Conne
     return conn
 
 
+def _probe_integer(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        _fail("video_probe_failed", "review video has invalid integer metadata")
+    try:
+        return int(value)
+    except ValueError as error:
+        raise ReelReleaseGateError("video_probe_failed", "invalid probe integer") from error
+
+
 def _ffprobe_video(path: Path) -> dict:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
@@ -248,10 +258,12 @@ def _ffprobe_video(path: Path) -> dict:
         _fail("video_probe_failed", "ffprobe rejected review video")
     try:
         raw = json.loads(completed.stdout)
-        duration = float((raw.get("format") or {}).get("duration"))
+        if not isinstance(raw, dict) or not isinstance(raw.get("format"), dict):
+            _fail("video_probe_failed", "ffprobe returned invalid metadata")
+        duration = float(raw["format"]["duration"])
         streams = raw.get("streams")
-        format_name = str((raw.get("format") or {}).get("format_name") or "")
-    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        format_name = str(raw["format"].get("format_name") or "")
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
         raise ReelReleaseGateError("video_probe_failed", "ffprobe returned invalid metadata") from error
     if not math.isfinite(duration) or duration <= 1.0 or not isinstance(streams, list):
         _fail("video_probe_failed", "review video has no valid duration")
@@ -259,8 +271,8 @@ def _ffprobe_video(path: Path) -> dict:
     audio_streams = [row for row in streams if isinstance(row, dict) and row.get("codec_type") == "audio"]
     if not video_streams or not audio_streams:
         _fail("video_probe_failed", "review video must contain video and audio streams")
-    width = int(video_streams[0].get("width") or 0)
-    height = int(video_streams[0].get("height") or 0)
+    width = _probe_integer(video_streams[0].get("width", 0))
+    height = _probe_integer(video_streams[0].get("height", 0))
     if width <= 0 or height <= 0:
         _fail("video_probe_failed", "review video dimensions are invalid")
     return {
@@ -270,7 +282,7 @@ def _ffprobe_video(path: Path) -> dict:
         "has_audio": True,
         "video_codec": str(video_streams[0].get("codec_name") or ""),
         "audio_codec": str(audio_streams[0].get("codec_name") or ""),
-        "audio_bit_rate": int(audio_streams[0].get("bit_rate") or 0),
+        "audio_bit_rate": _probe_integer(audio_streams[0].get("bit_rate", 0)),
         "pix_fmt": str(video_streams[0].get("pix_fmt") or ""),
         "format_name": format_name,
         "video_stream_count": len(video_streams),
@@ -949,7 +961,7 @@ def _verify_reel_candidate(
     actual_task_keys = set(tasks_by_key)
     missing_task_keys = expected_task_keys - actual_task_keys
     extra_task_keys = actual_task_keys - expected_task_keys
-    ignored_extra_task_keys = frozenset()
+    ignored_extra_task_keys: frozenset[str] = frozenset()
     if missing_task_keys:
         _fail("topology_mismatch", "executed task set differs from the canonical Reel graph")
     if extra_task_keys:
@@ -1208,32 +1220,37 @@ def _verify_reel_candidate(
     normalized_probes = {}
     for role, probe in (("final", final_probe), ("proxy", proxy_probe)):
         try:
+            duration = round(float(probe.get("duration_seconds") or 0), 3)
+            width = _probe_integer(probe.get("width"))
+            height = _probe_integer(probe.get("height"))
             normalized = {
-                "duration_seconds": round(float(probe.get("duration_seconds") or 0), 3),
-                "width": int(probe.get("width") or 0),
-                "height": int(probe.get("height") or 0),
+                "duration_seconds": duration,
+                "width": width,
+                "height": height,
                 "has_audio": probe.get("has_audio") is True,
                 "video_codec": str(probe.get("video_codec") or ""),
                 "audio_codec": str(probe.get("audio_codec") or ""),
-                "audio_bit_rate": int(probe.get("audio_bit_rate") or 0),
+                "audio_bit_rate": _probe_integer(probe.get("audio_bit_rate", 0)),
                 "pix_fmt": str(probe.get("pix_fmt") or ""),
                 "format_name": str(probe.get("format_name") or ""),
-                "video_stream_count": int(probe.get("video_stream_count") or 0),
-                "audio_stream_count": int(probe.get("audio_stream_count") or 0),
+                "video_stream_count": _probe_integer(probe.get("video_stream_count", 0)),
+                "audio_stream_count": _probe_integer(probe.get("audio_stream_count", 0)),
             }
         except (AttributeError, TypeError, ValueError, OverflowError) as error:
             raise ReelReleaseGateError("video_probe_failed", f"{role} video probe is invalid") from error
         if (
-            not math.isfinite(normalized["duration_seconds"])
-            or normalized["duration_seconds"] <= 1.0
-            or normalized["width"] <= 0
-            or normalized["height"] <= 0
+            not math.isfinite(duration)
+            or duration <= 1.0
+            or width <= 0
+            or height <= 0
             or not normalized["has_audio"]
         ):
             _fail("video_probe_failed", f"{role} video probe is invalid")
         normalized_probes[role] = normalized
     final_probe = normalized_probes["final"]
     proxy_probe = normalized_probes["proxy"]
+    if proxy_probe["video_stream_count"] != 1 or proxy_probe["audio_stream_count"] != 1:
+        _fail("proxy_not_mobile", "review proxy must contain one video and one audio stream")
     proxy_contract_info = canonical_proxy_stream_info({
         "format": {
             "format_name": proxy_probe["format_name"],
@@ -1246,15 +1263,12 @@ def _verify_reel_candidate(
                 "pix_fmt": proxy_probe["pix_fmt"],
                 "width": proxy_probe["width"],
                 "height": proxy_probe["height"],
-            }
-            for _ in range(proxy_probe["video_stream_count"])
-        ] + [
+            },
             {
                 "codec_type": "audio",
                 "codec_name": proxy_probe["audio_codec"],
                 "bit_rate": proxy_probe["audio_bit_rate"],
             }
-            for _ in range(proxy_probe["audio_stream_count"])
         ],
     })
     if proxy_contract_info is None:
@@ -1357,7 +1371,7 @@ def _verify_reel_candidate(
         )
     except ValueError as error:
         raise ReelReleaseGateError("qc_binding_mismatch", str(error)) from error
-    if not canonical_release_authority_matches(
+    if not isinstance(qc_release_authority, dict) or not canonical_release_authority_matches(
         qc_release_authority,
         episode=episode,
         theme=qc_theme,

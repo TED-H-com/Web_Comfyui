@@ -299,7 +299,7 @@ builtins.__import__ = guarded
 builtins.open = lambda *a, **k: (_ for _ in ()).throw(AssertionError('unexpected file read'))
 assert len(recipe_catalog()['templates']) == 31
 '''
-    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, '-c', code], check=False, timeout=180, cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 

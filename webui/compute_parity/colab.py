@@ -1,7 +1,7 @@
 """Native graphs use ColabService's OAuth, journal, lease, watchdog and cleanup."""
 import base64
 from pathlib import Path
-from .contracts import compile_request, validate_bundle, voice_gate, fail
+from .contracts import validate_bundle, voice_gate, fail
 from .adapters import owned_inputs
 
 def submit_native(service, owner, body, bundle, *, voice_consent=False):
@@ -9,7 +9,6 @@ def submit_native(service, owner, body, bundle, *, voice_consent=False):
     validate_bundle(bundle); voice_gate(bundle,'colab',voice_consent)
     if body.get('gpu') not in {'A100','H100','G4'}:fail('gpu_required','P1 原生圖使用 A100／H100／G4；不允許縮小畫布或幀數避開記憶體不足')
     service.account(owner,body['account_id'])
-    service.claim_request(owner,body['request_id'])
     spec={'type':'tts' if bundle['feature'] in {'voice-speak','voxcpm-tts'} else 'video', 'engine':'castle_native_p1',
           'bundle':bundle,'voice_consent':voice_consent}
     try:
@@ -36,7 +35,13 @@ class ColabNative:
               'quote_amount':(quote or {}).get('amount',0),'files':[{'name':Path(i['name']).name,'data':base64.b64encode(files[i['slot']]).decode()} for i in bundle['inputs']]}
         ident=digest({'bundle':bundle['bundle_sha256'],'body':body,'consent':voice_consent})
         self.service.account(owner,account_id)
-        if self.journal.get(owner,request_id) is None:self.service.claim_request(owner,request_id)
+        if self.journal.get(owner,request_id) is None:
+            from colab_runner_pins import require_match
+            require_match([bundle])
+            sessions=self.service.sessions
+            if not any(s['phase']!='closed' for s in sessions.rows(owner)):
+                require_match(sessions.approved_catalog_bundles())
+            self.service.claim_request(owner,request_id)
         job,new=self.journal.reserve(owner,request_id,'colab',account_id,bundle['case_id'],ident,quote,cap)
         if not new:return None
         self.journal.update(owner,request_id,state='submission_uncertain')

@@ -8,6 +8,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('wav2lip_patch', ROOT / 'scripts/patch_wav2lip.py')
+if spec is None or spec.loader is None:
+    raise ImportError("Cannot load fixture module for test_wav2lip_patch")
 patch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(patch)
 

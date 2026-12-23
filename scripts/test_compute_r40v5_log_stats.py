@@ -1,5 +1,5 @@
 import pytest
-from review_r38_fixture import rig
+from review_r38_fixture import rig as rig
 
 @pytest.mark.parametrize('stats,expected',[
  ({'log_bytes':987654321,'previous_log_bytes':876543219},True),
@@ -62,3 +62,23 @@ def test_reused_kernel_discards_previous_stats_when_lstat_fails(rig,tmp_path,mon
   return original(path,*a,**k)
  monkeypatch.setattr(type(log),'lstat',blocked)
  assert 'log_stats' not in run()
+
+
+@pytest.mark.parametrize("logger_broken", [False, True])
+def test_failed_private_diagnostics_cannot_prevent_gpu_release(monkeypatch, caplog, logger_broken):
+    from unittest.mock import Mock
+    import colab_service as cs
+
+    service = object.__new__(cs.ColabService)
+    service._exec = Mock(side_effect=OSError("private diagnostic"))
+    service._call = Mock(side_effect=RuntimeError("release boundary"))
+    state = {"id": "fixture", "runtime_id": "lease", "native_parity": True,
+             "phase": "cleanup_pending", "manifest_sha256": "a" * 64}
+    if logger_broken:
+        monkeypatch.setattr(cs.logger, "warning", Mock(side_effect=BrokenPipeError))
+    with pytest.raises(RuntimeError, match="release boundary"):
+        service._cleanup(state)
+    assert service._call.call_count == 1 and service._call.call_args.args[1] == "runtime_stop"
+    assert "private diagnostic" not in caplog.text
+    if not logger_broken:
+        assert "Continuing GPU release" in caplog.text

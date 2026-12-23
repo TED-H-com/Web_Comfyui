@@ -15,10 +15,12 @@ import time
 import urllib.request
 import urllib.error
 import zipfile
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .native_contracts import canonical, compile_request, dependency_probe
     from .native_schema import validate_native_manifest
-except ImportError:
+else:
     from native_contracts import canonical, compile_request, dependency_probe
     from native_schema import validate_native_manifest
 
@@ -80,7 +82,7 @@ def assemble_private_model(root,cache,item):
 def git_checkout(url,commit,path,run):
     if not path.exists():run(['git','clone','--no-checkout',url,str(path)])
     run(['git','-C',str(path),'checkout','--detach',commit])
-    actual=subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'],text=True).strip()
+    actual=subprocess.check_output(['git','-C',str(path),'rev-parse','HEAD'], timeout=30,text=True).strip()
     if actual!=commit:raise ValueError('Revision mismatch')
 
 def bootstrap(bundle,cache,run=subprocess.run,stage=lambda value:None):
@@ -192,7 +194,7 @@ def local_request(method,path,body=None):
         raise
 
 def output_check(path,contract):
-    metadata=json.loads(subprocess.check_output(['ffprobe','-v','quiet','-show_streams','-show_format','-of','json',str(path)]))
+    metadata=json.loads(subprocess.check_output(['ffprobe','-v','quiet','-show_streams','-show_format','-of','json',str(path)], timeout=120))
     duration=float(metadata['format']['duration'])
     if contract['kind']=='video':
         video=next(s for s in metadata['streams'] if s['codec_type']=='video')
@@ -224,7 +226,7 @@ def run_native(root,manifest_sha256):
     save('running')
     try:
         guard()
-        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'],text=True).strip()
+        gpu=subprocess.check_output(['nvidia-smi','--query-gpu=name,memory.total','--format=csv,noheader,nounits'], timeout=15,text=True).strip()
         if 'A100' not in gpu or int(gpu.rsplit(',',1)[1])<39000:raise RuntimeError('P1 requires A100 >=40 GB')
         cache=Path('/content/castle-parity-cache')/bundle['bundle_sha256']
         cache.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -272,7 +274,7 @@ def run_native(root,manifest_sha256):
                         current.update(node_id=message[1].get('node_id'),node_class=message[1].get('node_type'),error_code='node_execution_failed')
                 raise RuntimeError('Native graph failed; no fallback')
             if entry and entry.get('status',{}).get('completed'):break
-            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'],text=True).splitlines()[0]))
+            try:peak=max(peak,int(subprocess.check_output(['nvidia-smi','--query-gpu=memory.used','--format=csv,noheader,nounits'], timeout=15,text=True).splitlines()[0]))
             except (ValueError,subprocess.SubprocessError):pass
             time.sleep(1)
         artifacts=[]

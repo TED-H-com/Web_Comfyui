@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -8,7 +10,6 @@ import json
 import os
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 
 from .config import Settings, ensure_dirs, settings_from_env
 from .db import utc_ts
@@ -37,10 +38,15 @@ def _read_reservations(settings: Settings | None = None) -> list[dict]:
     settings = ensure_dirs(settings or settings_from_env())
     try:
         data = json.loads(settings.resource_reservations_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+    except FileNotFoundError:
         return []
     items = data.get("reservations") if isinstance(data, dict) else data
-    return [item for item in items if isinstance(item, dict)]
+    if not isinstance(items, list) or any(
+        not isinstance(item, dict) or not isinstance(item.get("resource_id"), str)
+        for item in items
+    ):
+        raise ValueError("Invalid resource reservation journal")
+    return items
 
 
 def _write_reservations(items: list[dict], settings: Settings | None = None) -> None:
@@ -49,8 +55,11 @@ def _write_reservations(items: list[dict], settings: Settings | None = None) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
     payload = {"reservations": items[-200:], "updated_at": utc_ts()}
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _ttl_seconds(value, default: int = 3600) -> int:

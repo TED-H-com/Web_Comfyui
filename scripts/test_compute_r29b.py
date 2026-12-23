@@ -4,8 +4,8 @@ import copy
 from types import SimpleNamespace as NS
 from urllib.parse import parse_qs, urlsplit
 import pytest
-from test_compute_parity_p1 import bundle, no_network, seal, oid, schema, files, FakeTransport
-from compute_parity.contracts import compile_request, dependency_probe, ParityError
+from test_compute_parity_p1 import bundle as bundle, no_network as no_network, seal, oid, schema, files, FakeTransport
+from compute_parity.contracts import compile_request, dependency_probe
 from compute_parity.hosted_readiness import refresh, PUBLIC_MD5
 from compute_parity.readiness import dependencies_usable, entries
 from compute_parity.hosted_estimates import estimate, MEASUREMENTS
@@ -201,3 +201,30 @@ def test_router_never_echoes_unreviewed_alias_fields():
     assert 'private_provider_field' not in str(r)
     value['model_aliases'][0]['target_name']='not-reviewed'
     with pytest.raises(ComputeUncertain):_public_receipt(value)
+
+
+@pytest.mark.parametrize('payload', [None, [], {'assets': None}, {'assets': [None]}, {'assets': [{}]}])
+def test_invalid_inventory_never_admits_a_model(alias_bundle, payload):
+    from compute_parity.cloud_inventory import private_aliases
+    plan = compile_request(alias_bundle, 'comfy_cloud', request_id=oid())
+    allowed, records = private_aliases(
+        alias_bundle, plan['probe_graph'], NS(request=lambda *args: payload),
+    )
+    assert not allowed and records[0]['verification'] == 'missing_or_unverified'
+
+
+@pytest.mark.parametrize("bad", [None, [], "invalid", True, -1, 10**400, float("inf")])
+def test_workspace_counters_are_independent_and_never_imply_job_cost(bad):
+    from compute_parity.cloud_usage import observe
+
+    summary = {"balance": {"currency": "USD", "amount_cents": bad}, "spend_micros": 0}
+    transport = NS(request=lambda *args: {"summary": summary})
+    result = observe(transport)
+    assert result["workspace_spend_usd_micros"] == 0
+    assert result["status"] == "unavailable" and "balance_usd_cents" not in result
+    summary["balance"] = bad
+    assert observe(transport)["workspace_spend_usd_micros"] == 0
+    summary.update(balance={"currency": "USD", "amount_cents": 10}, spend_micros=bad)
+    result = observe(transport)
+    assert result["balance_usd_cents"] == 10
+    assert "workspace_spend_usd_micros" not in result and "actual_cost" not in result

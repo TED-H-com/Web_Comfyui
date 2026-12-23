@@ -117,7 +117,7 @@ def prepare_asset_handoff(
         raise TypeError("media handoff rights must be a mapping")
     planner_asset_id = _planner_asset_id(version_id)
     candidates = []
-    for profile in sorted(tuple(profiles), key=lambda item: item.key):
+    for profile in profiles:
         if not isinstance(profile, VariantProfile):
             raise TypeError("handoff profiles must contain VariantProfile values")
         if profile.visual_class.value != visual_class:
@@ -186,6 +186,7 @@ def prepare_asset_handoff(
                 })
             candidate["planner_request"] = planner_request
         candidates.append(candidate)
+    candidates.sort(key=lambda item: item["profile_key"])
     return {
         "schema_version": RESPONSE_VERSION,
         "ok": True,

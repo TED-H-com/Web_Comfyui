@@ -3,7 +3,6 @@
 Credentials are immutable vault versions; SQLite contains references only. The
 preferences database is the atomic boundary for selection, order and revisions.
 """
-from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -11,6 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
+import compute_preview
 from compute_preferences import ComputePreferences
 from compute_routing import ComputeRoutingError, TERMINAL
 from provider_fabric.credentials import ProviderCredentialVault
@@ -100,7 +100,9 @@ class ProviderConsole:
         return bool(row[0]) if row else self.user.get('role') == 'admin'
 
     def _legacy_path(self, provider):
-        return self.root / 'hosted-compute' / hashlib.sha256(self.owner.encode()).hexdigest() / provider / 'config.json'
+        from safe_paths import contained_path
+        self._provider(provider)
+        return Path(contained_path(self.root / 'hosted-compute', self.root / 'hosted-compute' / hashlib.sha256(self.owner.encode()).hexdigest() / provider / 'config.json'))
 
     def _raw(self, provider, db):
         row = db.execute('SELECT value FROM connections WHERE owner=? AND provider=?', (self.owner, provider)).fetchone()
@@ -240,7 +242,8 @@ class ProviderConsole:
             return [c['provider'] for c in self.snapshot(db)['connections'] if c['use_enabled']]
         def available(db):
             return [c['provider'] for c in self.snapshot(db)['connections'] if c['use_enabled'] and c['can_enable']]
-        return self.prefs.save(self.owner, body, feature_ids, available=available, enabled=enabled, local_allowed=self.local_allowed())
+        return self.prefs.save(self.owner, body, feature_ids, available=available, enabled=enabled, local_allowed=self.local_allowed(),
+            refuse=lambda feature, lane: bool(compute_preview.admin_reason(self.user, feature, lane)))
 
     def toggle(self, provider, body):
         self._provider(provider)

@@ -1,10 +1,9 @@
 """r39 T2/T3/T4/T5: mocked subprocess/network only; real parser/privacy boundaries."""
-import copy,hashlib,io,json,subprocess,tarfile
+import hashlib,io,json,subprocess,tarfile
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
 from scripts import colab_session_voice as v,colab_session_diagnostics as d
-from scripts.colab_remote import native_runner as runner
 ROOT=Path(__file__).resolve().parents[1]
 
 def registry():return json.loads(v.REGISTRY.read_text())

@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import NoReturn, Any, Iterable, Mapping, Sequence
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "webui"))
@@ -148,7 +148,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise DownloadError(code, message)
 
 
@@ -173,7 +173,6 @@ def _url_parts(raw: str) -> urllib.parse.SplitResult:
         _fail("url_invalid", "The source URL must be non-empty and contain no controls.")
     try:
         parts = urllib.parse.urlsplit(raw)
-        port = parts.port
     except ValueError as error:
         raise DownloadError("url_invalid", "The source URL is malformed.") from error
     if parts.username is not None or parts.password is not None or parts.fragment:
@@ -1117,7 +1116,7 @@ class RangeDownloader:
         self, stage: Path, validator: Validator
     ) -> list[dict[str, object]]:
         segments = segment_plan(self.spec)
-        results: list[dict[str, object]] = []
+        results: dict[int, dict[str, object]] = {}
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=min(self.spec.lanes, len(segments)),
             thread_name_prefix="h3-range",
@@ -1128,12 +1127,16 @@ class RangeDownloader:
             }
             try:
                 for future in concurrent.futures.as_completed(futures):
-                    results.append(future.result())
+                    result = future.result()
+                    index = futures[future].index
+                    if type(result.get("index")) is not int or result["index"] != index:
+                        _fail("segment_index_invalid", "A completed segment has the wrong index.")
+                    results[index] = result
             except BaseException:
                 for future in futures:
                     future.cancel()
                 raise
-        return sorted(results, key=lambda item: int(item["index"]))
+        return [results[segment.index] for segment in segments]
 
     def _assemble_candidate(self, stage: Path, validator: Validator) -> Path:
         candidate = stage / "candidate.part"

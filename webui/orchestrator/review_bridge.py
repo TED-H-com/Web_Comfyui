@@ -123,7 +123,7 @@ def normalize_reel_review_outbox_event(raw: dict) -> dict:
     } | {"release_binding_sha256"}
     if not isinstance(binding, dict) or set(binding) != expected_binding_keys:
         raise ReelReviewBridgeEventError("invalid media binding")
-    normalized_binding = {}
+    normalized_binding: dict[str, str | int] = {}
     release_roles = {}
     for role in RELEASE_BINDING_ROLES:
         artifact_id = binding.get(f"{role}_artifact_id")
@@ -159,8 +159,8 @@ def normalize_reel_review_outbox_event(raw: dict) -> dict:
         or reel_release_binding_sha256(release) != release_digest
         or reel_media_revision(
             reel_id,
-            normalized_binding["proxy_sha256"],
-            normalized_binding["cover_sha256"],
+            str(normalized_binding["proxy_sha256"]),
+            str(normalized_binding["cover_sha256"]),
         ) != media_revision
     ):
         raise ReelReviewBridgeEventError("invalid media binding")

@@ -296,12 +296,10 @@ def run(argv: Sequence[str] | None = None) -> int:
 
         root = _models_root(models_dir)
         if args.verify_only:
-            results = [
-                _verify(root / asset.destination, asset) for asset in selected
-            ]
+            verified = [_verify(root / asset.destination, asset) for asset in selected]
             report.update(
                 status="verified",
-                assets=results,
+                assets=verified,
                 hashes_verified=True,
             )
             print(json.dumps(report, ensure_ascii=False, sort_keys=True))

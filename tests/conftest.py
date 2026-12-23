@@ -27,21 +27,40 @@ class SyntheticServer(tuple):
 @pytest.fixture(scope="module")
 def test_server(tmp_path_factory, request):
     tmp_path = tmp_path_factory.mktemp("test_server")
+    registry_fixture = getattr(request, 'param', None) == 'local_registry_unavailable'
+
     class Comfy(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
         def do_GET(self):
             payload = {'system': {'comfyui_version': 'test'}, 'devices': []} if self.path == '/system_stats' else {}
             if self.path == '/queue': payload = {'queue_running': [], 'queue_pending': []}
             if self.path == '/object_info':
+                if registry_fixture and not (tmp_path / 'object-info-available').exists():
+                    self.send_error(503)
+                    return
                 payload = {}
             raw = json.dumps(payload).encode()
             self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
         def do_POST(self):
             if self.path == '/prompt':
+                if registry_fixture:
+                    (tmp_path / 'received-prompt').touch()
                 self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', '25'); self.end_headers(); self.wfile.write(b'{"prompt_id": "test-123"}')
                 return
             self.send_error(405)
-    comfy = ThreadingHTTPServer(('127.0.0.1', 0), Comfy)
+    launcher = ROOT / 'run.py'
+    first_image = None
+    handler = Comfy
+    if getattr(request, 'param', None) == 'local_first_image':
+        from fixtures.local_first_image import FirstImageComfy, MODEL_OPTIONS, write_fixture_asset
+
+        first_image = FirstImageComfy(tmp_path / 'comfy')
+        handler = first_image.handler()
+        launcher = ROOT / 'tests/fixtures/local_first_image.py'
+        for node, (_, name) in MODEL_OPTIONS.items():
+            if node != 'VAELoader':
+                write_fixture_asset(first_image.root, name)
+    comfy = ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=comfy.serve_forever, daemon=True).start()
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
@@ -71,7 +90,7 @@ def test_server(tmp_path_factory, request):
     process = None
     try:
         with (tmp_path / 'server.log').open('wb') as log:
-            process = subprocess.Popen([sys.executable, str(ROOT / 'run.py'), '--no-env'], cwd=ROOT, env=env, stdout=log, stderr=log)
+            process = subprocess.Popen([sys.executable, str(launcher), '--no-env'], cwd=ROOT, env=env, stdout=log, stderr=log)
             base = f'http://127.0.0.1:{port}'
             deadline = time.monotonic() + 12
             while True:
@@ -84,6 +103,9 @@ def test_server(tmp_path_factory, request):
                         raise AssertionError((tmp_path / 'server.log').read_text())
                     time.sleep(0.05)
             assert not status['configured']
+            if getattr(request, 'param', None) in {'first_launch_mobile', 'first_launch_desktop'}:
+                yield SyntheticServer(base, opener, None, tmp_path)
+                return
             body = json.dumps({'password': 'synthetic-boot-password'}).encode()
             opener.open(urllib.request.Request(base + '/api/auth/setup', data=body, headers={'Content-Type': 'application/json', 'Origin': base}))
 
@@ -94,7 +116,9 @@ def test_server(tmp_path_factory, request):
 
             cookie_header = cookies[0].split(';')[0]
 
-            yield SyntheticServer(base, opener, cookie_header, tmp_path)
+            fixture = SyntheticServer(base, opener, cookie_header, tmp_path)
+            fixture.first_image_comfy = first_image
+            yield fixture
     finally:
         if process is not None:
             process.terminate()

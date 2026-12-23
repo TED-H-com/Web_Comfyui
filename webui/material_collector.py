@@ -47,7 +47,11 @@ def fetch_public(url, limit=MAX_IMAGE):
         connection = http.client.HTTPConnection(parsed.hostname, port, timeout=25)
         # Pin the already-checked DNS answer, including across redirects.
         raw = socket.create_connection((address, port), timeout=25)
-        connection.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=parsed.hostname) if parsed.scheme == 'https' else raw
+        connection.sock = raw
+        if parsed.scheme == 'https':
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            connection.sock = context.wrap_socket(raw, server_hostname=parsed.hostname)
         try:
             connection.request('GET', urllib.parse.urlunsplit(('', '', parsed.path or '/', parsed.query, '')),
                                headers={'User-Agent': 'CastleMediaCollector/1.0', 'Accept-Encoding': 'identity'})
@@ -153,7 +157,7 @@ def collect_video(server, url, owner, purpose):
     folder.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, 'FB_CRAWL_DEST': str(folder), 'FB_CRAWL_MAX_BYTES': str(512 * 1024 * 1024)}
     env['PATH'] = str(Path(server._resolve_yt_dlp()).parent) + os.pathsep + env.get('PATH', '')
-    completed = subprocess.run([str(server.CRAWL_DIR / 'grab.sh'), url], cwd=server.CRAWL_DIR, env=env,
+    completed = subprocess.run([str(server.CRAWL_DIR / 'grab.sh'), url], check=False, cwd=server.CRAWL_DIR, env=env,
                                timeout=600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if completed.returncode:
         raise ValueError('影片採集失敗；若來源需要登入，請更新 castle_fb_crawl 的網站 cookies。')

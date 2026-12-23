@@ -12,7 +12,7 @@ import stat
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, TypeGuard
 from urllib.parse import urlsplit
 
 
@@ -33,7 +33,7 @@ class SecretKind(str, Enum):
     FILE = "file"
 
 
-def is_canonical_file_secret_locator(value: object) -> bool:
+def is_canonical_file_secret_locator(value: object) -> TypeGuard[str]:
     """Return whether ``value`` names one exact, non-aliased POSIX path.
 
     File references are durable account identity, not user-facing filenames.

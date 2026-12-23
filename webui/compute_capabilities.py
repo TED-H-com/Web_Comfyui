@@ -1,10 +1,11 @@
 """Source-backed coverage inventory. This is not a readiness or price quote."""
 from compute_adapters import SUPPORTED_FEATURES
+from compute_preview import admin_reason, description
 from compute_autoip import TEXT_FEATURES
 from compute_autoip_media import _OPERATIONS
 
 
-def capabilities(features, hosted_config, templates):
+def capabilities(features, hosted_config, templates, user=None):
     configured = {item['provider']: item for item in hosted_config.get('providers', [])}
     catalog = {item['feature_id'] for item in templates.get('templates', [])}
     unsupported = {item['feature_id']: item['reason'] for item in templates.get('unsupported', [])}
@@ -40,6 +41,10 @@ def capabilities(features, hosted_config, templates):
                     state, reason = 'unsupported', unsupported[feature_id]
                 else:
                     state, reason = 'unconfigured', '通用介面可匯入配方，但此功能尚無內建或已設定的遠端配方'
+            preview = description(feature_id, provider)
+            if preview:
+                extra.update(**preview, label='Colab [Preview]', auto_eligible=False,
+                    reasons=[admin_reason(user, feature_id, provider)] if admin_reason(user, feature_id, provider) else [])
             providers[provider] = {'status': state, 'reason': reason, **extra}
         result.append({'id': feature_id, 'title': feature.get('title', feature_id), 'providers': providers})
     return {'features': result, 'readiness_checked': False}

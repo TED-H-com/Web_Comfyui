@@ -124,7 +124,7 @@ def test_orchestrator_lookup_cannot_expand_to_other_workflows_or_replace_identit
     run_id = 'run_' + 'a' * 20
     for run in ({'id': run_id, 'workflow_type': 'unrelated', 'status': 'running'},
                 {'id': 'run_' + 'b' * 20, 'workflow_type': 'castle.voxcpm_tts', 'status': 'running'}):
-        web.s.castle_orchestrator = SimpleNamespace(get_run_api=lambda task: {'run': run},
+        web.s.castle_orchestrator = SimpleNamespace(get_run_api=lambda task, *, run=run: {'run': run},
             cancel_run_api=lambda *args: pytest.fail('invalid workflow must never be cancelled'))
         with pytest.raises(PermissionError):
             web.cancel_local(web.user['email'], run_id)

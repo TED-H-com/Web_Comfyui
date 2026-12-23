@@ -1,6 +1,6 @@
 """Synthetic loopback tests for downloader egress enforcement."""
 import http.server
-import io
+import ipaddress
 import re
 import select
 import socket
@@ -81,7 +81,7 @@ def test_address_allowed_checks_mapped_multicast_and_reserved():
                '224.0.0.1', '::1', '::ffff:127.0.0.1', 'fc00::1',
                '64:ff9b::7f00:1', '64:ff9b::a00:1', '64:ff9b::a9fe:a9fe',
                '::127.0.0.1', '::10.0.0.1',
-               '::ffff:0:7f00:1', '::ffff:0:808:808', 'ff02::1'):
+               '::ffff:0:7f00:1', 'ff02::1'):
         assert not egress_guard.address_allowed(ip), ip
     assert egress_guard.address_allowed('8.8.8.8')
     assert egress_guard.address_allowed('64:ff9b::808:808')
@@ -301,3 +301,59 @@ def test_fetch_conversion_suffix_stays_within_name_limit(tmp_path, monkeypatch):
     result = server.fetch_video_url('http://' + 'public.test/x', 'v' * 100, shared_cookies=True)
     assert result['filename'].endswith('_cv2.mp4')
     assert len(result['filename'].encode()) <= 200
+
+
+EMBEDDED_V4 = ('127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.0.1', '169.254.1.1', '169.254.169.254', '8.8.8.8')
+
+
+def embedded_address(form, ipv4):
+    packed = ipaddress.IPv4Address(ipv4).packed
+    if form == 'nat64-local-rfc6052':
+        return str(ipaddress.IPv6Address(ipaddress.IPv6Address('64:ff9b:1::').packed[:6] + packed[:2] + b'\x00' + packed[2:] + b'\x00' * 5))
+    return form + ipv4
+
+
+@pytest.mark.parametrize('form', ['64:ff9b::', '64:ff9b:1::', 'nat64-local-rfc6052', '::', '::ffff:0:', '::ffff:'])
+@pytest.mark.parametrize('ipv4', EMBEDDED_V4)
+def test_embedded_ipv4_guard_policy(form, ipv4):
+    assert egress_guard.address_allowed(embedded_address(form, ipv4)) == (ipv4 == '8.8.8.8')
+
+
+@pytest.mark.parametrize('ipv4', [item for item in EMBEDDED_V4 if item != '8.8.8.8'])
+def test_local_nat64_refuses_a_public_decoy_beside_a_private_embedding(ipv4):
+    public, private = ipaddress.IPv4Address('8.8.8.8').packed, ipaddress.IPv4Address(ipv4).packed
+    prefix = ipaddress.IPv6Address('64:ff9b:1::').packed[:6]
+    decoy_in_rfc_layout = ipaddress.IPv6Address(prefix + public[:2] + b'\x00' + public[2:] + b'\x00' + private)
+    decoy_in_low_bits = ipaddress.IPv6Address(prefix + private[:2] + b'\x00' + private[2:] + b'\x00' + public)
+    assert not egress_guard.address_allowed(str(decoy_in_rfc_layout))
+    assert not egress_guard.address_allowed(str(decoy_in_low_bits))
+    assert not egress_guard.address_allowed('64:ff9b:1::')
+
+
+@pytest.mark.parametrize('form', ['64:ff9b::', '64:ff9b:1::', 'nat64-local-rfc6052', '::', '::ffff:0:', '::ffff:'])
+@pytest.mark.parametrize('fetcher', ['video', 'hosted', 'collector', 'proxy'])
+def test_fetch_boundaries_refuse_embedded_private_without_connect(tmp_path, monkeypatch, form, fetcher):
+    answer = embedded_address(form, '169.254.169.254')
+    monkeypatch.setattr(socket, 'getaddrinfo', lambda host, port, **kw: address(answer, port))
+    attempts = []
+    def forbidden(*args, **kwargs):
+        attempts.append(args)
+        raise AssertionError('connection attempted')
+    monkeypatch.setattr(socket, 'create_connection', forbidden)
+    monkeypatch.setattr(server.subprocess, 'run', forbidden)
+    monkeypatch.setattr(server, '_resolve_yt_dlp', forbidden)
+    if fetcher == 'video':
+        with pytest.raises(ValueError, match='公開網址'):
+            server.fetch_video_url('https://media.example/clip', 'video', shared_cookies=False)
+    elif fetcher == 'hosted':
+        monkeypatch.setattr(socket, 'socket', forbidden)
+        with pytest.raises(hosted_compute_http.TransportError, match='non-public'):
+            hosted_compute_http.HTTPS().request('GET', 'https://media.example/clip')
+    elif fetcher == 'collector':
+        with pytest.raises(ValueError, match='公開網站'):
+            material_collector.fetch_public('https://media.example/clip')
+    else:
+        with egress_guard.GlobalOnlyProxy(resolver=socket.getaddrinfo, connect=forbidden) as proxy:
+            response = raw_request(proxy, b'GET http://media.example/ HTTP/1.1\r\nHost: media.example\r\n\r\n')
+            assert response.startswith(b'HTTP/1.1 403')
+    assert not attempts

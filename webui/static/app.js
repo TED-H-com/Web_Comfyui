@@ -7,6 +7,7 @@ let authStatus = { lane: "local", user: null, accessEmail: "", needsSetup: false
 let currentUser = null;
 let studios = [];
 let features = [];
+let studioRegistryUnavailable = false;
 let currentStudio = null;
 let currentFeatureId = null;
 let studioRouteProblem = "";
@@ -81,6 +82,8 @@ let terminalJobs = [];
 let queueTerminalJobs = [];
 const jobEvents = new Map();
 let queueEventSource = null;
+let monitorClient = "";
+let livePreview = null;
 let queueEventsWanted = false;
 let queueReconnectTimer = null;
 let queueSnapshotLoaded = false;
@@ -995,8 +998,9 @@ function runtimeGenerationErrorPresentation(message, type = "") {
 async function api(path, options = {}) {
   const session = captureSessionContext();
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}),
+      ...(path === "/api/generate" && monitorClient ? {"X-Castle-Monitor":monitorClient} : {}) },
   });
   assertSessionContext(session);
   let data = {};
@@ -1027,6 +1031,10 @@ function setServiceStatus(ok, text) {
   const pill = $("servicePill");
   if (!pill) return;
   if (window.WebComfyDocs) { pill.textContent = "互動說明"; pill.className = "service-pill shell-service-status"; return; }
+  if (ok && studioRegistryUnavailable) {
+    ok = false;
+    text = "創作工具暫時無法載入";
+  }
   pill.textContent = text || (ok ? "服務正常" : "服務連線異常");
   pill.className = `service-pill shell-service-status ${ok ? "ok" : "error"}`;
 }
@@ -1057,6 +1065,12 @@ function renderIdentityChip() {
   chip.setAttribute("aria-label", `帳號選單：${currentUser.displayName || currentUser.email || "使用者"}`);
 }
 
+function syncAppInert() {
+  const authVisible = !$("authGate").classList.contains("hidden");
+  const sheetVisible = document.body.classList.contains("sheet-open");
+  document.querySelector(".app")?.toggleAttribute("inert", authVisible || sheetVisible);
+}
+
 function showAuth(mode) {
   authMode = mode;
   const lane = authStatus.lane || "local";
@@ -1064,6 +1078,7 @@ function showAuth(mode) {
   const setupPassword = mode === "setup-password";
   const localSetup = mode === "setup";
   $("authGate").classList.remove("hidden");
+  syncAppInert();
   $("authPassword").value = "";
   $("authPasswordConfirm").value = "";
   $("authPassword").removeAttribute("aria-invalid");
@@ -1094,6 +1109,7 @@ function showAuth(mode) {
 
 function hideAuth() {
   $("authGate").classList.add("hidden");
+  syncAppInert();
   $("authMessage").textContent = "";
 }
 
@@ -1231,6 +1247,7 @@ function resetSessionUi(options = {}) {
   characterActions = [];
   studios = [];
   features = [];
+  studioRegistryUnavailable = false;
   currentStudio = null;
   currentFeatureId = null;
   studioRouteProblem = "";
@@ -1304,6 +1321,8 @@ function resetSessionUi(options = {}) {
   libraryPostsLoaded = false;
   libraryPostsError = "";
   jobEvents.clear();
+  monitorClient = "";
+  livePreview = null;
   trackedPromptId = "";
   submitInFlight = false;
   composerBinding = null;
@@ -1328,16 +1347,14 @@ function lockBodyScroll() {
   bodyScrollY = window.scrollY;
   document.body.style.top = `-${bodyScrollY}px`;
   document.body.classList.add("sheet-open");
-  const app = document.querySelector(".app");
-  if (app && "inert" in app) app.inert = true;
+  syncAppInert();
 }
 
 function unlockBodyScroll() {
   if (!document.body.classList.contains("sheet-open")) return;
   document.body.classList.remove("sheet-open");
   document.body.style.top = "";
-  const app = document.querySelector(".app");
-  if (app && "inert" in app) app.inert = false;
+  syncAppInert();
   window.scrollTo(0, bodyScrollY);
 }
 
@@ -1458,7 +1475,7 @@ function refreshAllData() {
   refreshHistory();
 }
 
-function renderAccountMenuContent({ managementOnly = false } = {}) {
+function renderAccountMenuContent({ managementOnly = false, opener } = {}) {
   const wrap = h("div", { class: "shell-menu-list" });
   if (!managementOnly) {
     wrap.appendChild(h("div", { class: "shell-identity-card" }, [
@@ -1470,7 +1487,7 @@ function renderAccountMenuContent({ managementOnly = false } = {}) {
       h("span", { text: "服務狀態" }),
       h("strong", { text: $("servicePill").textContent || "未知" }),
     ]));
-    if (window.ComputeSettings) wrap.appendChild(shellMenuButton("我的運算平台", () => openComputeSettings(window.matchMedia("(max-width: 767px)").matches ? $("moreMenuBtn") : $("managementMenuBtn"))));
+    if (window.ComputeSettings) wrap.appendChild(shellMenuButton("我的運算平台", () => openComputeSettings(opener)));
     wrap.appendChild(shellMenuButton("重新整理", refreshAllData));
     wrap.appendChild(shellMenuButton("角色創作資源中心", () => navigate({ view: "resources" })));
   }
@@ -1503,12 +1520,12 @@ function renderAccountMenuContent({ managementOnly = false } = {}) {
 }
 
 function openAccountMenu(opener, phone = false) {
-  openSheet({ id: "account", title: phone ? "更多" : "帳號", opener, content: renderAccountMenuContent(), className: phone ? "phone-sheet" : "identity-sheet" });
+  openSheet({ id: "account", title: phone ? "更多" : "帳號", opener, content: renderAccountMenuContent({ opener }), className: phone ? "phone-sheet" : "identity-sheet" });
 }
 
 function openManagementMenu(opener) {
   if (!isAdmin()) return;
-  openSheet({ id: "management", title: "管理", opener, content: renderAccountMenuContent({ managementOnly: true }), className: "identity-sheet" });
+  openSheet({ id: "management", title: "管理", opener, content: renderAccountMenuContent({ managementOnly: true, opener }), className: "identity-sheet" });
 }
 
 // ---- registry -------------------------------------------------------------
@@ -1520,6 +1537,7 @@ async function loadRegistry() {
     assertSessionContext(session);
     studios = data.studios || [];
     features = data.features || [];
+    studioRegistryUnavailable = false;
     const routedFeatureId = currentRoute.view === "studio" ? currentRoute.featureId : "";
     const waitingForCharacterContext = studioCharacterContextPending(currentRoute);
     if (!waitingForCharacterContext) {
@@ -1531,8 +1549,11 @@ async function loadRegistry() {
     showAlert("");
     setServiceStatus(true, "服務正常");
   } catch (error) {
-    if (isStaleSessionError(error)) return;
-    setServiceStatus(false, "服務連線異常");
+    if (isStaleSessionError(error) || !sessionContextIsCurrent(session)) return;
+    const newlyUnavailable = !studioRegistryUnavailable && !features.length;
+    studioRegistryUnavailable = !features.length;
+    setServiceStatus(false, studioRegistryUnavailable ? "創作工具暫時無法載入" : "服務連線異常");
+    if (newlyUnavailable && currentRoute.view === "studio") renderStage();
   }
 }
 
@@ -2117,9 +2138,14 @@ async function loadCharacters() {
   const renderAvailableCharacters = () => {
     if (!sessionContextIsCurrent(session)) return;
     activeCharacterId = routeCharacterContextId(currentRoute);
-    if (currentView === "studio") applyStudioRouteSelection();
+    // The standalone first-image form does not use character data. Keep
+    // its live inputs when either background character request settles.
+    const keepStandaloneImageForm = currentRoute.view === "studio"
+      && !activeCharacterId && currentFeatureId === "text2img"
+      && Boolean($("workspace").querySelector(".tool-view form.gen-form"));
+    if (currentView === "studio" && !keepStandaloneImageForm) applyStudioRouteSelection();
     renderSidebar();
-    if (["characters", "studio", "resources"].includes(currentView)) renderWorkspace();
+    if (!keepStandaloneImageForm && ["characters", "studio", "resources"].includes(currentView)) renderWorkspace();
   };
   const legacyTask = api("/api/characters").then((data) => {
     assertSessionContext(session);
@@ -7797,12 +7823,14 @@ const CHARACTER_MEDIA_TABS = [
 const CATALOGUE_FIELDS = { source: "來源", genre: "題材", scene: "場景", pose: "姿勢", level: "構圖層級", outfit: "服裝／造型", purpose: "用途", review: "審核狀態", collection: "系列" };
 const CATALOGUE_LABELS = { castle: "Castle 作品", scene: "場景產線", crawl: "影片採集", pictures: "圖片採集", approved: "已核准", staged: "待審", rejected: "已退件", retired: "已封存" };
 
+let catalogueLabelSequence = 0;
 function renderCatalogueExplorer(options = {}) {
   const session = captureSessionContext();
   const key = JSON.stringify([options.characterId || "", options.kind || "", Boolean(options.global)]);
   const state = catalogueViewState.get(key) || { filters: {}, q: "", order: "newest", character: options.characterId || "", kind: options.kind || "", data: null, offset: 0 };
   catalogueViewState.set(key, state);
   const wrap = h("section", { class: "panel catalogue-explorer" });
+  const labelScope = ++catalogueLabelSequence;
   const toolbar = h("div", { class: "catalogue-toolbar" });
   const search = h("input", { type: "search", value: state.q, placeholder: "搜尋名稱、標籤或場景", "aria-label": "搜尋素材" });
   const sort = h("select", { "aria-label": "排序" }, [["newest", "最新在前"], ["oldest", "最舊在前"], ["title", "名稱排序"]].map(([value, label]) => h("option", { value, text: label, selected: state.order === value ? "" : null })));
@@ -7851,10 +7879,12 @@ function renderCatalogueExplorer(options = {}) {
     items.forEach((item, index) => {
       const classification = item.classification || {};
       const media = item.kind === "audio" ? h("span", { class: "catalogue-audio", text: "聲音" }) : h("img", { src: item.thumbUrl || item.url, alt: "", loading: "lazy", decoding: "async", width: "480", height: "600" });
-      const card = h("button", { type: "button", class: "catalogue-card", "aria-label": `查看 ${item.title || item.filename}`, onclick: event => (itemRenderKind(item) === "image" ? openCatalogueLightbox : openCatalogueItem)(item, event.currentTarget, { items, index, onSelect: options.onSelect, onChanged: () => load() }) }, [
+      const labelId = `catalogue-title-${labelScope}-${index}`;
+      const card = h("button", { type: "button", class: "catalogue-card", "aria-labelledby": `${labelId}-action ${labelId}`, onclick: event => (itemRenderKind(item) === "image" ? openCatalogueLightbox : openCatalogueItem)(item, event.currentTarget, { items, index, onSelect: options.onSelect, onChanged: () => load() }) }, [
         h("span", { class: "catalogue-cover" }, [media, item.kind === "video" ? h("span", { class: "catalogue-media-label", text: "影片" }) : null]),
         h("span", { class: "catalogue-card-copy" }, [
-          h("strong", { text: item.title || item.filename }),
+          h("span", { id: `${labelId}-action`, class: "sr-only", text: "查看" }),
+          h("strong", { id: labelId, text: item.title || item.filename }),
           h("span", { text: [item.character && item.character.name, classification.scene, classification.pose].filter(Boolean).join(" · ") || "尚未分類" }),
           h("small", { text: [CATALOGUE_LABELS[classification.source] || classification.source, CATALOGUE_LABELS[classification.review] || classification.review, item.duplicateCount > 1 ? `${item.duplicateCount} 份相同檔案` : ""].filter(Boolean).join(" · ") }),
         ]),
@@ -8449,6 +8479,23 @@ function renderStage() {
   const ws = beginWorkspaceRender();
   resetGetters();
   const feature = currentFeature();
+  if (!feature && studioRegistryUnavailable) {
+    ws.appendChild(h("section", { class: "panel" }, [
+      h("div", { class: "empty", role: "status", text: "創作工具暫時無法載入。確認本機 ComfyUI 已啟動後，重新檢查。" }),
+      h("button", {
+        class: "primary",
+        type: "button",
+        text: "重新檢查",
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try { await loadRegistry(); }
+          finally { button.disabled = false; }
+        },
+      }),
+    ]));
+    return;
+  }
   if (!feature) {
     const character = activeCharacter();
     const contextualCharacterId = currentRoute.view === "studio" ? String(currentRoute.characterId || "") : "";
@@ -8571,6 +8618,8 @@ function computeUploadMetadata(feature, capability, state = {}) {
   return files;
 }
 
+const computePhrase=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+
 function computeActionReason(form, action, state, feature) {
   const compute = window.ComputePlacement?.getState(form);
   const inputReason = reasonForAction(action.id, state, feature, Boolean(compute));
@@ -8597,12 +8646,33 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
     const missingTheme = bound && allowedOptionValues(bound, "wardrobeTheme") !== null && !String(settings.wardrobeTheme || fieldGetters.wardrobeTheme?.() || "").trim();
     const missingScene = bound && allowedOptionValues(bound, "sceneTheme") !== null && !String(settings.sceneTheme || fieldGetters.sceneTheme?.() || "").trim();
     const customReady = typeof form.computeValidate === "function" ? form.computeValidate() : true;
-    const reason = missing ? `請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
+    const reason = missing ? computePhrase`請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
       : missingTheme ? "請先選擇角色造型" : missingScene ? "請先選擇動漫場景" : !customReady ? "請完成必要輸入" : "";
     btn.disabled = !placement.eligible || Boolean(reason);
     btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? (target.kind === "audio" ? "生成語音" : "開始生成") : "請選擇可用的執行方式");
   };
   form.computeSync = sync;
+  let prerequisiteTurn = 0;
+  form.addEventListener("compute-recheck", async () => {
+    const turn = ++prerequisiteTurn, session = captureSessionContext(), target = currentFeature();
+    try {
+      const data = await api("/api/features");
+      if (!form.isConnected || turn !== prerequisiteTurn || !sessionContextIsCurrent(session) || currentFeature().id !== target.id) return;
+      const latest = (data.features || []).find(item => item.id === target.id);
+      if (!latest) return;
+      const scroll = [];
+      for (let node = form; node; node = node.parentElement) scroll.push([node, node.scrollTop, node.scrollLeft]);
+      const previous = form.querySelector('[data-prerequisite-feature]');
+      if (featureReadyForContext(latest)) previous?.remove();
+      else {
+        const submit = form.querySelector('button[type="submit"]');
+        if (previous) previous.replaceWith(renderMissing(latest));
+        else if (submit) submit.before(renderMissing(latest));
+      }
+      form.getBoundingClientRect();
+      for (const [node, top, left] of scroll) { node.scrollTop = top; node.scrollLeft = left; }
+    } catch (_) { /* Keep the last local warning when its status cannot be read. */ }
+  });
   window.ComputePlacement.mount(form, feature, {api, getRequest: request, onOpenSettings: opener => openComputeSettings(opener, "preferences"), onAvailability: value => {
     if (onAvailability) onAvailability(value);
     else sync();
@@ -10410,17 +10480,23 @@ async function assistImageReferences(kind) {
 
 // ---- gated / storage / missing panels -------------------------------------
 function renderMissing(feature) {
-  const box = h("div", { class: "missing-box" });
+  const box = h("div", { class: "missing-box", dataset: { prerequisiteFeature: feature.id } });
   const reason = featureUnavailableReason(feature);
   const missingNodes = featureMissingNodesForContext(feature);
   if (feature.runtimeReason || feature.genericRuntimeReason || (feature.operatorOnly && !isOperator())) {
     box.appendChild(h("div", { text: reason }));
   }
   if (feature.missingModels && feature.missingModels.length) {
-    box.appendChild(h("div", { text: "缺少模型：" + feature.missingModels.join("、") }));
+    box.appendChild(h("div", {}, [
+      h("span", { dataset: { i18nZh: "缺少模型：", i18nEn: "Missing models: " }, text: "缺少模型：" }),
+      h("span", { dataset: { i18nIgnore: "" }, text: feature.missingModels.join("、") }),
+    ]));
   }
   if (missingNodes.length) {
-    box.appendChild(h("div", { text: "缺少節點：" + missingNodes.join("、") }));
+    box.appendChild(h("div", {}, [
+      h("span", { dataset: { i18nZh: "缺少節點：", i18nEn: "Missing nodes: " }, text: "缺少節點：" }),
+      h("span", { dataset: { i18nIgnore: "" }, text: missingNodes.join("、") }),
+    ]));
   }
   return box;
 }
@@ -13607,22 +13683,29 @@ function annotateServerJob(job) {
   };
 }
 
-function terminalTaskRows() {
-  const cutoff = Date.now() - ACTIVE_JOB_ERROR_TTL_MS;
+function selectTerminalTaskRows(history, queue, errors, annotate, cutoff) {
   const rows = new Map();
-  for (const job of [...terminalJobs, ...queueTerminalJobs]) {
-    const row = annotateServerJob(job);
+  function remember(candidate) {
+    const row = annotate(candidate);
     const timestamp = taskTimestampMs(row);
-    if (!job.promptId || !timestamp || timestamp < cutoff) continue;
-    rows.set(job.promptId, row);
+    if (candidate.promptId && timestamp && timestamp >= cutoff) {
+      rows.set(candidate.promptId, { row, timestamp });
+    }
   }
-  for (const error of queueRecentErrors) {
-    const row = annotateServerJob({ ...rows.get(error.promptId), ...error, state: "error" });
-    const timestamp = taskTimestampMs(row);
-    if (!error.promptId || !timestamp || timestamp < cutoff) continue;
-    rows.set(error.promptId, row);
+  for (const job of history) remember(job);
+  for (const job of queue) remember(job);
+  for (const error of errors) {
+    remember({ ...rows.get(error.promptId)?.row, ...error, state: "error" });
   }
-  return Array.from(rows.values()).sort((a, b) => taskTimestampMs(b) - taskTimestampMs(a)).slice(0, 20);
+  return Array.from(rows.values())
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 20)
+    .map((entry) => entry.row);
+}
+
+function terminalTaskRows() {
+  return selectTerminalTaskRows(terminalJobs, queueTerminalJobs, queueRecentErrors,
+    annotateServerJob, Date.now() - ACTIVE_JOB_ERROR_TTL_MS);
 }
 
 function taskTitle(job) {
@@ -13668,6 +13751,8 @@ function renderConsumerTaskRow(serverJob, terminal = false) {
   });
   return h("article", { class: `consumer-task-row ${job.state || "pending"}`, dataset: { promptId: job.promptId, terminal: terminal ? "true" : "false" } }, [
     h("div", { class: "consumer-task-main" }, [
+      !terminal && livePreview?.promptId === job.promptId
+        ? h("img", {src:livePreview.url, alt:"生成預覽", width:"96", style:"max-width:100%;height:auto"}) : null,
       title,
       h("div", { class: "consumer-task-meta" }, [
         h("span", { class: `consumer-task-state ${job.state || "pending"}`, text: taskStateLabel(job) }),
@@ -13706,8 +13791,10 @@ function markMountedTerminalsSeen(dialog) {
 }
 
 function renderTaskTrayContent() {
-  const activeRows = queueJobs.map(annotateServerJob);
   const terminals = terminalTaskRows();
+  // History can report completion before the queue snapshot has caught up.
+  const completedIds = new Set(terminals.filter((job) => job.state === "completed").map((job) => job.promptId));
+  const activeRows = queueJobs.filter((job) => !completedIds.has(job.promptId)).map(annotateServerJob);
   const wrap = h("div", { class: "consumer-task-tray" });
   if ($("servicePill").classList.contains("error")) {
     wrap.appendChild(h("div", { class: "task-recovery" }, [
@@ -13789,9 +13876,11 @@ function refreshOpenTaskTray() {
   const current = body.firstElementChild;
   const oldRows = current ? Array.from(current.querySelectorAll(".consumer-task-row")) : [];
   const nextRows = Array.from(content.querySelectorAll(".consumer-task-row"));
-  const oldIds = oldRows.map((row) => row.dataset.promptId).join("\n");
-  const nextIds = nextRows.map((row) => row.dataset.promptId).join("\n");
-  if (current && oldIds === nextIds) {
+  const sameSections = oldRows.length === nextRows.length && oldRows.every((row, index) =>
+    row.dataset.promptId === nextRows[index].dataset.promptId
+      && row.dataset.terminal === nextRows[index].dataset.terminal
+  );
+  if (current && sameSections) {
     oldRows.forEach((row, index) => row.parentElement.replaceChild(nextRows[index], row));
     const oldScope = current.querySelector(".task-scope");
     const nextScope = content.querySelector(".task-scope");
@@ -14139,9 +14228,22 @@ function startQueueEvents() {
   }
   if (queueEventSource) return;
   queueEventSource = new EventSource("/api/events");
+  const stream = queueEventSource;
   queueEventSource.onmessage = (event) => {
+    if (stream !== queueEventSource) return;
     try {
       const message = JSON.parse(event.data);
+      if (message.type === "castle_connected") {
+        monitorClient = message.data.client_id;
+        return;
+      }
+      if (message.type === "castle_preview") {
+        const data = message.data;
+        if (!/^data:image\/(png|jpeg);base64,/.test(data.url)) return;
+        livePreview = {promptId:data.prompt_id, url:data.url};
+        refreshOpenTaskTray();
+        return;
+      }
       updateJobEvent(message);
       renderQueuePanel();
       refreshOpenTaskTray();
@@ -14150,6 +14252,9 @@ function startQueueEvents() {
     }
   };
   queueEventSource.onerror = () => {
+    if (stream !== queueEventSource) return;
+    monitorClient = "";
+    livePreview = null;
     if (queueEventSource) {
       queueEventSource.close();
       queueEventSource = null;
@@ -14164,6 +14269,8 @@ function startQueueEvents() {
 }
 
 function pauseQueueEventsForHiddenPage() {
+  monitorClient = "";
+  livePreview = null;
   if (queueReconnectTimer) {
     clearTimeout(queueReconnectTimer);
     queueReconnectTimer = null;
@@ -14254,16 +14361,20 @@ async function refreshHistory(options = {}) {
     queueRecentErrors = Array.from(errors.values()).filter((item) => item && item.promptId);
     historySnapshotLoaded = true;
     snapshotCompleted = true;
+    const nextFingerprint = historyFingerprint(nextItems);
+    const unchanged = options.auto && nextFingerprint === lastHistoryFingerprint;
+    if (!unchanged) {
+      historyItems = nextItems;
+      lastHistoryFingerprint = nextFingerprint;
+    }
+    // Completed task controls depend on the matching image in this snapshot.
     renderTaskChip();
     refreshOpenTaskTray();
-    const nextFingerprint = historyFingerprint(nextItems);
-    if (options.auto && nextFingerprint === lastHistoryFingerprint) {
+    if (unchanged) {
       if (!hadHistorySnapshot) paintHistory();
       syncTrackedGenerationFromServer();
       return;
     }
-    historyItems = nextItems;
-    lastHistoryFingerprint = nextFingerprint;
     await reconcileChainedJobs();
     assertSessionContext(session);
     reconcileActiveJobs();
@@ -14447,6 +14558,7 @@ function setupChromeMeasurements() {
 }
 
 function boot() {
+  syncAppInert();
   const callbackUrl = new URL(window.location.href);
   if (callbackUrl.searchParams.has("google_drive")) {
     const result = callbackUrl.searchParams.get("google_drive");

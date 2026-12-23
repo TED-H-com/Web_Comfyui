@@ -1,10 +1,10 @@
 """R29 regressions with fake actors, providers, media and clocks; no network."""
 from pathlib import Path
 from types import SimpleNamespace as NS
-import contextlib,copy,json,sys,uuid
+import contextlib,copy,json,sys
 import pytest
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'webui')]
-from test_compute_parity_p1 import bundle,files,FakeTransport,oid,no_network
+from test_compute_parity_p1 import bundle as bundle,files,FakeTransport,oid,no_network as no_network
 from compute_parity.contracts import ParityError,digest,compile_request
 from compute_parity.journal import Journal
 from compute_parity.materials import Materials
@@ -12,7 +12,6 @@ from compute_parity.local import LocalBaseline
 from compute_parity.adapters import AutoIPPublic
 from compute_parity.readiness import usable,dependencies_usable
 from compute_routing import ComputeRejected
-import server
 
 
 def test_clipmode_catalog_owner_split(tmp_path):
@@ -289,3 +288,55 @@ def test_cloud_import_changes_readiness_but_keeps_provisional_label(tmp_path,mon
     assert not refresh(c,b,'comfy_cloud')['can_enable']
     imported[0]=True;result=refresh(c,b,'comfy_cloud',{'comfy_cloud_credits':10})
     assert result['can_enable'] and result['ready'] and 'hash 未驗' in result['verification_note']
+
+
+def test_balance_worker_releases_slot_and_skips_idle(tmp_path, monkeypatch):
+    from compute_parity import lifecycle
+    import threading
+    from unittest.mock import Mock
+
+    owner = "observer"
+    console = NS(owner=owner, test=Mock())
+    journal = Journal(tmp_path / "monitor.sqlite3")
+    key = (str(journal.path), owner)
+    thread = Mock()
+    monkeypatch.setattr(lifecycle, "threading", NS(Thread=thread, Event=threading.Event))
+    lifecycle.start_monitor(console, journal)
+    thread.assert_not_called()
+    rid = oid()
+    journal.reserve(owner, rid, "runninghub", "account", "case", "id", {"unit": "POINT", "amount": 10})
+    journal.update(owner, rid, state="completed", lifecycle_monitor={"state": "pending"})
+    thread.return_value.start.side_effect = RuntimeError("thread unavailable")
+    with pytest.raises(RuntimeError, match="thread unavailable"):
+        lifecycle.start_monitor(console, journal)
+    assert key not in lifecycle._workers
+    thread.return_value.start.side_effect = None
+    lifecycle.start_monitor(console, journal)
+    lifecycle.start_monitor(console, journal)
+    assert thread.call_count == 2
+    journal.update(owner, rid, lifecycle_monitor={"state": "verified"})
+    thread.call_args.kwargs["target"]()
+    assert key not in lifecycle._workers
+    console.test.assert_not_called()
+
+
+def test_calibration_selection_rejects_invalid_catalog_paths_and_links(tmp_path, monkeypatch):
+    root = tmp_path / "calibration"
+    root.mkdir()
+    row = {"case_id": "mine", "owner": "viewer", "character_id": "owned",
+           "label": "Test", "feature": "dance", "ready": True, "reason": ""}
+    catalog = root / "catalog.json"
+    materials = Materials(NS(owner="viewer"), root)
+    monkeypatch.setattr(materials, "authorize", lambda *args: True)
+    for invalid in [None, [], {"cases": None}]:
+        catalog.write_text(json.dumps(invalid))
+        assert materials.choices("dance") == []
+    catalog.write_text(json.dumps({"cases": [None, {}, dict(row, ready="false"),
+                                           dict(row, case_id="../outside"), row]}))
+    assert [item["case_id"] for item in materials.choices("dance")] == ["mine"]
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    (root / "mine.json").symlink_to(outside)
+    for name in ["mine", "../outside"]:
+        with pytest.raises(ParityError):
+            materials.bundle("viewer", {"parity_case_id": name, "featureId": "dance"})

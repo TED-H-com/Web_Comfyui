@@ -1,7 +1,4 @@
 """Synthetic lifecycle transport/concurrency tests; never touch a real service."""
-import ast
-from contextlib import contextmanager
-import importlib.util
 import json
 import multiprocessing
 from pathlib import Path

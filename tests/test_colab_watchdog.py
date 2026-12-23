@@ -13,6 +13,8 @@ import pytest
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts" / "colab_watchdog.py"
 SPEC = importlib.util.spec_from_file_location("colab_watchdog_tested", SOURCE)
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Cannot load fixture module for test_colab_watchdog")
 watchdog = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(watchdog)
 SHA = "a" * 64

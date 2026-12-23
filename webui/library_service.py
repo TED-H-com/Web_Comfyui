@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import queue
 import shutil
 import subprocess
 import tempfile
@@ -14,10 +16,11 @@ from pathlib import Path
 
 from library_catalog import FACETS, LibraryCatalog, file_signature
 
-_stores = {}
+_stores: dict[tuple, LibraryCatalog] = {}
 _lock = threading.Lock()
 _thumb_slots = threading.Semaphore(3)
 _worker_started = False
+_recent_outputs: queue.Queue[tuple[Path, str, str]] = queue.Queue(maxsize=128)
 
 
 def catalog_path():
@@ -209,12 +212,56 @@ def import_input(server, user, fid, slot):
             'libraryId': fid}
 
 
+def schedule_output_index(path, prompt_id, owner):
+    if not _worker_started or not prompt_id or not owner:
+        return
+    try:
+        _recent_outputs.put_nowait((path, prompt_id, owner))
+    except queue.Full:
+        # The normal periodic reconciliation will find remaining files.
+        pass
+
+
+def index_recent_output(server, store, entry):
+    path, prompt_id, owner = entry
+    root, relative = store.locate(path)
+    if root != 'output':
+        return
+    metadata, actual_owner = source_metadata(server, root, path, relative)
+    if (actual_owner == owner
+            and str((metadata.get('history') or {}).get('promptId') or '') == prompt_id):
+        store.upsert(root, relative, metadata, owner)
+
+
+def _index_receipts(server, store, items, receipts):
+    skipped = 0
+    for item in items:
+        try:
+            if not isinstance(item, dict):
+                skipped += 1
+                continue
+            if item.get('type') != 'output' or not item.get('provenanceTrusted'):
+                continue
+            relative = '/'.join(filter(None, (item.get('subfolder'), item.get('filename'))))
+            version = json.dumps(item, sort_keys=True)
+            if receipts.get(relative) == version:
+                continue
+            path = store.path('output', relative)
+            metadata, owner = source_metadata(server, 'output', path, relative)
+            if owner:
+                store.upsert('output', relative, metadata, owner)
+                receipts[relative] = version
+        except (OSError, ValueError, TypeError, KeyError):
+            skipped += 1
+    if len(receipts) > 2000:
+        receipts.clear()
+    if skipped:
+        logging.getLogger(__name__).warning("Skipped %d invalid or unavailable output receipts", skipped)
+
+
 def start_indexer(server):
     global _worker_started
-    with _lock:
-        if _worker_started:
-            return
-        _worker_started = True
+
     def work():
         receipts = {}
         while True:
@@ -224,26 +271,28 @@ def start_indexer(server):
                     # Persist real generation receipts while jobs are still in ComfyUI
                     # history, independently of which page the user has open.
                     items = server.output_images(server.request_json('/history?max_items=500'), server.load_hidden(), server.load_job_index())
-                    for item in items:
-                        if item.get('type') != 'output' or not item.get('provenanceTrusted'):
-                            continue
-                        relative = '/'.join(filter(None, (item.get('subfolder'), item.get('filename'))))
-                        version = json.dumps(item, sort_keys=True)
-                        if receipts.get(relative) == version:
-                            continue
-                        path = store.path('output', relative)
-                        metadata, owner = source_metadata(server, 'output', path, relative)
-                        if owner:
-                            store.upsert('output', relative, metadata, owner)
-                            receipts[relative] = version
-                    if len(receipts) > 2000:
-                        receipts.clear()
+                    _index_receipts(server, store, items, receipts)
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).warning('Output history unavailable. Continuing local index.')
                 result = store.scan(lambda *args: source_metadata(server, *args))
                 result['hashes'] = store.index_content_hashes()
                 print(f'Library index: {result}', flush=True)
             except Exception as error:
                 print(f'Library index failed: {type(error).__name__}', flush=True)
-            time.sleep(60)
-    threading.Thread(target=work, name='library-index', daemon=True).start()
+            until = time.monotonic() + 60
+            while (remaining := until - time.monotonic()) > 0:
+                try:
+                    entry = _recent_outputs.get(timeout=remaining)
+                except queue.Empty:
+                    break
+                try:
+                    index_recent_output(server, catalog(server), entry)
+                except Exception as error:
+                    print(f'Library recent index failed: {type(error).__name__}', flush=True)
+                finally:
+                    _recent_outputs.task_done()
+    with _lock:
+        if _worker_started:
+            return
+        threading.Thread(target=work, name='library-index', daemon=True).start()
+        _worker_started = True

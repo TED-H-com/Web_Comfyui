@@ -1,6 +1,9 @@
 /* Multi-step creation uses durable server identities and verified outputs. */
 (() => {
   'use strict';
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+  const join=(values,separator)=>window.WebComfyEnglishPhrase?.join(values,separator)??values.join(separator);
+
   const lanes={local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub',auto:'自動安排'};
   const states={pending:'等待前一步',preparing:'準備素材',reserved:'已保留任務',dispatching:'正在提交',queued:'等待執行',running:'製作中',collecting:'整理成果中',completed:'已完成',blocked:'等待處理',failed:'執行失敗',rejected:'未通過檢查',closed_no_execution_evidence:'無執行證據，已結案',submission_uncertain:'提交待確認',cancelling:'正在停止',cancelled:'已停止'};
   const finished=new Set(['completed','cancelled']);
@@ -95,10 +98,10 @@
         controls.set(spec.id,input);fieldRows.set(spec.id,row);inputs.append(row);
       }
       for(const [index,step] of (current?.steps||[]).entries()){
-        const picker=el('select',{'aria-label':`${step.label||`步驟 ${index+1}`}執行位置`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
+        const picker=el('select',{'aria-label':ui`${step.label||ui`步驟 ${index+1}`}執行位置`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
         picker.value=Object.hasOwn(lanes,step.placement)?step.placement:preferredPlacement(step.feature_id);picker.addEventListener('change',conditionalFields);placements.set(step.id,picker);
         const dependencies=(step.depends_on||[]).map(id=>current.steps.find(item=>item.id===id)?.label||'前一步');
-        steps.append(el('li',{},[el('div',{},[el('strong',{text:`${index+1}. ${step.label||'製作'}`}),el('p',{class:'compute-note',text:dependencies.length?`使用「${dependencies.join('、')}」的已完成成果。`:'使用本次輸入內容。'}),...(step.description?[el('p',{class:'compute-note',text:step.description})]:[])]),picker]));
+        steps.append(el('li',{},[el('div',{},[el('strong',{text:ui`${index+1}. ${step.label||'製作'}`}),el('p',{class:'compute-note',text:dependencies.length?ui`使用「${join(dependencies,'、')}」的已完成成果。`:'使用本次輸入內容。'}),...(step.description?[el('p',{class:'compute-note',text:step.description})]:[])]),picker]));
       }
       conditionalFields();lock();
     }
@@ -111,7 +114,7 @@
       else input=el('input',{type:spec.type==='slider'?'number':spec.type,min:spec.min,max:spec.max,step:spec.step??'any',maxlength:spec.maxLength||12000,placeholder:spec.placeholder});
       input.required=spec.required===true;
       if(spec.type==='checkbox')input.checked=spec.default===true;else if(spec.default!=null)input.value=String(spec.default);
-      const row=field(`${prefix} ${spec.label||spec.id}`,input);
+      const row=field(ui`${prefix} ${spec.label||spec.id}`,input);
       if(spec.description||spec.hint)row.append(el('span',{class:'compute-note',text:String(spec.description||spec.hint).slice(0,400)}));
       return {input,row,read:()=>spec.type==='checkbox'?input.checked:['number','slider'].includes(spec.type)?(input.value===''?undefined:Number(input.value)):['select','aspect'].includes(spec.type)?choices.find(item=>String(item.value)===input.value)?.value??input.value:input.value};
     }
@@ -120,15 +123,15 @@
       if(customSteps.length>=8){notice.textContent='每個自訂製作最多 8 步。';return;}
       const item={id:'step-'+(++stepSequence),fields:new Map(),slots:new Map(),feature:null,touched:false};
       item.root=el('section',{class:'compute-custom-step'});
-      item.featureChoice=el('select',{'aria-label':`步驟 ${customSteps.length+1} 功能`,required:true},[el('option',{value:'',text:'請選擇功能'}),...featureRegistry.map(feature=>el('option',{value:feature.id,text:feature.label||feature.id}))]);
-      item.placement=el('select',{'aria-label':`步驟 ${customSteps.length+1} 執行位置`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
+      item.featureChoice=el('select',{'aria-label':ui`步驟 ${customSteps.length+1} 功能`,required:true},[el('option',{value:'',text:'請選擇功能'}),...featureRegistry.map(feature=>el('option',{value:feature.id,text:feature.label||feature.id}))]);
+      item.placement=el('select',{'aria-label':ui`步驟 ${customSteps.length+1} 執行位置`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
       item.placement.value=preferredPlacement('');
       item.content=el('div',{class:'compute-custom-fields'});
       const remove=button('移除此步驟',()=>{if(customSteps.length===1)return;customSteps=customSteps.filter(step=>step!==item);item.root.remove();refreshCustomSources();});
-      item.root.append(el('div',{class:'compute-production-heading'},[el('strong',{text:`步驟 ${customSteps.length+1}`}),remove]),el('div',{class:'compute-custom-selectors'},[field('功能',item.featureChoice),field('執行位置',item.placement)]),item.content);
+      item.root.append(el('div',{class:'compute-production-heading'},[el('strong',{text:ui`步驟 ${customSteps.length+1}`}),remove]),el('div',{class:'compute-custom-selectors'},[field('功能',item.featureChoice),field('執行位置',item.placement)]),item.content);
       customSteps.push(item);const add=customHost.lastElementChild;
       if(add?.tagName==='BUTTON')customHost.insertBefore(item.root,add);else customHost.append(item.root);
-      item.featureChoice.setAttribute('aria-label',`步驟 ${customSteps.length} 功能`);item.placement.setAttribute('aria-label',`步驟 ${customSteps.length} 執行位置`);
+      item.featureChoice.setAttribute('aria-label',ui`步驟 ${customSteps.length} 功能`);item.placement.setAttribute('aria-label',ui`步驟 ${customSteps.length} 執行位置`);
       item.featureChoice.addEventListener('change',()=>renderCustomFeature(item));
       item.placement.addEventListener('change',()=>{item.touched=true;item.syncExtras?.();});
     }
@@ -143,21 +146,21 @@
       }
       if(advanced.children.length>1)item.content.append(advanced);
       for(const slot of item.feature.uploads||[]){
-        const source=el('select',{'aria-label':`${prefix} ${slot.label||slot.id}來源`});
-        const file=el('input',{type:'file',class:'compute-file-input',accept:slot.accept,'aria-label':`${prefix} ${slot.label||slot.id}檔案`});
+        const source=el('select',{'aria-label':ui`${prefix} ${slot.label||slot.id}來源`});
+        const file=el('input',{type:'file',class:'compute-file-input',accept:slot.accept,'aria-label':ui`${prefix} ${slot.label||slot.id}檔案`});
         const filename=el('span',{class:'compute-note',text:'尚未選取檔案'});
         file.addEventListener('change',()=>{filename.textContent=file.files[0]?.name||'尚未選取檔案';});
         const picker=el('div',{class:'compute-job-actions'},[file,button('選擇素材',()=>file.click()),filename]);
-        const expected=el('select',{'aria-label':`${prefix} ${slot.label||slot.id}成果類型`},[el('option',{value:'',text:'請確認上游成果類型'}),...(slot.media_kinds||[]).map(value=>el('option',{value,text:{image:'圖片',video:'影片',audio:'聲音'}[value]}))]);
+        const expected=el('select',{'aria-label':ui`${prefix} ${slot.label||slot.id}成果類型`},[el('option',{value:'',text:'請確認上游成果類型'}),...(slot.media_kinds||[]).map(value=>el('option',{value,text:{image:'圖片',video:'影片',audio:'聲音'}[value]}))]);
         const typeRow=field('上游成果類型（執行時驗證）',expected);
-        item.content.append(field(`${slot.label||slot.id}來源`,source),picker,typeRow);source.setAttribute('aria-label',`${prefix} ${slot.label||slot.id}來源`);expected.setAttribute('aria-label',`${prefix} ${slot.label||slot.id}成果類型`);
+        item.content.append(field(ui`${slot.label||slot.id}來源`,source),picker,typeRow);source.setAttribute('aria-label',ui`${prefix} ${slot.label||slot.id}來源`);expected.setAttribute('aria-label',ui`${prefix} ${slot.label||slot.id}成果類型`);
         const entry={spec:slot,source,file,picker,expected,typeRow};item.slots.set(slot.id,entry);
         source.addEventListener('change',()=>syncCustomSlot(item,entry));
       }
       const visual=el('select',{},[el('option',{value:'',text:'未指定'}),el('option',{value:'anime',text:'動漫'}),el('option',{value:'realistic',text:'寫實'})]);
-      const visualRow=field(`${prefix} 圖片類型`,visual);
+      const visualRow=field(ui`${prefix} 圖片類型`,visual);
       const seconds=el('input',{type:'number',min:2,max:15,step:1,value:8}),resolution=el('select',{},['480p','768p','2k'].map(value=>el('option',{value,text:value}))),aspect=el('select',{},['16:9','9:16'].map(value=>el('option',{value,text:value})));
-      const videoRow=el('div',{class:'compute-grid'},[field(`${prefix} AutoIP 秒數`,seconds),field(`${prefix} AutoIP 解析度`,resolution),field(`${prefix} AutoIP 比例`,aspect)]);
+      const videoRow=el('div',{class:'compute-grid'},[field(ui`${prefix} AutoIP 秒數`,seconds),field(ui`${prefix} AutoIP 解析度`,resolution),field(ui`${prefix} AutoIP 比例`,aspect)]);
       item.extras={visual,seconds,resolution,aspect,visualRow,videoRow};item.content.append(visualRow,videoRow);
       item.syncExtras=()=>{
         const cloud=['auto','autoip'].includes(item.placement.value),style=item.fields.get('visualStyle')?.read()||item.fields.get('visualClass')?.read();
@@ -173,12 +176,12 @@
     }
     function refreshCustomSources(){
       for(const [index,item] of customSteps.entries()){
-        item.root.querySelector('strong').textContent=`步驟 ${index+1}`;
-        item.featureChoice.setAttribute('aria-label',`步驟 ${index+1} 功能`);item.placement.setAttribute('aria-label',`步驟 ${index+1} 執行位置`);
+        item.root.querySelector('strong').textContent=ui`步驟 ${index+1}`;
+        item.featureChoice.setAttribute('aria-label',ui`步驟 ${index+1} 功能`);item.placement.setAttribute('aria-label',ui`步驟 ${index+1} 執行位置`);
         for(const entry of item.slots.values()){
           const selected=entry.source.value;
           const choices=customSteps.slice(0,index).filter(prior=>prior.feature&&(entry.spec.media_kinds||[]).length&&(!prior.feature.output_kind||(entry.spec.media_kinds||[]).includes(prior.feature.output_kind)));
-          entry.source.replaceChildren(el('option',{value:'',text:entry.spec.required?'請選擇素材來源':'不使用此素材'}),el('option',{value:'file',text:'選擇自己的檔案'}),...choices.map(prior=>el('option',{value:prior.id,text:`步驟 ${customSteps.indexOf(prior)+1} · ${prior.feature.label}第一份成果${prior.feature.output_kind?'':'（類型待確認）'}`})));
+          entry.source.replaceChildren(el('option',{value:'',text:entry.spec.required?'請選擇素材來源':'不使用此素材'}),el('option',{value:'file',text:'選擇自己的檔案'}),...choices.map(prior=>el('option',{value:prior.id,text:ui`步驟 ${customSteps.indexOf(prior)+1} · ${prior.feature.label}第一份成果${prior.feature.output_kind?'':'（類型待確認）'}`})));
           entry.source.value=[...entry.source.options].some(option=>option.value===selected)?selected:'';entry.source.required=entry.spec.required===true;
           syncCustomSlot(item,entry);
         }
@@ -222,7 +225,7 @@
     }
     function outputLinks(rows){
       return (Array.isArray(rows)?rows:[]).slice(0,20).flatMap((artifact,index)=>{
-        const href=safeUrl(artifact.url);return href?[el('a',{href,target:'_blank',rel:'noopener noreferrer',text:String(artifact.name||`成果 ${index+1}`).slice(0,120)})]:[];
+        const href=safeUrl(artifact.url);return href?[el('a',{href,target:'_blank',rel:'noopener noreferrer',text:String(artifact.name||ui`成果 ${index+1}`).slice(0,120)})]:[];
       });
     }
     function renderJobs(){
@@ -233,24 +236,24 @@
           actions.append(button('繼續',()=>mutate(item,'resume')),button('停止',()=>mutate(item,'cancel')));
         }
         const rows=item.steps.map((step,index)=>{
-          const label=String(step.label||({image:'圖片製作',video:'影片製作',voice:'語音製作',lipsync:'對嘴影片'}[step.id])||`步驟 ${index+1}`),outputs=step.artifacts?.length?step.artifacts:step.job?.artifacts;
+          const label=String(step.label||({image:'圖片製作',video:'影片製作',voice:'語音製作',lipsync:'對嘴影片'}[step.id])||ui`步驟 ${index+1}`),outputs=step.artifacts?.length?step.artifacts:step.job?.artifacts;
           const tools=el('div',{class:'compute-job-actions'},outputLinks(outputs));
           const key=item.pipeline_id+':'+step.id;
           if(['failed','rejected','closed_no_execution_evidence'].includes(step.state)&&!item.cancel_requested&&step.retry_allowed!==false){
-            const retryLane=el('select',{'aria-label':`${label}重試平台`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
+            const retryLane=el('select',{'aria-label':ui`${label}重試平台`},Object.entries(lanes).map(([value,text])=>el('option',{value,text})));
             retryLane.value=retryPlacements.get(key)||(Object.hasOwn(lanes,step.placement)?step.placement:'auto');
             retryLane.disabled=retryUnknown.has(key);retryLane.addEventListener('change',()=>retryPlacements.set(key,retryLane.value));
             const retry=button('重試失敗步驟',()=>mutate(item,'retry',step));retry.disabled=retryUnknown.has(key);
-            tools.append(field('重試平台',retryLane),retry);retryLane.setAttribute('aria-label',`${label}重試平台`);
+            tools.append(field('重試平台',retryLane),retry);retryLane.setAttribute('aria-label',ui`${label}重試平台`);
           }
           return el('li',{'data-pipeline-step':step.id},[
             el('div',{class:'compute-production-step-state'},[el('strong',{text:label}),el('span',{text:states[step.state]||'等待確認'})]),
-            el('p',{class:'compute-note',text:`${lanes[step.job?.lane]||lanes[step.placement]||'等待安排'}${step.depends_on?.length?' · 依前一步成果執行':''}`}),
+            el('p',{class:'compute-note',text:ui`${lanes[step.job?.lane]||lanes[step.placement]||'等待安排'}${step.depends_on?.length?' · 依前一步成果執行':''}`}),
             ...(retryUnknown.has(key)?[el('p',{class:'compute-note',text:'重試回應待確認，請更新紀錄。'})]:[]),tools,
           ]);
         });
         list.append(el('article',{class:'compute-production-job','data-pipeline-id':item.pipeline_id},[
-          el('div',{class:'compute-production-heading'},[el('strong',{text:states[item.state]}),el('span',{class:'compute-note',text:`${completed} / ${item.steps.length} 步已完成`})]),
+          el('div',{class:'compute-production-heading'},[el('strong',{text:states[item.state]}),el('span',{class:'compute-note',text:ui`${completed} / ${item.steps.length} 步已完成`})]),
           el('ol',{class:'compute-production-step-list'},rows),actions,
         ]));
       }

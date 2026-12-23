@@ -11,10 +11,12 @@ from __future__ import annotations
 import hashlib
 import json
 
-try:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from . import qwen_image21 as Q
     from . import minimax_h3_native as N
-except ImportError:
+else:
     import qwen_image21 as Q
     import minimax_h3_native as N
 

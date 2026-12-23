@@ -300,9 +300,13 @@ def _canonical_json(value: Any) -> str:
         raise ProviderServiceError("schema_invalid", "Request is not canonical JSON data.") from error
 
 
-def _schema_version(value: Mapping[str, Any]) -> None:
+def _supported_version(value: Mapping[str, Any]) -> bool:
     version = value.get("schema_version")
-    if not isinstance(version, int) or isinstance(version, bool) or version != SERVICE_SCHEMA_VERSION:
+    return type(version) is int and version == SERVICE_SCHEMA_VERSION
+
+
+def _schema_version(value: Mapping[str, Any]) -> None:
+    if not _supported_version(value):
         raise ProviderServiceError(
             "schema_version_unsupported",
             "The provider service schema version is unsupported.",
@@ -376,7 +380,7 @@ def _parse_creative_instruction(value: Any, *, signed: bool = False) -> Mapping[
         shot_id = _stable_id(item.get("shot_id"), "shot_id")
     except ValueError as error:
         raise ProviderServiceError("schema_invalid", "creative_instruction shot_id is invalid.") from error
-    material = {
+    material: dict[str, Any] = {
         "schema_version": CREATIVE_INSTRUCTION_TYPE,
         "shot_id": shot_id,
         "frame_intent": _bounded_instruction_text(item.get("frame_intent"), "frame_intent", 1000),
@@ -1239,8 +1243,8 @@ class ProviderFabricService:
         # could spend against the wrong private balance.
         if len(discovered) != 1:
             return None, None
-        account = discovered[0]
-        return str(account["account_id"]), account
+        only, = discovered
+        return str(only["account_id"]), only
 
     def _stored_offerings(self, actor: ActorContext) -> tuple[CapabilityOffering, ...]:
         """Rehydrate actor-accessible immutable account snapshots only."""
@@ -2025,14 +2029,14 @@ class ProviderFabricService:
                     external_refs=tuple(external_refs),
                 )
 
-            for supplied in intent.assets:
+            for asset_ref in intent.assets:
                 try:
                     stored = self._store.get_owned_remote_asset(
                         actor.user_id,
-                        supplied.asset_id,
+                        asset_ref.asset_id,
                     )
                 except KeyError:
-                    missing_asset_ids.append(supplied.asset_id)
+                    missing_asset_ids.append(asset_ref.asset_id)
                     continue
                 character_ids = tuple(str(item) for item in stored.get("character_ids", ()))
                 # Asset-character lineage is also an authorization boundary.
@@ -2082,7 +2086,7 @@ class ProviderFabricService:
                         raise StoreConflictError(
                             "AutoIP history classification does not match the selected asset"
                         )
-                assets_by_id[supplied.asset_id] = MediaAsset(
+                assets_by_id[asset_ref.asset_id] = MediaAsset(
                     asset_id=str(stored["projection_id"]),
                     kind=MediaKind(str(stored["media_kind"])),
                     uri=f"castle://assets/{stored['projection_id']}",
@@ -2544,14 +2548,11 @@ class ProviderFabricService:
             "plan token",
         )
         _assert_public_tree(payload, "plan token")
-        if payload.get("type") != PLAN_TOKEN_TYPE or payload.get("schema_version") != SERVICE_SCHEMA_VERSION:
+        if payload.get("type") != PLAN_TOKEN_TYPE or not _supported_version(payload):
             raise ProviderServiceError("plan_token_invalid", "Plan token type is invalid.")
         issued_at = payload.get("issued_at")
         expires_at = payload.get("expires_at")
-        if any(
-            not isinstance(item, int) or isinstance(item, bool)
-            for item in (issued_at, expires_at)
-        ):
+        if type(issued_at) is not int or type(expires_at) is not int:
             raise ProviderServiceError("plan_token_invalid", "Plan token time fields are invalid.")
         if expires_at - issued_at != self._plan_ttl:
             raise ProviderServiceError("plan_token_invalid", "Plan token lifetime is invalid.")
@@ -3388,7 +3389,9 @@ class ProviderFabricService:
         try:
             stored = self._store.get_intent(intent_id)
             payload = stored.get("payload")
-            binding = payload.get("generation_request") if isinstance(payload, Mapping) else None
+            if not isinstance(payload, Mapping):
+                raise ValueError("generation payload unavailable")
+            binding = payload.get("generation_request")
             if (not isinstance(binding, Mapping)
                     or binding.get("request_id") != request_id
                     or payload.get("owner_user_id") != actor.user_id

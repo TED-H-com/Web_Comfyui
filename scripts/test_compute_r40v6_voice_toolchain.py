@@ -2,8 +2,6 @@
 import copy
 import hashlib
 import json
-import os
-import shutil
 from pathlib import Path
 
 import pytest

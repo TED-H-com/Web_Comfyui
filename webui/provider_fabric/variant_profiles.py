@@ -14,7 +14,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Mapping, TypeAlias
+from typing import NoReturn, Any, Mapping, TypeAlias
 
 from .models import (
     CapabilityKind,
@@ -100,7 +100,7 @@ class VariantProfileError(ValueError):
         self.code = code
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise VariantProfileError(code, message)
 
 
@@ -269,9 +269,7 @@ class InputSlot:
         for name in ("required", "server_bound", "identity_bearing"):
             if not isinstance(getattr(self, name), bool):
                 _fail("profile_contract_invalid", f"Input slot {name} must be boolean.")
-        minimum = 1 if self.required else 0 if self.minimum_count is None else self.minimum_count
-        if self.minimum_count is not None:
-            minimum = self.minimum_count
+        minimum = int(self.required) if self.minimum_count is None else self.minimum_count
         if (
             not isinstance(minimum, int) or isinstance(minimum, bool)
             or not isinstance(self.maximum_count, int) or isinstance(self.maximum_count, bool)
@@ -567,31 +565,26 @@ class MaterializedVariantRequest:
             _fail("materialization_invalid", "Materialized character grants are invalid.")
         if not isinstance(self.slot_asset_ids, Mapping):
             _fail("materialization_invalid", "Materialized slot bindings are invalid.")
-        slot_ids = {item.slot_id for item in self.profile.input_slots}
+        slots = {item.slot_id: item for item in self.profile.input_slots}
         bindings: dict[str, str | tuple[str, ...]] = {}
         flat_bindings: list[tuple[str, str]] = []
         for raw_slot, raw_asset_ids in self.slot_asset_ids.items():
-            slot = _option_key(raw_slot, "materialized slot")
-            if slot not in slot_ids:
+            name = _option_key(raw_slot, "materialized slot")
+            spec = slots.get(name)
+            if spec is None:
                 _fail("materialization_invalid", "Materialized slot is not in the profile.")
+            asset_ids: tuple[str, ...]
             if isinstance(raw_asset_ids, str):
                 asset_ids = (_identifier(raw_asset_ids, "materialized asset_id"),)
-                bindings[slot] = asset_ids[0]
-            elif (
-                isinstance(raw_asset_ids, (list, tuple))
-                and raw_asset_ids
-                and len(raw_asset_ids) <= 16
-            ):
-                asset_ids = tuple(
-                    _identifier(item, "materialized asset_id") for item in raw_asset_ids
-                )
-                bindings[slot] = asset_ids
+                bindings[name] = asset_ids[0]
+            elif isinstance(raw_asset_ids, (list, tuple)) and 1 <= len(raw_asset_ids) <= spec.maximum_count:
+                asset_ids = tuple(_identifier(item, "materialized asset_id") for item in raw_asset_ids)
+                bindings[name] = asset_ids
             else:
                 _fail("materialization_invalid", "Materialized slot cardinality is invalid.")
-            profile_slot = next(item for item in self.profile.input_slots if item.slot_id == slot)
-            if not profile_slot.minimum_count <= len(asset_ids) <= profile_slot.maximum_count:
+            if spec.minimum_count is None or len(asset_ids) < spec.minimum_count:
                 _fail("materialization_invalid", "Materialized slot cardinality is invalid.")
-            flat_bindings.extend((slot, asset_id) for asset_id in asset_ids)
+            flat_bindings.extend((name, asset_id) for asset_id in asset_ids)
         bound_asset_ids = tuple(asset_id for _slot, asset_id in flat_bindings)
         intent_asset_ids = tuple(item.asset_id for item in self.intent.assets)
         if (
@@ -603,7 +596,6 @@ class MaterializedVariantRequest:
                 "materialization_invalid",
                 "Materialized assets do not match the route intent.",
             )
-        slots = {item.slot_id: item for item in self.profile.input_slots}
         if any(item.minimum_count and item.slot_id not in bindings for item in slots.values()):
             _fail(
                 "materialization_invalid",
@@ -849,7 +841,7 @@ def materialize_variant_request(
     for item in profile.input_slots:
         selection = server.get(item.slot_id) if item.server_bound else client.get(item.slot_id)
         count = len(_asset_items(selection)) if selection is not None else 0
-        if count < item.minimum_count:
+        if item.minimum_count is None or count < item.minimum_count:
             _fail("required_input_missing", "A required profile input is missing.")
         if count > item.maximum_count:
             _fail("input_cardinality_invalid", "An input slot exceeds its exact cardinality.")

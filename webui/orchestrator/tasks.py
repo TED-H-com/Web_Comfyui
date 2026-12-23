@@ -5,7 +5,8 @@ import ast
 if '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
-    import file_lock as fcntl
+    import file_lock as _top_level_lock
+    fcntl = _top_level_lock
 import io
 import json
 import os
@@ -73,13 +74,13 @@ from .reel_qc_contract import (
     qc_evidence_input_hash,
     validate_quality_assessment,
 )
-from .store import adopt_artifact, artifact_abs_path
+from .store import artifact_abs_path
 
 
 REEL_M4_WORKFLOW_VERSION = "m4-v12"
 
 
-SUPPORTED_WORKFLOWS = {
+SUPPORTED_WORKFLOWS: dict[str, dict] = {
     "mock.echo": {
         "version": "v1",
         "title": "Mock Echo",
@@ -2066,7 +2067,9 @@ def normalize_custom_graph(body: dict, payload: dict) -> dict:
             producer = binding["task"]
             if producer not in clean_deps:
                 clean_deps.append(producer)
-        retry = raw.get("retry") if isinstance(raw.get("retry"), dict) else {}
+        retry = raw.get("retry")
+        if not isinstance(retry, dict):
+            retry = {}
         max_attempts = _bounded_attempts(
             raw.get("max_attempts")
             or raw.get("maxAttempts")
@@ -2156,7 +2159,9 @@ def infer_title(workflow_type: str, payload: dict) -> str:
     if workflow_type == "castle.voxcpm_tts":
         return "VoxCPM 多語音色"
     if workflow_type == "castle.voxcpm_tts_batch":
-        segments = payload.get("segments") if isinstance(payload.get("segments"), list) else []
+        segments = payload.get("segments")
+        if not isinstance(segments, list):
+            segments = []
         return f"簡報配音 {len(segments)} 段"
     if workflow_type == "artifact.make_proxy":
         return "Make artifact proxy"
@@ -2174,12 +2179,14 @@ def _cancelled(cancel_file: Path) -> bool:
     return cancel_file.exists()
 
 
-def _path(value: str, field: str, must_exist: bool = False) -> Path:
+def _path(value: object, field: str, must_exist: bool = False) -> Path:
     if not str(value or "").strip():
         raise ValueError(f"{field} is required")
     path = Path(str(value)).expanduser().resolve()
     if must_exist and not path.exists():
         raise ValueError(f"{field} not found: {path}")
+    if not _path_is_allowed(path, _task_allowed_roots()):
+        raise ValueError(f"{field} is outside allowed orchestrator roots")
     return path
 
 
@@ -2234,36 +2241,27 @@ def _path_is_allowed(path: Path, roots: list[Path]) -> bool:
     return False
 
 
-def _safe_existing_input_path(value: str, field: str) -> Path:
+def _safe_existing_input_path(value: object, field: str) -> Path:
     path = _path(value, field, must_exist=True)
-    if not _path_is_allowed(path, _task_allowed_roots()):
-        raise ValueError(f"{field} is outside allowed orchestrator roots")
     if not path.is_file():
         raise ValueError(f"{field} is not a file: {path}")
     return path
 
 
-def _safe_existing_input_dir_or_file(value: str, field: str) -> Path:
+def _safe_existing_input_dir_or_file(value: object, field: str) -> Path:
     # VoxCPM LoRA checkpoints are directories (lora_config.json + weights).
     path = _path(value, field, must_exist=True)
-    if not _path_is_allowed(path, _task_allowed_roots()):
-        raise ValueError(f"{field} is outside allowed orchestrator roots")
     if not path.is_file() and not path.is_dir():
         raise ValueError(f"{field} is not a file or directory: {path}")
     return path
 
 
-def _safe_output_path(value: str, field: str) -> Path:
-    path = _path(value, field, must_exist=False)
-    if not _path_is_allowed(path, _task_allowed_roots()):
-        raise ValueError(f"{field} is outside allowed orchestrator roots")
-    return path
+def _safe_output_path(value: object, field: str) -> Path:
+    return _path(value, field, must_exist=False)
 
 
-def _safe_output_dir(value: str, field: str) -> Path:
-    path = _path(value, field, must_exist=False)
-    if not _path_is_allowed(path, _task_allowed_roots()):
-        raise ValueError(f"{field} is outside allowed orchestrator roots")
+def _safe_output_dir(value: object, field: str) -> Path:
+    path = _safe_output_path(value, field)
     path.mkdir(parents=True, exist_ok=True)
     if not path.is_dir():
         raise ValueError(f"{field} is not a directory")
@@ -2274,6 +2272,57 @@ def _safe_output_name(name: str, fallback: str = "output.bin") -> str:
     name = Path(str(name or "")).name.strip() or fallback
     name = SAFE_NAME_RE.sub("_", name).strip("._")
     return name or fallback
+
+
+_OUTPUT_PROVENANCE_ISSUER = None
+
+
+def set_output_provenance_issuer(issuer) -> None:
+    """The web process hands over its receipt issuer; a worker never imports the server module."""
+    global _OUTPUT_PROVENANCE_ISSUER
+    _OUTPUT_PROVENANCE_ISSUER = issuer
+
+
+def attach_output_provenance(task_type: str, payload: dict, outputs: list) -> None:
+    """Sign the finished guarded audio in the process that owns the issuer."""
+    issuer = _OUTPUT_PROVENANCE_ISSUER
+    if task_type != "castle.voice_speak_guarded" or issuer is None:
+        return
+    try:
+        owner_email = str(payload.get("_output_owner_email") or "").strip()
+        if not owner_email:
+            return
+        output = _safe_output_path(payload.get("output_path"), "output_path")
+        if not any(item.get("path") == str(output) for item in outputs):
+            return
+        sidecar = _safe_output_path(payload.get("sidecar_path"), "sidecar_path")
+        if not sidecar.is_file():
+            return
+        metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+        if "provenance" in metadata:
+            return
+        job_id = str(payload.get("_run_id") or payload.get("_task_id") or "orchestrator")
+        receipt = issuer(output, job_id, {"email": owner_email, "jobKind": task_type})
+        if receipt:
+            metadata["provenance"] = receipt
+            _atomic_write_private_json(sidecar, metadata)
+    except Exception as error:
+        print(f"voice provenance receipt failed: {type(error).__name__}", flush=True)
+
+
+def _atomic_write_private_json(dest: Path, data: dict) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.tmp-{os.getpid()}-{time.time_ns()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(tmp, dest)
+    finally:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _atomic_copy(src: Path, dest: Path) -> None:
@@ -2355,7 +2404,8 @@ def run_mock_echo(payload: dict, work_dir: Path, cancel_file: Path) -> list[dict
     except (TypeError, ValueError):
         attempt = 0
     try:
-        fail_until = int(payload.get("fail_until_attempt") if payload.get("fail_until_attempt") is not None else -1)
+        limit = payload.get("fail_until_attempt")
+        fail_until = int(limit) if limit is not None else -1
     except (TypeError, ValueError):
         fail_until = -1
     if attempt < fail_until:
@@ -2959,7 +3009,9 @@ def _sanitize_reel_cover_sidecar(sidecar: dict) -> dict:
         value = _number(sidecar.get(key))
         if value is not None:
             clean[key] = value
-    usage = sidecar.get("usage") if isinstance(sidecar.get("usage"), dict) else {}
+    usage = sidecar.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
     clean_usage = {}
     for key in ("input_tokens", "output_tokens", "total_tokens", "image_count"):
         value = _number(usage.get(key))
@@ -3034,6 +3086,21 @@ def _reel_cover_billing_marker(output: str) -> str | None:
     return None
 
 
+class _ChildFailure(RuntimeError):
+    """Expose sanitized error text while retaining output for internal classification."""
+    child_output: str
+    returncode: int
+    failure_kind: str
+
+    def __init__(self, message: str, output: str, *, returncode: int | None = None, failure_kind: str | None = None):
+        super().__init__(message)
+        self.child_output = output
+        if returncode is not None:
+            self.returncode = returncode
+        if failure_kind is not None:
+            self.failure_kind = failure_kind
+
+
 def _run_cpu_child(
     cmd: list[str],
     cwd: Path,
@@ -3085,10 +3152,8 @@ def _run_cpu_child(
             raise KeyboardInterrupt()
         output = "\n".join(captured)
         if rc != 0:
-            error = RuntimeError(f"{error_label} exited {rc}: {_sanitize_error_tail(output)}")
-            error.child_output = output
-            error.returncode = rc
-            raise error
+            raise _ChildFailure(f"{error_label} exited {rc}: {_sanitize_error_tail(output)}",
+                                output, returncode=rc)
         return output
     finally:
         if proc.poll() is None:
@@ -3140,14 +3205,14 @@ def _reel_ref_payload(value, field: str) -> dict:
 
 def _resolve_reel_input_ref(ref: dict, field: str) -> dict:
     if ref["kind"] == "path":
-        path = _safe_existing_input_path(ref["path"], field)
-        actual_hash = _file_sha256(path)
+        source_path = _safe_existing_input_path(ref["path"], field)
+        actual_hash = _file_sha256(source_path)
         if actual_hash != ref["content_hash"]:
             raise ValueError(f"{field} content_hash mismatch")
         return {
             **ref,
-            "path": path,
-            "basename": path.name,
+            "path": source_path,
+            "basename": source_path.name,
             "content_hash": actual_hash,
         }
     with connect() as conn:
@@ -3244,7 +3309,7 @@ def _reel_host_audio_authority_lock(
             os.close(fd)
 
 
-def _safe_bundle_relative(value: str, field: str = "bundle path") -> str:
+def _safe_bundle_relative(value: object, field: str = "bundle path") -> str:
     text = str(value or "").strip().replace("\\", "/")
     path = Path(text)
     if (
@@ -3387,7 +3452,7 @@ def _write_reel_snapshot_bundle(
     theme: str | None = None,
     expected_identities: dict[str, dict] | None = None,
 ) -> dict:
-    rows = []
+    rows: list[dict] = []
     seen = set()
     for raw in sorted(str(item) for item in relative_paths):
         relative = _safe_bundle_relative(raw)
@@ -3475,20 +3540,25 @@ def _extract_reel_snapshot_bundle(
         ):
             raise ValueError(f"{field} has the wrong native stage producer")
     bundle = resolved["path"]
-    try:
-        archive = tarfile.open(bundle, "r:*")
-    except (OSError, tarfile.TarError) as error:
-        raise ValueError(f"{field} is not a valid Reel snapshot bundle") from error
-    with archive:
-        members = archive.getmembers()
-        if len(members) < 2 or len(members) > 4096:
-            raise ValueError(f"{field} has an invalid member count")
-        by_name = {}
-        for member in members:
-            name = _safe_bundle_relative(member.name, f"{field} member")
-            if name in by_name or not member.isreg() or member.issym() or member.islnk():
-                raise ValueError(f"{field} contains duplicate or non-regular members")
-            by_name[name] = member
+    with ExitStack() as stack:
+        try:
+            archive = stack.enter_context(tarfile.open(bundle, "r:*"))
+            by_name: dict[str, tarfile.TarInfo] = {}
+            total_bytes = 0
+            for member in archive:
+                if len(by_name) >= 4096:
+                    raise ValueError(f"{field} has an invalid member count")
+                total_bytes += member.size
+                if member.size < 0 or total_bytes > 20 * 1024 ** 3 + 1024 ** 2:
+                    raise ValueError(f"{field} bundle exceeds the 20 GiB safety bound")
+                name = _safe_bundle_relative(member.name, f"{field} member")
+                if name in by_name or not member.isreg() or member.issym() or member.islnk():
+                    raise ValueError(f"{field} contains duplicate or non-regular members")
+                by_name[name] = member
+            if len(by_name) < 2:
+                raise ValueError(f"{field} has an invalid member count")
+        except (OSError, tarfile.TarError) as error:
+            raise ValueError(f"{field} is not a valid Reel snapshot bundle") from error
         manifest_member = by_name.get(".castle-bundle.json")
         if manifest_member is None or manifest_member.size > 1024 * 1024:
             raise ValueError(f"{field} is missing its bounded bundle manifest")
@@ -3496,8 +3566,9 @@ def _extract_reel_snapshot_bundle(
         if manifest_stream is None:
             raise ValueError(f"{field} bundle manifest is unreadable")
         try:
-            manifest = json.loads(manifest_stream.read().decode("utf-8"))
-        except Exception as error:
+            with manifest_stream:
+                manifest = json.loads(manifest_stream.read().decode("utf-8"))
+        except (OSError, ValueError, RecursionError, tarfile.TarError) as error:
             raise ValueError(f"{field} bundle manifest is invalid JSON") from error
         if not isinstance(manifest, dict) or manifest.get("schema_version") != REEL_NATIVE_BUNDLE_SCHEMA_VERSION:
             raise ValueError(f"{field} bundle manifest schema is unsupported")
@@ -3558,19 +3629,19 @@ def _extract_reel_snapshot_bundle(
             if stream is None:
                 raise ValueError(f"{field} member is unreadable")
             temp = target.with_name(f".{target.name}.castle-tmp-{os.getpid()}-{time.time_ns()}")
-            digest = hashlib.sha256()
+            hasher = hashlib.sha256()
             size = 0
             try:
-                with temp.open("xb") as handle:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                with stream, temp.open("xb") as handle:
+                    while chunk := stream.read(1024 * 1024):
                         size += len(chunk)
                         if size > expected["size"]:
                             raise ValueError(f"{field} member exceeded declared size")
-                        digest.update(chunk)
+                        hasher.update(chunk)
                         handle.write(chunk)
                     handle.flush()
                     os.fsync(handle.fileno())
-                if size != expected["size"] or digest.hexdigest() != expected["sha256"]:
+                if size != expected["size"] or hasher.hexdigest() != expected["sha256"]:
                     raise ValueError(f"{field} member digest mismatch: {Path(name).name}")
                 os.replace(temp, target)
             finally:
@@ -6386,6 +6457,8 @@ def _sanitize_reel_qc_report(
         raise RuntimeError("reel QC verdict differs from its KPI assessment")
     if (spec["audio_only"] or spec["skip_vision"]) and verdict == "PASS":
         raise RuntimeError("reel QC development mode cannot authorize release")
+    if not isinstance(raw_checks, list):
+        raise RuntimeError("reel QC checks must be an array")
     quality_checks = {
         row.get("check"): row.get("level") for row in raw_checks
         if isinstance(row, dict)
@@ -6647,18 +6720,15 @@ def _run_reel_gpu_child(cmd: list[str], cwd: Path, cancel_file: Path, *, env: di
             raise KeyboardInterrupt()
         output = "\n".join(captured)
         if rc != 0:
-            error = RuntimeError(f"{error_label} exited {rc}: {_sanitize_error_tail(output)}")
-            error.child_output = output
-            error.returncode = rc
-            raise error
+            raise _ChildFailure(f"{error_label} exited {rc}: {_sanitize_error_tail(output)}",
+                                output, returncode=rc)
     finally:
         if proc.poll() is None:
             _terminate_process_group(proc)
         reader.join(timeout=1)
     if not queue_lines:
-        error = RuntimeError(f"{error_label} did not observe required [gpu-queue] marker")
-        error.child_output = "\n".join(captured)
-        raise error
+        raise _ChildFailure(f"{error_label} did not observe required [gpu-queue] marker",
+                            "\n".join(captured))
     return {
         "gpu_queue_cmd_used": True,
         "gpu_queue_marker_observed": True,
@@ -6740,7 +6810,7 @@ def _require_manifest_payload(path: Path, field: str, *, source_root: Path, requ
             "sha256": sha,
             "size": size,
             **({"speaker": str(entry.get("speaker"))} if entry.get("speaker") is not None else {}),
-            **({"idx": int(entry.get("idx"))} if isinstance(entry.get("idx"), int) else {}),
+            **({"idx": int(entry["idx"])} if isinstance(entry.get("idx"), int) else {}),
         })
         seen_roles.add(role)
     missing = sorted(set(required_roles) - seen_roles)
@@ -6782,7 +6852,7 @@ def _normalize_render_settings(value, *, stage: str) -> dict:
     if missing:
         raise ValueError(f"render_settings missing fields: {', '.join(missing)}")
     try:
-        settings = {
+        settings: dict = {
             "render_fps": int(value["render_fps"]),
             "render_concurrency": int(value["render_concurrency"]),
             "video_preset": str(value["video_preset"]).strip(),
@@ -7016,7 +7086,7 @@ def _reel_render_reusable_outputs(spec: dict, render_hash: str, stage: str, requ
     roles = required_roles + optional_roles
     with connect() as conn:
         rows = conn.execute(
-            f"""
+            """
             select * from artifacts
             where json_extract(metadata_json, '$.workflow') = ?
               and json_extract(metadata_json, '$.episode') = ?
@@ -7123,7 +7193,7 @@ def _require_render_output_manifest(
         reel.relative_to(source_root.resolve())
     except ValueError as error:
         raise ValueError(f"{field} reel directory escapes source root") from error
-    clean_clips = []
+    clean_clips: list[dict] = []
     seen = set()
     mismatched = []
     for pos, clip in enumerate(clips):
@@ -7271,10 +7341,8 @@ def _run_render_with_classification(payload: dict, cmd: list[str], cwd: Path, ca
             {"stage": stage, "episode": str(payload.get("episode") or ""), "input_hash": render_hash, "failure_kind": kind},
             level="warning",
         )
-        public = RuntimeError(f"failure_kind={kind}: {_sanitize_error_tail(error)}")
-        public.child_output = output
-        public.failure_kind = kind
-        raise public from error
+        raise _ChildFailure(f"failure_kind={kind}: {_sanitize_error_tail(error)}",
+                            output, failure_kind=kind) from error
 
 
 def _reel_champion_authority_paths(
@@ -8933,7 +9001,9 @@ def run_castle_voxcpm_tts_batch(payload: dict, work_dir: Path, cancel_file: Path
     worker = _trusted_existing_path("CASTLE_VOXCPM_SCRIPT", WEBUI_ROOT / "voxcpm_tts.py", "worker_script")
     model_path = _trusted_existing_path("CASTLE_VOXCPM_MODEL_PATH", Path.home() / ".local/share/web-comfyui/integrations/voice/voxcpm/models/VoxCPM2", "model_path", file=False)
     output_dir = _safe_output_dir(payload.get("output_dir"), "output_dir")
-    segments = payload.get("segments") if isinstance(payload.get("segments"), list) else []
+    segments = payload.get("segments")
+    if not isinstance(segments, list):
+        segments = []
     if not segments:
         raise ValueError("segments is required")
     segments_path = work_dir / "segments.json"

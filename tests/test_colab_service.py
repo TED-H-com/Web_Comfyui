@@ -99,7 +99,7 @@ def test_ambiguous_allocate_survives_restart_without_second_allocation(lane):
 
 def test_unbound_legacy_reconnect_blocked_until_release(lane):
     service, bridge, body = lane
-    job = service.submit("alice", body)
+    service.submit("alice", body)
     bridge.bound = False
     for action in ("login", "finish"):
         with pytest.raises(ColabError):
@@ -234,7 +234,6 @@ def test_permanently_invalid_output_releases_without_repeated_download(lane, mon
 
 def test_actual_detached_worker_crash_is_observed_by_controller(lane, monkeypatch, tmp_path):
     import contextlib
-    import time
     service, bridge, body = lane
     job = service.submit('alice', body)
     state = service.update(job['id'], phase='preparing', runtime_id=str(uuid.uuid4()), watchdog_armed=True,

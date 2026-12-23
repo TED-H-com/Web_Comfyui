@@ -12,6 +12,11 @@ filesystem paths, and image bytes do not belong in this database.
 
 from __future__ import annotations
 
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import math
 import hashlib
 import os
@@ -1323,6 +1328,7 @@ def content_addressed_key(output_sha256: str) -> str:
 def _authenticated_owner(context: object, required_scope: str) -> str:
     """Extract an owner only from the nominal post-authentication types."""
 
+    principal: ServicePrincipal | AuthorizedServiceRequest
     if type(context) is ServicePrincipal:
         principal = context
         owner = principal.principal_id
@@ -1510,44 +1516,44 @@ class PlatformSceneArtStore:
                 raise StoreConfigurationError() from error
 
     def _connect(self) -> sqlite3.Connection:
-        self._verify_private_database_file()
-        try:
+        def open_connection() -> sqlite3.Connection:
+            self._verify_private_database_file()
             connection = sqlite3.connect(
                 self.database_path,
                 timeout=BUSY_TIMEOUT_MS / 1000,
                 isolation_level=None,
             )
-            connection.row_factory = sqlite3.Row
-            connection.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            connection.execute("PRAGMA foreign_keys=ON")
-            connection.execute("PRAGMA trusted_schema=OFF")
-            connection.execute("PRAGMA synchronous=FULL")
-            page_size = connection.execute("PRAGMA page_size").fetchone()
-            if (
-                page_size is None
-                or page_size[0] != self._capacity.metadata_page_size_bytes
-            ):
-                raise StoreConfigurationError()
-            page_bound = connection.execute(
-                f"PRAGMA max_page_count="
-                f"{self._capacity.metadata_max_page_count}"
-            ).fetchone()
-            if (
-                page_bound is None
-                or page_bound[0] < self._capacity.metadata_max_page_count
-            ):
-                raise StoreConfigurationError()
-            connection.execute(
-                f"PRAGMA wal_autocheckpoint="
-                f"{self._capacity.metadata_wal_autocheckpoint_pages}"
-            )
-            self._harden_sidecars()
-            return connection
+            with close_on_error(connection):
+                connection.row_factory = sqlite3.Row
+                connection.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+                connection.execute("PRAGMA foreign_keys=ON")
+                connection.execute("PRAGMA trusted_schema=OFF")
+                connection.execute("PRAGMA synchronous=FULL")
+                page_size = connection.execute("PRAGMA page_size").fetchone()
+                if (
+                    page_size is None
+                    or page_size[0] != self._capacity.metadata_page_size_bytes
+                ):
+                    raise StoreConfigurationError()
+                page_bound = connection.execute(
+                    f"PRAGMA max_page_count="
+                    f"{self._capacity.metadata_max_page_count}"
+                ).fetchone()
+                if (
+                    page_bound is None
+                    or page_bound[0] < self._capacity.metadata_max_page_count
+                ):
+                    raise StoreConfigurationError()
+                connection.execute(
+                    f"PRAGMA wal_autocheckpoint="
+                    f"{self._capacity.metadata_wal_autocheckpoint_pages}"
+                )
+                self._harden_sidecars()
+                return connection
+
+        try:
+            return connect_with_retry(open_connection, timeout_seconds=BUSY_TIMEOUT_MS / 1000)
         except (OSError, sqlite3.Error) as error:
-            try:
-                connection.close()  # type: ignore[possibly-undefined]
-            except Exception:
-                pass
             raise StoreConfigurationError() from error
 
     @contextmanager
@@ -1565,13 +1571,17 @@ class PlatformSceneArtStore:
                 self._harden_sidecars()
 
     def _migrate(self) -> None:
-        with closing(self._connect()) as connection:
-            try:
-                row = connection.execute("PRAGMA journal_mode=WAL").fetchone()
-                if row is None or str(row[0]).lower() != "wal":
+        def open_wal_connection() -> sqlite3.Connection:
+            with close_on_error(self._connect()) as connection:
+                if ensure_wal(connection) != "wal":
                     raise StoreConfigurationError()
-            except sqlite3.Error as error:
-                raise StoreConfigurationError() from error
+                return connection
+
+        try:
+            with closing(connect_with_retry(open_wal_connection, timeout_seconds=BUSY_TIMEOUT_MS / 1000)):
+                pass
+        except sqlite3.Error as error:
+            raise StoreConfigurationError() from error
         try:
             with self._transaction() as connection:
                 existing = connection.execute(
@@ -1918,7 +1928,7 @@ class PlatformSceneArtStore:
     @staticmethod
     def _job_request_tuple(row: sqlite3.Row | SceneArtJob) -> tuple[object, ...]:
         return tuple(
-            getattr(row, field) if type(row) is SceneArtJob else row[field]
+            row[field] if isinstance(row, sqlite3.Row) else getattr(row, field)
             for field in (
                 "job_id",
                 "request_id",
@@ -4293,19 +4303,6 @@ class PlatformSceneArtStore:
                 if materialization_hold is not None:
                     raise SceneArtOutputAckConflict()
 
-            tombstones = connection.execute(
-                f"""SELECT t.{_TOMBSTONE_COLUMNS.replace(',', ',t.')}
-                    FROM scene_art_output_tombstones AS t
-                    JOIN scene_art_jobs AS j
-                      ON j.owner_principal=t.owner_principal
-                     AND j.job_id=t.job_id
-                     AND j.output_sha256=t.output_sha256
-                     AND j.output_version=t.output_version
-                    WHERE t.owner_principal=? AND t.output_sha256=?
-                      AND j.output_storage_incarnation=?
-                    ORDER BY t.acknowledged_at,t.job_id""",
-                (owner, digest, incarnation),
-            ).fetchall()
             replayed = retained.state == "deleted"
             if retained.state == "delete_pending":
                 changed = connection.execute(

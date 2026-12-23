@@ -54,6 +54,8 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(ColabService, 'start', lambda self:None)
     def forbidden(*args, **kw): raise AssertionError('network prohibited')
     monkeypatch.setattr(socket.socket, 'connect', forbidden)
+    from colab_test_catalog import write_admission_bundle
+    write_admission_bundle(tmp_path)
     b = Bridge(); clock = [1000000.0]
     s = ColabService(tmp_path/'colab', b, lambda:clock[0])
     account = s.create_account('owner','test')['id']

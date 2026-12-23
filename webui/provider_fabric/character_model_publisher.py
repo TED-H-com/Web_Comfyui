@@ -15,7 +15,7 @@ import os
 import sqlite3
 import stat
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import NoReturn, Any, Mapping, Sequence
 
 from .store import (
     CHARACTER_LORA_CAPABILITY_ID,
@@ -39,7 +39,7 @@ class CharacterModelPublishError(RuntimeError):
     """A publication input failed an immutable provenance check."""
 
 
-def _fail(code: str) -> None:
+def _fail(code: str) -> NoReturn:
     raise CharacterModelPublishError(code)
 
 

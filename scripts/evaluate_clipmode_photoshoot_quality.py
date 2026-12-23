@@ -19,7 +19,7 @@ import os
 from pathlib import Path
 import stat
 import sys
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import NoReturn, Any, Callable, Iterable, Mapping, Sequence
 
 
 OUTPUT_SCHEMA = "castle.clipmode-photoshoot-quality.v1"
@@ -42,12 +42,12 @@ class QualityInfrastructureError(RuntimeError):
 class JsonArgumentParser(argparse.ArgumentParser):
     """Keep command-line validation failures machine-readable."""
 
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         del message
         raise QualityInfrastructureError("arguments_invalid")
 
 
-def _fail(code: str) -> None:
+def _fail(code: str) -> NoReturn:
     raise QualityInfrastructureError(code)
 
 
@@ -207,10 +207,10 @@ def _detection_score(face: object, *, label: str) -> float:
 
 def _bbox(face: object, *, label: str) -> tuple[float, float, float, float]:
     raw = _face_field(face, "bbox")
-    if raw is None or isinstance(raw, (str, bytes, bytearray)):
+    if not isinstance(raw, Iterable) or isinstance(raw, (str, bytes, bytearray, Mapping)):
         _fail(f"{label}_face_bbox_invalid")
     try:
-        values = tuple(float(item) for item in raw)  # type: ignore[arg-type]
+        values = tuple(float(item) for item in raw)
     except (TypeError, ValueError, OverflowError) as error:
         raise QualityInfrastructureError(f"{label}_face_bbox_invalid") from error
     if len(values) < 4 or not all(math.isfinite(item) for item in values[:4]):
@@ -228,10 +228,10 @@ def _shortest_face_side(face: object, *, label: str) -> float:
 
 def _unit_embedding(face: object, *, label: str) -> tuple[float, ...]:
     raw = _face_field(face, "normed_embedding")
-    if raw is None or isinstance(raw, (str, bytes, bytearray)):
+    if not isinstance(raw, Iterable) or isinstance(raw, (str, bytes, bytearray, Mapping)):
         _fail(f"{label}_face_embedding_invalid")
     try:
-        vector = tuple(float(item) for item in raw)  # type: ignore[arg-type]
+        vector = tuple(float(item) for item in raw)
     except (TypeError, ValueError, OverflowError) as error:
         raise QualityInfrastructureError(f"{label}_face_embedding_invalid") from error
     if not vector or not all(math.isfinite(item) for item in vector):

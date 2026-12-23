@@ -4,7 +4,9 @@ Web ComfyUI 的一般生成表單與角色單步生成表單提供 **執行位�
 管理員可直接從 **管理 → Google Colab 帳號**，或 **管理中心 → Google Colab 帳號**，新增帳號、完成授權、重新連接及更新餘額。這裡管理的是目前登入使用者自己的 Google 連線，不是全站共用帳號。
 它使用 Google 官方 `google-colab-cli` 0.7.4 的傳輸實作，讓已選擇的 Google 帳號申請 GPU、執行 H3、下載成果並釋放 GPU。它不會改變本機 ComfyUI 的位址，也不需要公開 ComfyUI 或建立通道。
 
-**驗證程度：來源研究、CPU 契約測試與模擬帳號的瀏覽器測試已完成。** 工作階段路線在 2026-11-13 以真實帳號於 A100 完成舞蹈與影片替換。語音在 Colab 還不能用：語音環境建置仍然失敗，此儲存庫不附帶釘選的 VoxCPM wheel，語音環境以 `voice_env_mismatch` 失敗關閉。首次連線後仍需用小型任務確認你自己的配額、GPU、驅動與依賴。公開示範站不提供這個付費執行入口。
+Colab 託管 VOICE 為 Preview / 試演模式，尚未通過資格驗證；控制台已標示，僅管理員可使用，不會自行啟動。本機語音生成是一般功能，仍需安裝對應依賴。
+
+**驗證程度：來源研究、CPU 契約測試與模擬帳號的瀏覽器測試已完成。** 工作階段路線在 2026-11-13 以真實帳號於 A100 完成舞蹈與影片替換。Colab 語音尚未通過資格驗證：語音環境建置仍然失敗，此儲存庫不附帶釘選的 VoxCPM wheel，語音環境以 `voice_env_mismatch` 失敗關閉。首次連線後仍需用小型任務確認你自己的配額、GPU、驅動與依賴。公開示範站不提供這個付費執行入口。
 
 每個已連接的 Google 帳號，Web 只開一個工作階段：所選等級的 GPU 執行環境（仍受 Colab 當下是否有機器影響）、依 `scripts/colab_session_overlays/` 釘選的獨立 CPython、覆疊與版本來啟動、上傳輸入、執行工作、送心跳，並在閒置、故障上限或狀態遺失時自己關閉。Web 沒在跑時，獨立租約清掃 `scripts/colab_lease_sweeper.py` 仍會釋放租約。使用者單元是 `scripts/systemd/web-comfyui-colab-lease-sweeper.service` 與 `.timer`，每 5 分鐘清掃一次。單元假設簽出位於 `~/Web_Comfyui`、Web 使用該目錄的 `.venv`，Colab 控制器虛擬環境位於 `~/.local/share/web-comfyui/colab-controller`；路徑不同時請編輯單元。狀態目錄採用 Web 的預設值，可用 `CASTLE_COLAB_ROOT` 覆寫。
 
@@ -101,3 +103,21 @@ Web 表單每次提交一個任務；遠端執行器另外支援有順序、可�
 目前是社群 PRISM／P-H3 配方，含上游預設啟用的社群 LoRA，並非官方基礎 H3 的純預設組合。模型與節點 Git／HF 版本已固定，15 個模型檔案使用 SHA256 驗證；Python 間接依賴尚未全部建立雜湊鎖定，仍需要實機驗證。
 
 Skill 是 MIT、Google CLI 是 Apache-2.0；T8 與 MotionContext 使用 GPL，SelfLift 在研究版本沒有明示再散布授權，因此只由執行環境取回固定上游版本，不把它的程式碼包進專案。模型有獨立授權；MiniMax H3 的一般授權地域及商業條件見[固定版本授權](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/0919fb684102ef115126612f3fbb84d1027e7317/LICENSE)。這些資訊留在維護文件，不加入生成表單的來源條款區塊。
+
+## Colab runner approval
+
+若顯示「Colab 執行器尚未經管理員核准」，表示本機執行器與校準套件記錄的版本不符。系統已在本機拒絕這次請求，未配置 GPU，也不會扣 CU。
+
+1. 在專案根目錄執行 `python3 scripts/colab_runner_repin.py --check`，查看有差異的檔案。
+2. 管理員審核變更後，確認所有 Colab 工作階段都已關閉、所有任務都已結束，再執行 `python3 scripts/colab_runner_repin.py --apply`。工具會保留備份並印出完整的還原指令，不必重新啟動服務。
+3. 如需還原，請在沒有執行中任務或工作階段時，使用工具印出的 `python3 scripts/colab_runner_repin.py --restore BACKUP_DIR` 指令。
+
+若出現缺少測量對應的警告，核准後須重新測量。v1.0.0 執行器尚未在真實 Colab 上執行。核准後的第一筆實際 Colab 任務才會驗證新版執行器，屆時可能產生費用。
+
+核准前請先知道：
+
+- 檢查只涵蓋校準套件釘選的執行器檔案（原生模組與共用的工作進入點）。其他隨工作上傳的檔案（例如一般工作的圖譜產生器、執行環境鎖定檔與工作階段腳本）不在釘選範圍內。沒有釘選紀錄的套件不會被檢查，`--check` 會列出這些套件。
+- 核准會改變每個套件的識別碼。本機的測量紀錄會沿用；RunningHub、Comfy Cloud 與 AutoIP 的就緒與報價紀錄則需要重新確認。
+- 升級程式前請先關閉所有 Colab 工作階段。舊版本開啟的工作階段不會重新檢查。
+- 若核准過程被中斷，模型目錄可能暫時不存在。此時所有 Colab 工作都會被拒絕，請用 `--restore BACKUP_DIR` 還原備份。
+- 若工具回報找不到 Colab 狀態，請用 `--colab-root` 指定 Web 實際使用的 Colab 資料目錄。

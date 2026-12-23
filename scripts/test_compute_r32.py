@@ -1,9 +1,9 @@
 """Offline r32 regressions: no provider, GPU or live state writes."""
-import copy,json,sqlite3,subprocess,time
+import json,sqlite3,subprocess,time
 from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
-from test_compute_parity_p1 import bundle,files,oid,FakeTransport
+from test_compute_parity_p1 import bundle as bundle,files,oid,FakeTransport
 from compute_parity.contracts import ParityError
 from compute_parity.journal import Journal
 from compute_parity.diagnostics import attempt_diagnostics,sanitize,prompt_identity

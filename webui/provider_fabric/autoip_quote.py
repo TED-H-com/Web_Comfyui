@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Mapping
+from typing import NoReturn, Any, Callable, Mapping
 
 from .autoip import (
     AUTOIP_API_BASE,
@@ -33,7 +33,7 @@ class AutoIPQuoteError(RuntimeError):
         super().__init__(code)
 
 
-def _fail(code: str) -> None:
+def _fail(code: str) -> NoReturn:
     raise AutoIPQuoteError(code)
 
 

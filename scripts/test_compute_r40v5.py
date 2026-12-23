@@ -1,6 +1,5 @@
-import math
 import pytest
-from review_r38_fixture import rig,session,submit
+from review_r38_fixture import rig as rig,session,submit
 from colab_service import BridgeError
 
 

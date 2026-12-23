@@ -1,12 +1,10 @@
 """Worker supervision yields its real flock without weakening job isolation."""
 import fcntl
 import json
-import os
 import queue
 import sqlite3
 import threading
 import uuid
-from pathlib import Path
 import pytest
 import colab_service as cs
 from scripts import colab_lease_sweeper

@@ -6,6 +6,7 @@ import copy
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -87,7 +88,7 @@ def _make_valid_final_set(base_app_guide: dict):
     extra_audio_run = {'id': 'test-male-audio-run', 'status': 'success', 'engine': 'VoxCPM2', 'device': 'CPU'}
     prov = {**prov, 'audio_runs': [*audio_runs, extra_audio_run]}
 
-    data = {
+    data: dict[str, Any] = {
         'schema_version': 1,
         'status': 'final',
         'subjects': [
@@ -452,10 +453,10 @@ def test_old_set_removal_counts():
     recorded_runs = {case['run_id'] for case in data['cases'] if case['kind'] == 'recorded'}
     assert {row['id'] for row in prov['runs']} == recorded_runs | {'stadium-ground-v2', 'cheer-subject-blend-v4'}
     assert len(prov['runs']) == 71
-    assert len(prov['assets']) == 203
+    assert len(prov['assets']) == 204
     published = set(public_demo_assets.PUBLIC_DEMO_ASSETS)
     entries = {path.name for path in (ROOT / 'webui/docs/examples').iterdir()}
-    assert len(entries) == 204
+    assert len(entries) == 205
     assert entries == published | {'provenance.json'}
     assert {row['file'] for row in prov['assets']} == published
 
@@ -925,3 +926,10 @@ def test_rules10_11_12_13_final_validation():
         app_guide=ctx['app_guide'],
     )
     assert any("listed subject 'real-m' missing displayed character-voice case" in err for err in errs)
+
+def test_prepared_voice_requires_transcript(monkeypatch):
+    import pytest
+    from scripts import prepared_demo_catalog as catalog
+    monkeypatch.setitem(catalog.VOICE_TRACKS["warm-welcome"], "transcript", None)
+    with pytest.raises(ValueError, match="warm-welcome"):
+        catalog.transcript("warm-welcome")

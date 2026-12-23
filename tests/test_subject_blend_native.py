@@ -21,7 +21,7 @@ def test_native_feather_preserves_png_interiors_and_background(tmp_path):
     graph_path.write_text(json.dumps(graphs))
     env = dict(os.environ, CUDA_VISIBLE_DEVICES='', TMPDIR=str(tmp_path), OMP_NUM_THREADS='2', MKL_NUM_THREADS='2')
     result = subprocess.run(
-        [os.environ['COMFYUI_TEST_PYTHON'], str(ROOT / 'tests/native_subject_blend_probe.py'), str(comfy_home), str(graph_path)],
+        [os.environ['COMFYUI_TEST_PYTHON'], str(ROOT / 'tests/native_subject_blend_probe.py'), str(comfy_home), str(graph_path)], check=False,
         cwd=tmp_path, env=env, text=True, capture_output=True, timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr

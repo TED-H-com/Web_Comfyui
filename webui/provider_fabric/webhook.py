@@ -215,7 +215,8 @@ class AutoIPWebhookVerifier:
             raise WebhookVerificationError("webhook signature is invalid")
 
         payload = _strict_json_object(raw_body)
-        data = payload.get("data") if isinstance(payload.get("data"), Mapping) else payload
+        nested = payload.get("data")
+        data = nested if isinstance(nested, Mapping) else payload
         task_uuid = _safe_token(
             data.get("task_uuid") or data.get("task_id") or payload.get("task_uuid"),
             "task_uuid",

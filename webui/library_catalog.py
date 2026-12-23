@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
 
 MEDIA = {**dict.fromkeys(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif'), 'image'),
          **dict.fromkeys(('.mp4', '.mov', '.webm', '.mkv'), 'video'),
@@ -51,11 +52,10 @@ class LibraryCatalog:
         self.db = Path(db)
         self.roots = {key: Path(value).resolve() for key, value in roots.items()}
         self.db.parent.mkdir(parents=True, exist_ok=True)
-        self._query_cache = {}
-        self._facet_cache = {}
-        with self.connect() as c:
+        self._query_cache: dict[tuple, dict] = {}
+        self._facet_cache: dict[tuple, dict | list] = {}
+        with self.connect(initialize_wal=True) as c:
             c.executescript('''
-                PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS files (
                   id TEXT PRIMARY KEY, root TEXT NOT NULL, relative TEXT NOT NULL,
                   signature TEXT NOT NULL, modified REAL NOT NULL, size INTEGER NOT NULL,
@@ -91,10 +91,14 @@ class LibraryCatalog:
             ''')
 
     @contextmanager
-    def connect(self):
-        c = sqlite3.connect(self.db, timeout=30)
-        c.row_factory = sqlite3.Row
-        c.execute('PRAGMA synchronous=NORMAL')
+    def connect(self, *, initialize_wal=False):
+        def open_connection():
+            with close_on_error(sqlite3.connect(self.db, timeout=30)) as c:
+                c.row_factory = sqlite3.Row
+                c.execute('PRAGMA synchronous=NORMAL')
+                if initialize_wal: ensure_wal(c)
+                return c
+        c = connect_with_retry(open_connection, timeout_seconds=30)
         try:
             with c:
                 yield c
@@ -233,7 +237,7 @@ class LibraryCatalog:
         item = self.get(fid, owner)
         if not item:
             raise FileNotFoundError('Material not found')
-        clean = {}
+        clean: dict[str, str | list[str]] = {}
         for key, value in patch.items():
             if key not in EDITABLE:
                 raise ValueError('Unsupported classification field')
@@ -311,7 +315,7 @@ class LibraryCatalog:
                              [*args, min(96, max(1, limit)), max(0, offset)]).fetchall()
             facet_key = (versions, owner, character, kind, include_hidden)
             facets = self._facet_cache.get(facet_key)
-            if facets is None:
+            if not isinstance(facets, dict):
                 facets = {key: [] for key in FACETS}
                 names = ','.join('?' for _ in FACETS)
                 for row in c.execute(f'''SELECT j.key,j.value,count(DISTINCT {group}) AS count
@@ -368,11 +372,13 @@ class LibraryCatalog:
         """
         started = time.time()
         with self.connect() as c:
-            known = {r['id']: (r['signature'], r['present']) for r in c.execute('SELECT id,signature,present FROM files')}
+            known = {r['id']: (r['signature'], r['present'], r['root']) for r in c.execute('SELECT id,signature,present,root FROM files')}
         total = changed = 0
+        scanned = set()
         for root_key, root in self.roots.items():
             if not root.is_dir():
                 continue
+            scanned.add(root_key)
             directories = ['']
             while directories:
                 relative_dir = directories.pop()
@@ -382,6 +388,7 @@ class LibraryCatalog:
                     directory = self.path(root_key, relative_dir) if relative_dir else root
                     entries = os.scandir(directory)
                 except (OSError, ValueError):
+                    scanned.discard(root_key)
                     continue
                 with entries:
                     for entry in entries:
@@ -410,7 +417,10 @@ class LibraryCatalog:
                             if metadata_reader:
                                 metadata, owner = metadata_reader(root_key, path, relative)
                             batch.append((root_key, relative, metadata, owner))
-                        except (OSError, ValueError):
+                        except OSError:
+                            scanned.discard(root_key)
+                            continue
+                        except ValueError:
                             continue
                 if batch:
                     with self.connect() as c:
@@ -418,8 +428,12 @@ class LibraryCatalog:
                             self.upsert(*item, connection=c)
                     changed += len(batch)
         with self.connect() as c:
-            c.executemany('UPDATE files SET present=0 WHERE id=?',
-                          [(fid,) for fid, (_signature, present) in known.items() if present])
-            for key, value in {'updated': str(time.time()), 'files': str(total), 'duration': str(time.time()-started)}.items():
-                c.execute('INSERT OR REPLACE INTO state VALUES(?,?)', (key, value))
+            # A failed walk cannot establish deletion. Keep concurrent replacements.
+            c.executemany('UPDATE files SET present=0 WHERE id=? AND signature=?',
+                          ((fid, sig) for fid, (sig, present, root_name) in known.items()
+                           if present and root_name in scanned))
+            c.executemany('INSERT OR REPLACE INTO state VALUES(?,?)', (
+                ('updated', str(time.time())), ('files', str(total)),
+                ('duration', str(time.time() - started)),
+            ))
         return {'files': total, 'changed': changed, 'seconds': round(time.time()-started, 2)}

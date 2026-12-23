@@ -374,7 +374,7 @@ class Bridge:
         self.identity_path = account / "identity.json"
         self.pending_path = account / "pending_login.json"
         self.runtime_dir = private_directory(str(account / "runtimes"))
-        self.secrets = []
+        self.secrets: list[str] = []
         self._client = None
 
     @property
@@ -617,6 +617,7 @@ class Bridge:
             runtime=self.sdk.Runtime(data["url"],data["token"],kernel_id=data.get("kernel_id"),
                 session_id=data.get("session_id"),on_kernel_started=lambda v:remember("kernel_id",v),
                 on_session_started=lambda v:remember("session_id",v))
+            primary=None
             try:
                 if not isinstance(self.sdk,GoogleSDK):budget.sent=True
                 with self.sdk.execution_transport(), (scoped(budget) if isinstance(self.sdk,GoogleSDK) else contextlib.nullcontext()):
@@ -627,6 +628,7 @@ class Bridge:
                     budget.remaining();budget.mark('ack')
                 private=budget.evidence();break
             except Exception as error:
+                primary=error
                 try:from scripts.colab_transport_diagnostics import capture
                 except ImportError:from colab_transport_diagnostics import capture
                 private=budget.evidence(error)
@@ -639,18 +641,22 @@ class Bridge:
                         'Remote execution was not confirmed; inspect the job state.',ambiguous=budget.sent,
                         diagnostics=capture(error),private_diagnostics={'rpc':private}) from None
             finally:
-                client=getattr(runtime,'_kernel_client',None)
-                if client is not None and client.id:
-                    if client.id!=data.get('kernel_id'):remember('kernel_id',client.id)
-                    session_id=client._manager.client.session.session
-                    if session_id and session_id!=data.get('session_id'):remember('session_id',session_id)
+                cleanup_error=None
+                try:
+                    client=getattr(runtime,'_kernel_client',None)
+                    if client is not None and client.id:
+                        if client.id!=data.get('kernel_id'):remember('kernel_id',client.id)
+                        session_id=client._manager.client.session.session
+                        if session_id and session_id!=data.get('session_id'):remember('session_id',session_id)
+                except Exception as error:cleanup_error=error
                 try:
                     runtime.stop(shutdown_kernel=False)
-                    private=budget.evidence()
-                except Exception as error:
+                    if primary is None:private=budget.evidence()
+                except Exception as error:cleanup_error=error
+                if cleanup_error is not None and primary is None:
                     try:from scripts.colab_transport_diagnostics import capture
                     except ImportError:from colab_transport_diagnostics import capture
-                    raise BridgeError('execution_uncertain','Socket shutdown was not confirmed.',ambiguous=True,diagnostics=capture(error),private_diagnostics={'rpc':budget.evidence(error)}) from None
+                    raise BridgeError('execution_uncertain','Socket shutdown was not confirmed.',ambiguous=True,diagnostics=capture(cleanup_error),private_diagnostics={'rpc':budget.evidence(cleanup_error)}) from None
         try:budget.remaining()
         except TimeoutError as error:
             try:from scripts.colab_transport_diagnostics import capture
@@ -693,7 +699,12 @@ class Bridge:
         elif not local.is_file() or local.stat().st_size > maximum:
             raise BridgeError("input_too_large", "The input is missing or exceeds the transfer limit.")
         self.upload_substage = 'runtime_lookup'
-        data = self.runtime(runtime_id)
+        try:data = self.runtime(runtime_id)
+        except BridgeError:raise
+        except Exception as error:
+            try:from scripts.colab_transport_diagnostics import capture
+            except ImportError:from colab_transport_diagnostics import capture
+            raise BridgeError('transport_not_ready','The runtime lookup failed before anything was sent.',ambiguous=False,diagnostics=capture(error,'connect')) from None
         self.secrets.append(data["token"])
         url = data["url"] + "/api/contents/" + quote(remote.strip("/"), safe="/")
         params = {"authuser": "0", "colab-runtime-proxy-token": data["token"]}
@@ -801,19 +812,20 @@ def dispatch(request: object, *, sdk_factory=GoogleSDK):
 def handle(request: object, *, sdk_factory=GoogleSDK):
     try:
         return {"ok": True, "result": dispatch(request, sdk_factory=sdk_factory)}
-    except BridgeError as error:
-        try:from scripts.colab_private_diagnostics import capture
-        except ImportError:from colab_private_diagnostics import capture
-        if not error.private_diagnostics:error.private_diagnostics=capture(error,request.get("op") if isinstance(request,dict) else None)
-        return {"ok": False, "error": error.public()}
     except Exception as cause:
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING or __package__ or __name__ != "__main__":
+            from scripts.colab_private_diagnostics import capture
+        else:
+            from colab_private_diagnostics import capture
         op = request.get("op") if isinstance(request, dict) else None
-        error = BridgeError("transport_failed", "The Colab operation failed; no private details were returned.",
-                            retryable=op not in MUTATING_REMOTE, ambiguous=op in MUTATING_REMOTE)
-        try:from scripts.colab_private_diagnostics import capture
-        except ImportError:from colab_private_diagnostics import capture
-        error.private_diagnostics=capture(cause,op)
-        return {"ok": False, "error": error.public()}
+        failure = cause if isinstance(cause, BridgeError) else BridgeError(
+            "transport_failed", "The Colab operation failed; no private details were returned.",
+            retryable=op not in MUTATING_REMOTE, ambiguous=op in MUTATING_REMOTE,
+        )
+        if not failure.private_diagnostics:
+            failure.private_diagnostics = capture(cause, op)
+        return {"ok": False, "error": failure.public()}
 
 
 def main():

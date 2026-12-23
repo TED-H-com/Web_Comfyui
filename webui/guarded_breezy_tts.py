@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -121,7 +122,7 @@ def synth_once(breezy_url: str, persona: str, text: str, out_path: Path) -> None
 
 
 def transcribe(asr, wav_path: Path, language: str) -> tuple[str, float, dict]:
-    kwargs = {"condition_on_previous_text": False, "verbose": False, "word_timestamps": True}
+    kwargs: dict[str, bool | str] = {"condition_on_previous_text": False, "verbose": False, "word_timestamps": True}
     if language and language != "auto":
         kwargs["language"] = language
     result = asr.transcribe(str(wav_path), **kwargs)
@@ -151,26 +152,25 @@ def resample_linear(audio: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
 
 
 def trim_loudnorm(path: Path) -> None:
-    tmp = path.with_suffix(path.suffix + ".norm.wav")
     try:
-        subprocess.run(
-            [
-                "ffmpeg", "-y", "-loglevel", "error", "-i", str(path),
-                "-af",
-                "silenceremove=start_periods=1:start_silence=0.08:start_threshold=-45dB,"
-                "areverse,"
-                "silenceremove=start_periods=1:start_silence=0.08:start_threshold=-45dB,"
-                "areverse,loudnorm=I=-18:TP=-2:LRA=11",
-                "-ar", "22050", "-ac", "1", str(tmp),
-            ],
-            check=True,
-        )
-        tmp.replace(path)
-    except Exception:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".audio-") as stage:
+            tmp = Path(stage) / "normalized.wav"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-loglevel", "error", "-i", str(path),
+                    "-af",
+                    "silenceremove=start_periods=1:start_silence=0.08:start_threshold=-45dB,"
+                    "areverse,"
+                    "silenceremove=start_periods=1:start_silence=0.08:start_threshold=-45dB,"
+                    "areverse,loudnorm=I=-18:TP=-2:LRA=11",
+                    "-ar", "22050", "-ac", "1", str(tmp),
+                ],
+                check=True, timeout=120, stdin=subprocess.DEVNULL,
+            )
+            tmp.replace(path)
+    except (OSError, subprocess.SubprocessError):
+        # Normalization is optional. Keep the original generated audio.
+        return
 
 
 def main() -> int:

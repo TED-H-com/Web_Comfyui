@@ -114,13 +114,12 @@ def _safe_task(task: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _safe_timestamp(value: Any, label: str, *, optional: bool) -> int | float | None:
-    if value is None and optional:
-        return None
+def _safe_timestamp(value: object, label: str) -> int | float:
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
-        or not math.isfinite(float(value))
+        or (isinstance(value, int) and value.bit_length() > 1023)
+        or not math.isfinite(value)
         or value < 0
     ):
         raise ProjectRunError(f"project qualification {label} is malformed")
@@ -219,9 +218,10 @@ def project_run_response(raw: Mapping[str, Any]) -> dict[str, Any]:
         raise ProjectRunError("project qualification run id is malformed")
     run_status = str(run.get("status") or "")
     idempotent_replay = run.get("idempotent_replay", False)
-    created_at = _safe_timestamp(run.get("created_at"), "created_at", optional=False)
-    updated_at = _safe_timestamp(run.get("updated_at"), "updated_at", optional=False)
-    completed_at = _safe_timestamp(run.get("completed_at"), "completed_at", optional=True)
+    created_at = _safe_timestamp(run.get("created_at"), "created_at")
+    updated_at = _safe_timestamp(run.get("updated_at"), "updated_at")
+    completed = run.get("completed_at")
+    completed_at = None if completed is None else _safe_timestamp(completed, "completed_at")
     if (
         run_status not in _SAFE_RUN_STATUSES
         or not isinstance(idempotent_replay, bool)

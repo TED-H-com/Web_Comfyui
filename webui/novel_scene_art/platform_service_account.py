@@ -14,7 +14,7 @@ import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Mapping, Sequence, TypedDict
 
 
 SCHEMA_VERSION = "castle.novel-scene-art-platform-service-account.v2"
@@ -665,13 +665,14 @@ def _exact_text(value: object, expected: str, label: str) -> None:
         raise PlatformServiceAccountContractError(f"{label} is not exact")
 
 
-def _exact_strings(value: object, expected: tuple[str, ...], label: str) -> None:
+def _exact_strings(value: object, expected: tuple[str, ...], label: str) -> tuple[str, ...]:
     if (
         type(value) is not list
         or any(type(item) is not str for item in value)
         or tuple(value) != expected
     ):
         raise PlatformServiceAccountContractError(f"{label} is not exact")
+    return expected
 
 
 def _validate_capacity_contract(
@@ -692,8 +693,8 @@ def _validate_capacity_contract(
         "admission_transaction_mode": "begin_immediate",
         "capacity_error_code": "scene_art_storage_capacity_exhausted",
     }
-    for key, expected in expected_text.items():
-        _exact_text(capacity[key], expected, f"capacity_contract.{key}")
+    for key, literal in expected_text.items():
+        _exact_text(capacity[key], literal, f"capacity_contract.{key}")
     _exact_integer(
         capacity["capacity_error_status"],
         503,
@@ -949,14 +950,14 @@ def _validate_capacity_contract(
         + METADATA_MAX_MAIN_DATABASE_BYTES
         + METADATA_MAX_WAL_BYTES
         + METADATA_MAX_SHM_BYTES
-        + filesystem["publication_headroom_bytes"]
-        or filesystem["publication_headroom_bytes"]
-        < request["max_orphan_temporaries"] * REQUEST_MAX_RECORD_BYTES
-        + output["max_orphan_temporaries"]
+        + filesystem_integers["publication_headroom_bytes"]
+        or filesystem_integers["publication_headroom_bytes"]
+        < request_integers["max_orphan_temporaries"] * REQUEST_MAX_RECORD_BYTES
+        + output_integers["max_orphan_temporaries"]
         * (OUTPUT_MAX_PNG_BYTES + OUTPUT_MAX_MANIFEST_BYTES)
         or METADATA_MAX_MAIN_DATABASE_BYTES
         != METADATA_PAGE_SIZE_BYTES * METADATA_MAX_PAGE_COUNT
-        or metadata["wal_autocheckpoint_pages"] * METADATA_PAGE_SIZE_BYTES
+        or metadata_integers["wal_autocheckpoint_pages"] * METADATA_PAGE_SIZE_BYTES
         > METADATA_MAX_WAL_BYTES
     ):
         raise PlatformServiceAccountContractError(
@@ -1310,10 +1311,14 @@ def validate_plan(value: object) -> PlatformServiceAccountPlan:
         "owner_principal_type": "service",
         "visibility": "private-service",
         "idempotency_binding": "generation_key",
+    }
+    limits = {
         "max_pending_jobs": 8,
         "max_active_jobs": 1,
         "max_submissions_per_minute": 4,
     }
+    for name, limit in limits.items():
+        _exact_integer(job[name], limit, f"job_contract.{name}")
     if any(job[key] != expected for key, expected in expected_job_values.items()):
         raise PlatformServiceAccountContractError("job contract is invalid")
     for key in (
@@ -1332,9 +1337,9 @@ def validate_plan(value: object) -> PlatformServiceAccountPlan:
 
     _validate_capacity_contract(
         plan["capacity_contract"],
-        max_pending_jobs=job["max_pending_jobs"],
-        max_active_jobs=job["max_active_jobs"],
-        max_submissions_per_minute=job["max_submissions_per_minute"],
+        max_pending_jobs=limits["max_pending_jobs"],
+        max_active_jobs=limits["max_active_jobs"],
+        max_submissions_per_minute=limits["max_submissions_per_minute"],
     )
 
     durability = _object(
@@ -1381,9 +1386,8 @@ def validate_plan(value: object) -> PlatformServiceAccountPlan:
     ):
         raise PlatformServiceAccountContractError("output contract is invalid")
     private_sink = Path(str(output["private_sink_root"]))
-    static_defaults = output["static_test_default_view_dirs"]
-    _exact_strings(
-        static_defaults,
+    static_defaults = _exact_strings(
+        output["static_test_default_view_dirs"],
         (
             str(Path.home() / "comfyui/input"),
             str(Path.home() / "comfyui/output"),
@@ -1652,7 +1656,19 @@ def _verify_capacity_enforcement(capacity_contract: Mapping[str, object]) -> Non
         b"capacity-probe:request-vault"
     ).hexdigest()
 
-    def submission_fields(label: str) -> dict[str, object]:
+    class Submission(TypedDict):
+        job_id: str
+        publication_id: str
+        request_id: str
+        generation_key: str
+        canonical_request_sha256: str
+        canonical_request_size: int
+        request_vault_id: str
+        scene_pack_sha256: str
+        render_plan_sha256: str
+        renderer_release_sha256: str
+
+    def submission_fields(label: str) -> Submission:
         def digest(kind: str) -> str:
             return hashlib.sha256(
                 f"capacity-probe:{kind}:{label}".encode("utf-8")
@@ -1749,10 +1765,10 @@ def verify_disabled_integration(
     repository: Path | None = None,
     manifest: Path | None = None,
 ) -> dict[str, object]:
-    value = _load_plan_value(manifest)
+    value = _object(_load_plan_value(manifest), _TOP_LEVEL_KEYS, "plan")
     plan = validate_plan(value)
     baseline = audit_current_platform(repository)
-    _verify_capacity_enforcement(value["capacity_contract"])
+    _verify_capacity_enforcement(_object(value["capacity_contract"], _CAPACITY_KEYS, "capacity_contract"))
     report = plan.public_report(
         baseline, capacity_enforcement_verified=True
     )

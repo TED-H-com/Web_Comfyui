@@ -40,6 +40,45 @@
       ]
     },
     {
+      "file": "mountain-teahouse-mobile.webp",
+      "kind": "image",
+      "source": "Mobile encoding of the prepared synthetic landing illustration; not a ComfyUI run.",
+      "tool": "FFmpeg (libwebp)",
+      "derived_from": {
+        "file": "mountain-teahouse.webp",
+        "sha256": "5741fb366449ee02243d2a46989702e79c6113dbeb581e39b526c9a002449d14"
+      },
+      "sha256": "6b65d483972c1cf885eba581021d83bd6140cd6984a4fef4fc45ba84e51414ee",
+      "width": 768,
+      "height": 512,
+      "bytes": 96650,
+      "metadata_policy": "Metadata stripped during WebP encoding.",
+      "derivation_argv": [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-i",
+        "webui/docs/examples/mountain-teahouse.webp",
+        "-vf",
+        "scale=768:512:flags=lanczos",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "libwebp",
+        "-quality",
+        "82",
+        "-compression_level",
+        "6",
+        "-threads",
+        "2",
+        "-map_metadata",
+        "-1",
+        "webui/docs/examples/mountain-teahouse-mobile.webp"
+      ]
+    },
+    {
       "file": "cheer-reference.webp",
       "kind": "image",
       "sha256": "b0ab1356283d4f182245a6bd398a258cb5eb6bba63e4b01eed859137650d111f",

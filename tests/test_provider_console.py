@@ -1,5 +1,4 @@
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -15,12 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'webui'))
 from provider_console import ProviderConsole, PREPARING
 from provider_fabric.store import ProviderFabricStore
 from provider_fabric.runtime import actor_context_from_castle, load_or_create_identity_key
-from provider_fabric.config import SecretValue, SecretReference
+from provider_fabric.config import SecretReference
 from provider_fabric.credentials import ProviderCredentialVault
 from colab_service import ColabService
-from compute_preferences import ComputePreferences
 from compute_routing import ComputeRouter, ComputeAdapter, ComputeRoutingError
-from provider_console_migration import migrate, rollback, inventory
+from provider_console_migration import migrate, rollback
 
 SECRET=('test-' + 'key-not-' + 'secret-0001')
 AUTOIP='aip_sy' + 'ntheti' + 'c_only' + '_do_no' + 't_use_' + '123456' + '789'

@@ -23,7 +23,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import NoReturn, Any, Mapping
 
 from .clipmode_import import (
     ClipModeImportBundle,
@@ -146,7 +146,7 @@ class OwnerImportPlanError(ValueError):
         super().__init__(message)
 
 
-def _fail(code: str, message: str) -> None:
+def _fail(code: str, message: str) -> NoReturn:
     raise OwnerImportPlanError(code, message)
 
 
@@ -686,26 +686,26 @@ def _validate_bundle(
     media_identity_shape: dict[str, tuple[str, str]] = {}
     media_versions: dict[str, set[str]] = {}
     total_character_references = 0
-    for item in bundle.media:
-        if not isinstance(item, ImportedMediaRecord):
+    for media_record in bundle.media:
+        if not isinstance(media_record, ImportedMediaRecord):
             _fail("source_record_invalid", "Import contains an invalid media record.")
-        if not isinstance(item.external_ref, ExternalVersionRef):
+        if not isinstance(media_record.external_ref, ExternalVersionRef):
             _fail("source_record_invalid", "Media external reference is invalid.")
-        record_id = _source_record_id(item.record_id, "media record ID")
+        record_id = _source_record_id(media_record.record_id, "media record ID")
         if record_id in media_records:
             _fail("source_record_duplicate", "Import contains a duplicate media record.")
-        if item.provider_id != PROVIDER_ID or item.provider_scope != provider_scope:
+        if media_record.provider_id != PROVIDER_ID or media_record.provider_scope != provider_scope:
             _fail("source_binding_invalid", "Media source binding is inconsistent.")
-        if not isinstance(item.kind, MediaKind) or not isinstance(
-            item.visual_class, VisualClass
+        if not isinstance(media_record.kind, MediaKind) or not isinstance(
+            media_record.visual_class, VisualClass
         ):
             _fail("source_record_invalid", "Media kind or visual class is invalid.")
-        _digest(item.entry_sha256, "media entry hash")
+        _digest(media_record.entry_sha256, "media entry hash")
         external_id = _external_identity(
-            item.external_ref.external_id, "media external identity"
+            media_record.external_ref.external_id, "media external identity"
         )
         external_version = _external_identity(
-            item.external_ref.version, "media external version"
+            media_record.external_ref.version, "media external version"
         )
         if record_id != _source_stable_id(
             "media", provider_scope, external_id, external_version
@@ -714,17 +714,17 @@ def _validate_bundle(
                 "source_identity_invalid",
                 "Media record identity does not match its source reference.",
             )
-        _media_signature_family(item.kind, item.mime_type)
+        _media_signature_family(media_record.kind, media_record.mime_type)
         if (
-            not isinstance(item.availability, str)
-            or item.availability not in {"remote_only", "bundled"}
+            not isinstance(media_record.availability, str)
+            or media_record.availability not in {"remote_only", "bundled"}
         ):
             _fail("media_evidence_invalid", "Media availability is invalid.")
-        if item.availability == "remote_only":
+        if media_record.availability == "remote_only":
             if (
-                item.byte_size is not None
-                or item.content_sha256 is not None
-                or item.archive_member is not None
+                media_record.byte_size is not None
+                or media_record.content_sha256 is not None
+                or media_record.archive_member is not None
             ):
                 _fail(
                     "media_evidence_invalid",
@@ -733,39 +733,39 @@ def _validate_bundle(
         else:
             if (
                 provenance.source_kind != "zip"
-                or isinstance(item.byte_size, bool)
-                or not isinstance(item.byte_size, int)
-                or item.byte_size <= 0
-                or not isinstance(item.content_sha256, str)
-                or not _SHA256_RE.fullmatch(item.content_sha256)
-                or item.archive_member is None
+                or isinstance(media_record.byte_size, bool)
+                or not isinstance(media_record.byte_size, int)
+                or media_record.byte_size <= 0
+                or not isinstance(media_record.content_sha256, str)
+                or not _SHA256_RE.fullmatch(media_record.content_sha256)
+                or media_record.archive_member is None
             ):
                 _fail(
                     "media_evidence_invalid",
                     "Bundled media evidence is incomplete or inconsistent.",
                 )
             _archive_member(
-                item.archive_member,
+                media_record.archive_member,
                 code="media_evidence_invalid",
                 message="Bundled media archive evidence is invalid.",
             )
-        observed = (item.kind.value, item.visual_class.value)
+        observed = (media_record.kind.value, media_record.visual_class.value)
         previous = media_identity_shape.setdefault(external_id, observed)
         if previous != observed:
             _fail(
                 "media_group_identity_mismatch",
                 "Versions of one source asset disagree on kind or visual class.",
             )
-        versions = media_versions.setdefault(external_id, set())
-        if item.external_ref.version in versions:
+        media_version_ids = media_versions.setdefault(external_id, set())
+        if media_record.external_ref.version in media_version_ids:
             _fail("source_identity_duplicate", "Source media versions are not unique.")
-        versions.add(item.external_ref.version)
-        if not isinstance(item.character_record_ids, tuple):
+        media_version_ids.add(media_record.external_ref.version)
+        if not isinstance(media_record.character_record_ids, tuple):
             _fail(
                 "source_record_invalid",
                 "Media character references are not an exact source tuple.",
             )
-        reference_count = len(item.character_record_ids)
+        reference_count = len(media_record.character_record_ids)
         if reference_count > MAX_SOURCE_CHARACTERS:
             _fail(
                 "source_too_large",
@@ -779,7 +779,7 @@ def _validate_bundle(
             )
         seen_character_ids: set[str] = set()
         previous_character_id: str | None = None
-        for raw_character_id in item.character_record_ids:
+        for raw_character_id in media_record.character_record_ids:
             character_id = _source_record_id(
                 raw_character_id, "media character record ID"
             )
@@ -804,12 +804,12 @@ def _validate_bundle(
                     "media_character_missing",
                     "Media references a character outside the validated source.",
                 )
-            if character.visual_class.value != item.visual_class.value:
+            if character.visual_class.value != media_record.visual_class.value:
                 _fail(
                     "media_character_class_mismatch",
                     "Media and every referenced character must share one visual class.",
                 )
-        media_records[record_id] = item
+        media_records[record_id] = media_record
 
     for item in character_records.values():
         profile_record_id = item.profile_media_record_id
@@ -913,25 +913,25 @@ def _validate_bundle(
                 "Character record does not match its source entry evidence.",
             )
 
-    for item in media_records.values():
+    for media_record in media_records.values():
         character_refs = sorted(
             character_records[record_id].external_ref
-            for record_id in item.character_record_ids
+            for record_id in media_record.character_record_ids
         )
         normalized_media = {
-            "externalRef": item.external_ref.to_dict(),
-            "displayName": item.display_name,
-            "kind": item.kind.value,
-            "visualClass": item.visual_class.value,
+            "externalRef": media_record.external_ref.to_dict(),
+            "displayName": media_record.display_name,
+            "kind": media_record.kind.value,
+            "visualClass": media_record.visual_class.value,
             "characterRefs": [value.to_dict() for value in character_refs],
-            "mime": item.mime_type,
-            "bytes": item.byte_size,
-            "sha256": item.content_sha256,
-            "availability": item.availability,
-            "archivePath": item.archive_member,
-            "createdAt": item.created_at,
+            "mime": media_record.mime_type,
+            "bytes": media_record.byte_size,
+            "sha256": media_record.content_sha256,
+            "availability": media_record.availability,
+            "archivePath": media_record.archive_member,
+            "createdAt": media_record.created_at,
         }
-        if item.entry_sha256 != _entry_sha256(normalized_media):
+        if media_record.entry_sha256 != _entry_sha256(normalized_media):
             _fail(
                 "source_entry_mismatch",
                 "Media record does not match its source entry evidence.",
@@ -1149,8 +1149,8 @@ def build_owner_import_decision_plan(
     for source_key in sorted(requested_profiles):
         media_record_id = requested_profiles[source_key]
         selected = media_by_record.get(media_record_id)
-        identity = media_identity_by_record.get(media_record_id)
-        if selected is None or identity is None:
+        profile_identity = media_identity_by_record.get(media_record_id)
+        if selected is None or profile_identity is None:
             _fail("profile_media_missing", "Selected profile media is unavailable.")
         character = character_by_source_key[source_key]
         if selected.kind is not MediaKind.IMAGE:
@@ -1204,8 +1204,8 @@ def build_owner_import_decision_plan(
                 byte_size=selected.byte_size,
                 source_sha256=selected.content_sha256,
                 canonical_character_id=character.canonical_character_id,
-                projection_id=identity.projection_id,
-                version_id=identity.version_id,
+                projection_id=profile_identity.projection_id,
+                version_id=profile_identity.version_id,
                 archive_member=archive_member,
             )
         )
@@ -1309,6 +1309,7 @@ def build_owner_import_decision_plan(
     server_graph_sha256 = _domain_sha256(_GRAPH_DOMAIN, server_graph_payload)
 
     visual_counts = Counter(item.visual_class for item in characters)
+    class_counts = {key: int(visual_counts.get(key, 0)) for key in sorted(_VISUAL_CLASSES)}
     summary = {
         "characters": len(characters),
         "character_versions": len(bundle.characters),
@@ -1321,9 +1322,7 @@ def build_owner_import_decision_plan(
         "bundled_media": sum(item.availability == "bundled" for item in media),
         "remote_only_media": sum(item.availability == "remote_only" for item in media),
         "unknown_class_blockers": int(visual_counts.get("unknown", 0)),
-        "character_visual_classes": {
-            key: int(visual_counts.get(key, 0)) for key in sorted(_VISUAL_CLASSES)
-        },
+        "character_visual_classes": class_counts,
     }
     plan_core = {
         "type": _PLAN_TYPE,
@@ -1369,9 +1368,7 @@ def build_owner_import_decision_plan(
         summary=MappingProxyType(
             {
                 **summary,
-                "character_visual_classes": MappingProxyType(
-                    summary["character_visual_classes"]
-                ),
+                "character_visual_classes": MappingProxyType(class_counts),
             }
         ),
     )

@@ -1,0 +1,245 @@
+{
+  "nodes": {
+    "ApplyInstantIDAdvanced": {
+      "source": "pack",
+      "pack": "ComfyUI_InstantID"
+    },
+    "AudioConcat": {
+      "source": "core"
+    },
+    "BasicGuider": {
+      "source": "core"
+    },
+    "BasicScheduler": {
+      "source": "core"
+    },
+    "BatchImagesNode": {
+      "source": "core"
+    },
+    "CLIPLoader": {
+      "source": "core"
+    },
+    "CLIPTextEncode": {
+      "source": "core"
+    },
+    "CLIPVisionEncode": {
+      "source": "core"
+    },
+    "CLIPVisionLoader": {
+      "source": "core"
+    },
+    "CastleBreezyVoiceClone": {
+      "source": "separate",
+      "component": "BreezyVoice",
+      "note": "Requires a separately installed local BreezyVoice service and its local ComfyUI bridge; install.sh installs neither. The console reports dependent features as unavailable until both are present."
+    },
+    "CastleBreezyVoiceTTS": {
+      "source": "separate",
+      "component": "BreezyVoice",
+      "note": "Requires a separately installed local BreezyVoice service and its local ComfyUI bridge; install.sh installs neither. The console reports dependent features as unavailable until both are present."
+    },
+    "CheckpointLoaderSimple": {
+      "source": "core"
+    },
+    "ControlNetLoader": {
+      "source": "core"
+    },
+    "CreateVideo": {
+      "source": "core"
+    },
+    "EasyCache": {
+      "source": "core"
+    },
+    "EmptyAudio": {
+      "source": "core"
+    },
+    "EmptyLatentImage": {
+      "source": "core"
+    },
+    "EmptySD3LatentImage": {
+      "source": "core"
+    },
+    "F5TTSAudioInputs": {
+      "source": "pack",
+      "pack": "ComfyUI-F5-TTS"
+    },
+    "FluxGuidance": {
+      "source": "core"
+    },
+    "FluxKontextImageScale": {
+      "source": "core"
+    },
+    "GetImageRangeFromBatch": {
+      "source": "pack",
+      "pack": "ComfyUI-KJNodes"
+    },
+    "GrowMask": {
+      "source": "core"
+    },
+    "IPAdapterAdvanced": {
+      "source": "pack",
+      "pack": "ComfyUI_IPAdapter_plus"
+    },
+    "IPAdapterModelLoader": {
+      "source": "pack",
+      "pack": "ComfyUI_IPAdapter_plus"
+    },
+    "ImageBlur": {
+      "source": "core"
+    },
+    "ImageCompositeMasked": {
+      "source": "core"
+    },
+    "ImageResizeKJv2": {
+      "source": "pack",
+      "pack": "ComfyUI-KJNodes"
+    },
+    "ImageToMask": {
+      "source": "core"
+    },
+    "InstantIDFaceAnalysis": {
+      "source": "pack",
+      "pack": "ComfyUI_InstantID"
+    },
+    "InstantIDModelLoader": {
+      "source": "pack",
+      "pack": "ComfyUI_InstantID"
+    },
+    "InvertMask": {
+      "source": "core"
+    },
+    "KSampler": {
+      "source": "core"
+    },
+    "KSamplerSelect": {
+      "source": "core"
+    },
+    "LoadAudio": {
+      "source": "core"
+    },
+    "LoadImage": {
+      "source": "core"
+    },
+    "LoraLoaderModelOnly": {
+      "source": "core"
+    },
+    "MaskToImage": {
+      "source": "core"
+    },
+    "MiniMaxH3ImageToVideo": {
+      "source": "core"
+    },
+    "MiniMaxH3ReferenceToVideo": {
+      "source": "core"
+    },
+    "MiniMaxH3TeaCache": {
+      "source": "pack",
+      "pack": "ComfyUI-MiniMaxH3-TeaCache"
+    },
+    "ModelSamplingSD3": {
+      "source": "core"
+    },
+    "PathchSageAttentionKJ": {
+      "source": "pack",
+      "pack": "ComfyUI-KJNodes"
+    },
+    "QwenImage21Cache": {
+      "source": "core"
+    },
+    "RandomNoise": {
+      "source": "core"
+    },
+    "ReferenceLatent": {
+      "source": "core"
+    },
+    "ResizeAndPadImage": {
+      "source": "core"
+    },
+    "ResizeImageMaskNode": {
+      "source": "core"
+    },
+    "ResolutionSelector": {
+      "source": "core"
+    },
+    "SAM3_Detect": {
+      "source": "core"
+    },
+    "SAM3_VideoTrack": {
+      "source": "core"
+    },
+    "SCAIL2ColoredMask": {
+      "source": "core"
+    },
+    "SamplerCustom": {
+      "source": "core"
+    },
+    "SamplerCustomAdvanced": {
+      "source": "core"
+    },
+    "SaveAnimatedWEBP": {
+      "source": "core"
+    },
+    "SaveAudio": {
+      "source": "core"
+    },
+    "SaveImage": {
+      "source": "core"
+    },
+    "SaveVideo": {
+      "source": "core"
+    },
+    "TextEncodeQwenImage21": {
+      "source": "core"
+    },
+    "ThresholdMask": {
+      "source": "core"
+    },
+    "UNETLoader": {
+      "source": "core"
+    },
+    "VAEDecode": {
+      "source": "core"
+    },
+    "VAEDecodeAudio": {
+      "source": "core"
+    },
+    "VAELoader": {
+      "source": "core"
+    },
+    "VHS_LoadVideo": {
+      "source": "pack",
+      "pack": "ComfyUI-VideoHelperSuite"
+    },
+    "VHS_LoadVideoPath": {
+      "source": "pack",
+      "pack": "ComfyUI-VideoHelperSuite"
+    },
+    "VHS_VideoCombine": {
+      "source": "pack",
+      "pack": "ComfyUI-VideoHelperSuite"
+    },
+    "VHS_VideoInfo": {
+      "source": "pack",
+      "pack": "ComfyUI-VideoHelperSuite"
+    },
+    "WanContextWindowsManual": {
+      "source": "core"
+    },
+    "WanFirstLastFrameToVideo": {
+      "source": "core"
+    },
+    "WanImageToVideo": {
+      "source": "core"
+    },
+    "WanSCAILToVideo": {
+      "source": "core"
+    },
+    "Wav2Lip": {
+      "source": "pack",
+      "pack": "ComfyUI_wav2lip"
+    }
+  },
+  "uncovered": {
+    "ReActorFaceSwap": "Provider pack ComfyUI-ReActor is absent from custom_nodes.txt."
+  }
+}

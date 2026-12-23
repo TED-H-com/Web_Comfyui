@@ -17,10 +17,10 @@ ASPECTS = {
 
 
 def feature_definitions() -> list[dict]:
-    features = []
+    features: list[dict] = []
     for edit in (False, True):
         feature_id = "qwen21-edit" if edit else "qwen21-text2img"
-        fields = [{
+        fields: list[dict] = [{
             "id": "instruction" if edit else "positive", "type": "textarea",
             "label": "修改指令" if edit else "想生成什麼？", "default": "",
             "required": True, "rows": 4,
@@ -145,7 +145,7 @@ def compile_prompt(settings: dict, uploads: dict, *, edit: bool, seed: int, pref
     if not steps.is_integer():
         raise ValueError("步數必須是整數")
     cfg = _number(settings, "cfg", 1, 1, 5)
-    graph = {
+    graph: dict[str, dict] = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": MODEL, "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": CLIP, "type": "qwen_image", "device": "default"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": VAE}},

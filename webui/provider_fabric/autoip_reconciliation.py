@@ -7,22 +7,15 @@ import hmac
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping, Protocol
+from typing import Callable, Mapping, Sequence
 
 from media_projects.output_binding import bind_verified_output
 from media_projects.production_store import ProductionStateStore
 
+from .autoip import AutoIPOutputReader as ReconciliationClient
 from .autoip import AutoIPApiError, AutoIPClient, OutputDownloadReceipt
-from .models import CharacterRef, MediaKind, TaskReceipt, TaskState, VisualClass
+from .models import CharacterRef, MediaKind, TaskState, VisualClass
 from .store import InvalidTaskTransition, ProviderFabricStore, StoreConflictError
-
-
-class ReconciliationClient(Protocol):
-    def poll_task(self, task_uuid: str, *, client_request_id: str) -> TaskReceipt: ...
-
-    def download_output_to_staging(
-        self, task_uuid: str, index: int, staging_root: Path, **kwargs: object
-    ) -> OutputDownloadReceipt: ...
 
 
 ClientResolver = Callable[[str, str], ReconciliationClient]
@@ -251,6 +244,37 @@ def adopt_output(
     return projection_id
 
 
+def poll_reconcilable_tasks(
+    store: ProviderFabricStore,
+    *,
+    account_id: str | None = None,
+    external_task_id: str | None = None,
+) -> Sequence[Mapping[str, str]]:
+    """Read candidates before any reconciliation lease or output adoption."""
+    return store.list_owned_reconcilable_tasks(
+        provider_id="autoip",
+        account_id=account_id,
+        external_task_id=external_task_id,
+        limit=1 if external_task_id is not None else 16,
+    )
+
+
+def _matches_reconciliation(
+    store: ProviderFabricStore, locator: Mapping[str, str],
+    account_id: str | None, external_task_id: str | None,
+) -> bool:
+    try:
+        task = store.get_owned_task(locator["owner_user_id"], locator["task_id"])
+    except KeyError:
+        return False
+    # The poll query normalises both values the same way before it compares them.
+    return (
+        task["provider_id"] == "autoip"
+        and (account_id is None or task["account_id"] == str(account_id).strip().lower())
+        and (external_task_id is None or task["external_task_id"] == str(external_task_id).strip())
+    )
+
+
 def run_once(
     store: ProviderFabricStore,
     client_resolver: ClientResolver,
@@ -261,6 +285,7 @@ def run_once(
     production_store: ProductionStateStore | None = None,
     account_id: str | None = None,
     external_task_id: str | None = None,
+    polled_tasks: Sequence[Mapping[str, str]] | None = None,
 ) -> ReconciliationResult:
     """Reconcile at most one task; never resubmit provider generation work.
 
@@ -274,12 +299,12 @@ def run_once(
         raise TypeError("store and client_resolver are required")
     if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600")
-    for locator in store.list_owned_reconcilable_tasks(
-        provider_id="autoip",
-        account_id=account_id,
-        external_task_id=external_task_id,
-        limit=1 if external_task_id is not None else 16,
-    ):
+    candidates = polled_tasks if polled_tasks is not None else poll_reconcilable_tasks(
+        store, account_id=account_id, external_task_id=external_task_id
+    )
+    for locator in candidates:
+        if not _matches_reconciliation(store, locator, account_id, external_task_id):
+            continue
         try:
             task = store.claim_owned_reconciliation(
                 locator["owner_user_id"],
@@ -319,6 +344,7 @@ def run_once(
         if (
             receipt.provider_id != task["provider_id"]
             or receipt.client_request_id != task["client_request_id"]
+            or not receipt.external_task_id
             or receipt.external_task_id != task["external_task_id"]
         ):
             raise ValueError("provider reconciliation receipt does not match the durable task")
@@ -532,5 +558,5 @@ def run_once(
 
 
 __all__ = [
-    "ClientResolver", "ReconciliationResult", "adopt_output", "run_once",
+    "ClientResolver", "ReconciliationResult", "adopt_output", "poll_reconcilable_tasks", "run_once",
 ]

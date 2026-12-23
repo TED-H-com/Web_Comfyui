@@ -1,7 +1,6 @@
 """Offline native-browser coverage for the docs graph and inline simulation."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import json
 import shutil
 import subprocess
 import threading
@@ -167,7 +166,7 @@ def explorer_server():
 def test_explorers_browser(tmp_path, explorer_server, width):
     browser=shutil.which('chromium')
     if not browser:pytest.skip('Chromium unavailable')
-    result=subprocess.run([browser,'--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',f'--user-data-dir={tmp_path / "browser"}',f'--window-size={width},1000','--virtual-time-budget=15000','--dump-dom',explorer_server+f'/?width={width}'],capture_output=True,text=True,timeout=40)
+    result=subprocess.run([browser,'--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',f'--user-data-dir={tmp_path / "browser"}',f'--window-size={width},1000','--virtual-time-budget=15000','--dump-dom',explorer_server+f'/?width={width}'], check=False,capture_output=True,text=True,timeout=40)
     marker=result.stdout.split('id="test-result"')[-1].split('</pre>')[0]
     assert '>PASS' in marker,(marker[-1600:],result.stderr[-500:])
 

@@ -55,7 +55,7 @@ def instruction(**extras) -> dict:
 
 class FakeClient:
     def __init__(self) -> None:
-        self.calls = []
+        self.calls: list[tuple] = []
 
     def submit(self, intent, decision, job, *, client_request_id, quote):
         self.calls.append((intent, decision, job, client_request_id, quote))
@@ -317,7 +317,7 @@ class AutoIPWorkerTests(unittest.TestCase):
                     required_options=frozenset(options),
                     preferred_providers=("autoip",),
                 )
-                decision = RouteDecision(
+                RouteDecision(
                     selected_provider_id="autoip",
                     selected_variant_id=variant_id,
                     candidate_keys=(profile.key,),
@@ -370,7 +370,7 @@ class AutoIPWorkerTests(unittest.TestCase):
                 }
                 client = FakeClient()
                 processor = AutoIPSubmissionProcessor(
-                    lambda _owner, _account: client,
+                    lambda _owner, _account, *, client=client: client,
                     lambda _owner, selected, field: AutoIPFile(
                         field, paths[selected.asset_id], selected.visual_class,
                         selected.mime_type,

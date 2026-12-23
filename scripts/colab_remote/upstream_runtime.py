@@ -12,22 +12,21 @@ workflows/ (h3_video_api.json, h3_picture_api.json) and posted straight to Comfy
 and the final join are made here with ffmpeg. TTS posts the 32x32 H3 graph (sound only, audio VAE decode).
 """
 import hashlib
+import tempfile
+from typing import TYPE_CHECKING
 import json
 import os
 import shutil
 import subprocess
-import sys
 import time
-import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # h3graph.py sits next to this file (also on Colab)
-try:
+if TYPE_CHECKING or __package__:
     from . import h3graph as G
-except ImportError:
+else:
     import h3graph as G
 
 # H3JOB_LOCAL_TEST=1 runs the job part against a ComfyUI already running on a desktop (no install, no downloads);
@@ -91,6 +90,7 @@ def log(msg, stage=None):
 
 
 def sh(args, **kw):
+    kw.setdefault('timeout', 1800)
     subprocess.run(args, check=True, **kw)
 
 
@@ -196,7 +196,7 @@ def image_size(path):
     except ImportError:
         pass
     out = subprocess.run([ffmpeg_exe("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height", "-of", "json", str(path)], capture_output=True, text=True, check=True)
+                          "stream=width,height", "-of", "json", str(path)], timeout=120, capture_output=True, text=True, check=True)
     s = json.loads(out.stdout)["streams"][0]
     return int(s["width"]), int(s["height"])
 
@@ -211,7 +211,7 @@ def probe_video(path):
     except ImportError:
         pass
     out = subprocess.run([ffmpeg_exe("ffprobe"), "-v", "error", "-show_entries", "stream=codec_type,width,height",
-                          "-of", "json", str(path)], capture_output=True, text=True, check=True)
+                          "-of", "json", str(path)], timeout=120, capture_output=True, text=True, check=True)
     streams = json.loads(out.stdout).get("streams", [])
     v = next(s for s in streams if s.get("codec_type") == "video")
     return int(v["width"]), int(v["height"]), any(s.get("codec_type") == "audio" for s in streams)
@@ -229,7 +229,7 @@ def conform(src_path, dest, width, height, has_audio, tail=None):
             "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0", "-shortest",
             "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(dest)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, timeout=1200, check=True, capture_output=True)
 
 
 def join_clips(first, second, dest):
@@ -238,19 +238,19 @@ def join_clips(first, second, dest):
            "[0:v][a0][1:v][a1]concat=n=2:v=1:a=1[v][a]",
            "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "17", "-preset", "veryfast",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dest)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, timeout=1200, check=True, capture_output=True)
 
 
 def last_frame(src, dest):
     """The final decodable frame of a video (each frame of the last 1.5 s overwrites the same file)."""
     subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-sseof", "-1.5", "-i", str(src), "-update", "1",
-                    "-q:v", "2", str(dest)], check=True, capture_output=True)
+                    "-q:v", "2", str(dest)], timeout=1200, check=True, capture_output=True)
     if not Path(dest).is_file():
         raise RuntimeError("讀不到延伸影片的最後一格")
 
 
 # ---------------------------------------------------------------- inputs -> ComfyUI input folder
-STAGED = {}  # source file -> media item (each file is copied into ComfyUI's input folder once)
+STAGED: dict[tuple, dict] = {}
 
 
 def source_path(rel):
@@ -271,17 +271,34 @@ def source_path(rel):
 def stage(path, prefix="h3skill"):
     """Copy one file into ComfyUI's input folder and describe it (kind, size, audio track)."""
     path = Path(path)
-    key = str(path.resolve())
+    info = path.stat()
+    folder = comfy_input()
+    key = (path.resolve(), prefix, folder, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    if key in STAGED and not (folder / STAGED[key]["name"]).is_file():
+        del STAGED[key]
     if key not in STAGED:
         ext = path.suffix.lower()
         kind = "image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT else "audio" if ext in AUDIO_EXT else None
         if kind is None:
             raise RuntimeError(f"不支援的檔案格式：{path.name}")
-        digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
-        name = f"{prefix}_{digest}{ext}"
-        dst = comfy_input() / name
-        if not dst.is_file():
-            shutil.copy(str(path), str(dst))
+        if not prefix or Path(prefix).name != prefix:
+            raise ValueError("invalid staging prefix")
+        digest = hashlib.sha1()
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
+            tmp = Path(out.name)
+            try:
+                with path.open("rb") as source:
+                    while chunk := source.read(1024 * 1024):
+                        digest.update(chunk)
+                        out.write(chunk)
+                out.close()
+                after = path.stat()
+                if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != key[-5:]:
+                    raise RuntimeError("media changed while staging")
+                name = f"{prefix}_{digest.hexdigest()[:12]}{ext}"
+                os.replace(tmp, folder / name)
+            finally:
+                tmp.unlink(missing_ok=True)
         item = {"kind": kind, "name": name, "path": str(path), "width": None, "height": None, "has_audio": False}
         if kind == "image":
             item["width"], item["height"] = image_size(path)

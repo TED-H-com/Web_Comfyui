@@ -21,7 +21,9 @@ from dataclass representations and are never interpolated into exceptions.
 from __future__ import annotations
 
 import errno
-if '.' in (__package__ or ''):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or '.' in (__package__ or ''):
     from .. import file_lock as fcntl
 else:  # top-level webui package layout
     import file_lock as fcntl
@@ -36,6 +38,8 @@ import struct
 import threading
 import weakref
 from contextlib import contextmanager
+
+from .thread_bound import T, ThreadBoundContext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, NoReturn, Sequence, TypeAlias
@@ -611,66 +615,20 @@ def _authorized_owner(
     return owner
 
 
-class _ThreadBoundContext:
-    """Prevent a lock-owning context from being exited by another thread."""
-
-    __slots__ = ("_context", "_owner_thread", "_state", "_state_lock")
-
-    def __setattr__(self, _name: str, _value: object) -> None:
-        raise AttributeError("thread-bound contexts are immutable")
-
-    def __init__(self, context: object) -> None:
-        object.__setattr__(self, "_context", context)
-        object.__setattr__(self, "_owner_thread", None)
-        object.__setattr__(self, "_state", "idle")
-        object.__setattr__(self, "_state_lock", threading.Lock())
-
-    def __enter__(self) -> object:
-        owner = threading.current_thread()
-        with self._state_lock:
-            if self._state != "idle":
-                _configuration_error()
-            object.__setattr__(self, "_owner_thread", owner)
-            object.__setattr__(self, "_state", "entering")
-        try:
-            result = self._context.__enter__()  # type: ignore[attr-defined]
-        except BaseException:
-            with self._state_lock:
-                object.__setattr__(self, "_owner_thread", None)
-                object.__setattr__(self, "_state", "closed")
-            raise
-        with self._state_lock:
-            object.__setattr__(self, "_state", "active")
-        return result
-
-    def __exit__(
-        self,
-        exception_type: object,
-        exception: object,
-        traceback: object,
-    ) -> object:
-        with self._state_lock:
-            if (
-                self._state != "active"
-                or self._owner_thread is not threading.current_thread()
-            ):
-                raise RequestVaultConfigurationError(
-                    "Private request vault operation must exit in its owning thread"
-                )
-            object.__setattr__(self, "_state", "exiting")
-        try:
-            return self._context.__exit__(  # type: ignore[attr-defined]
-                exception_type, exception, traceback
-            )
-        finally:
-            with self._state_lock:
-                object.__setattr__(self, "_owner_thread", None)
-                object.__setattr__(self, "_state", "closed")
+class _ThreadBoundContext(ThreadBoundContext[T]):
+    __slots__ = ()
+    error = RequestVaultConfigurationError
+    busy_message = "Private request vault configuration is invalid"
 
 
 class RequestPublicationSession:
     """Thread-bound authority held under one vault process/flock session."""
 
+    _store: PrivateCanonicalRequestVault
+    _pid: int
+    _thread: threading.Thread
+    _token: object
+    _active: bool
     __slots__ = ("_store", "_pid", "_thread", "_token", "_active")
 
     def __setattr__(self, _name: str, _value: object) -> None:
@@ -1362,10 +1320,10 @@ class PrivateCanonicalRequestVault:
             os.close(named_owners)
         self._validate_root_names(allow_temporaries=False)
 
-    def _locked(self) -> _ThreadBoundContext:
+    def _locked(self) -> _ThreadBoundContext[None]:
         return _ThreadBoundContext(self._locked_context())
 
-    def publication_session(self) -> _ThreadBoundContext:
+    def publication_session(self) -> _ThreadBoundContext[RequestPublicationSession]:
         """Hold the vault lock across DB-first publication hand-offs."""
 
         return _ThreadBoundContext(self._publication_session_context())

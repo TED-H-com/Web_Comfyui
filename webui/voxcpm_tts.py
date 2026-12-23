@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import soundfile as sf
@@ -394,7 +395,7 @@ def generate_batch_audio(
                 seed=chunk_seed,
             )
             audio, chunk_metrics = normalize_generated_chunk(wav, sample_rate, index)
-            attempt_record = {
+            attempt_record: dict[str, Any] = {
                 "attempt": content_attempt,
                 "seed": chunk_seed,
                 "passed": True,
@@ -494,7 +495,9 @@ def attempt_seed(base_seed: int | None, attempt: int) -> int | None:
     return (base_seed + attempt) % 2_147_483_647
 
 
-def speaker_similarity(args, reference_audio: str, candidate: Path) -> float:
+def speaker_similarity(args, reference_audio: str | None, candidate: Path) -> float:
+    if not reference_audio:
+        raise ValueError("speaker comparison requires reference audio")
     cmd = [
         args.speaker_python,
         args.speaker_script,
@@ -529,7 +532,10 @@ def load_segments(path: Path) -> list[dict]:
     for expected, item in enumerate(data, start=1):
         if not isinstance(item, dict):
             raise ValueError("segment item must be an object")
-        index = int(item.get("index"))
+        raw_index = item.get("index")
+        if isinstance(raw_index, bool) or not isinstance(raw_index, (int, str)):
+            raise ValueError("segment index must be an integer")
+        index = int(raw_index)
         text = str(item.get("text") or "")
         if index != expected:
             raise ValueError("segment indexes must be 1-based and consecutive")
@@ -573,8 +579,8 @@ def generate_batch_segment(
     candidates = max(0, int(args.candidates or 0))
     total = candidates if candidates > 0 else max_attempts
     fixed_candidates = candidates > 0
-    attempt_paths = []
-    gate_attempts = []
+    attempt_paths: list[Path] = []
+    gate_attempts: list[dict[str, Any]] = []
     accepted_path = None
     best_path = None
     best_record = None
@@ -654,7 +660,7 @@ def generate_batch_segment(
         sf.write(str(candidate), wav, model.tts_model.sample_rate)
         attempt_paths.append(candidate)
         duration = len(wav) / float(model.tts_model.sample_rate)
-        record = {
+        record: dict[str, Any] = {
             "attempt": attempt,
             "seed": seed,
             "duration": round(duration, 2),
@@ -955,7 +961,7 @@ def main() -> int:
     prompt_wav_path = reference_audio if args.mode == "ultimate" or (args.mode == "lora" and has_prompt_text) else None
     reference_wav_path = reference_audio if args.mode in ("reference", "ultimate") or (args.mode == "lora" and reference_audio) else None
 
-    gate_attempts = []
+    gate_attempts: list[dict[str, Any]] = []
     attempt_paths = []
     accepted_path = None
     best_attempt = None
@@ -988,7 +994,7 @@ def main() -> int:
         sf.write(str(candidate), wav, model.tts_model.sample_rate)
         attempt_paths.append(candidate)
         duration = len(wav) / float(model.tts_model.sample_rate)
-        record = {
+        record: dict[str, Any] = {
             "attempt": attempt,
             "seed": seed,
             "duration": round(duration, 2),
@@ -1023,7 +1029,6 @@ def main() -> int:
 
     if accepted_path is None:
         cleanup_attempts(attempt_paths)
-        best_label = f"{best_similarity:.3f}" if best_similarity >= 0 else "n/a"
         from quality_rejection import QualityRejected
         rejection=QualityRejected({'stage':'speaker_gate','best_similarity':best_similarity,
                                    'threshold':args.speaker_threshold,'attempts':len(gate_attempts)})

@@ -166,6 +166,9 @@ class StaticSource:
             if isinstance(node,ast.Assign):
                 value=self.expr(node.value,scope)
                 for target in node.targets:self.assign(target,value,scope)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+                # A local annotation has no runtime effect. Evaluate only the allowed initializer.
+                self.assign(node.target, self.expr(node.value, scope), scope)
             elif isinstance(node,ast.AugAssign) and isinstance(node.op,ast.Add):
                 self.assign(node.target,self.expr(node.target,scope)+self.expr(node.value,scope),scope)
             elif isinstance(node,ast.Expr): self.expr(node.value,scope)

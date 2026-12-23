@@ -7,7 +7,7 @@ import json
 import re
 from urllib.parse import urlsplit
 from collections import Counter
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, cast
 
 from provider_fabric.store import ProviderFabricStore
 from provider_fabric.variant_profiles import (
@@ -174,7 +174,7 @@ def _canonical_inputs(
     records = []
     seen = set()
     identity_bindings = identity_bindings or {}
-    selected_identity_resources = {
+    selected_identity_resources: dict[str, set[str]] = {
         slot_id: set() for slot_id in identity_bindings
     }
     slot_by_id = {slot.slot_id: slot for slot in profile.input_slots}
@@ -188,7 +188,7 @@ def _canonical_inputs(
         ))
         if any(not isinstance(value, str) or _ID.fullmatch(value) is None for value in values):
             raise ValueError("production preparation input identity is invalid")
-        resource_id, projection_id, version_id, field_name = values
+        resource_id, projection_id, version_id, field_name = cast(tuple[str, str, str, str], values)
         if (resource_id, projection_id, version_id, field_name) in seen:
             raise ValueError("production preparation input is duplicated")
         seen.add((resource_id, projection_id, version_id, field_name))

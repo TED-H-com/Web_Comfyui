@@ -18,7 +18,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, TypeGuard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "webui"))
 import file_lock as fcntl
@@ -262,7 +262,7 @@ def _read_record(path_value: str | os.PathLike[str]) -> Mapping[str, Any]:
         os.close(parent_fd)
 
 
-def _exact_keys(value: Any, required: set[str]) -> bool:
+def _exact_keys(value: object, required: set[str]) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict) and set(value) == required
 
 

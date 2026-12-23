@@ -15,7 +15,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import signal
 import stat
@@ -36,6 +35,7 @@ for candidate in (str(HERE), str(REPO_ROOT), str(WEBUI_ROOT)):
         sys.path.insert(0, candidate)
 
 import run_native as guarded  # noqa: E402
+from provider_fabric.h3_worker import H3_UPLOAD_KEY_NAME, _read_upload_name_key, h3_upload_basename, load_or_create_upload_name_key  # noqa: E402
 import run_provider_graph as provider_graph  # noqa: E402
 from scripts.minimax_h3.artifacts import load_manifest  # noqa: E402
 from scripts.minimax_h3.authorization import (  # noqa: E402
@@ -133,6 +133,7 @@ def _contract_parts(contract_id: str) -> tuple[Any, Any, str, str]:
 def build_contract(
     *, contract_id: str, source_path: str | os.PathLike[str], prompt: str,
     motion: str | None, aspect: str | None, quality: str, seed: int, run_id: str,
+    create_key: bool, state_root: str | os.PathLike[str] = STATE_ROOT,
 ) -> tuple[dict[str, Any], Mapping[str, Mapping[str, object]]]:
     contract, variant, feature, slot = _contract_parts(contract_id)
     source, evidence, suffix = _image_evidence(source_path)
@@ -142,7 +143,15 @@ def build_contract(
         raise guarded.RunnerError("option_invalid", "Motion or aspect is invalid for this visual class.")
     if quality != "quality" or guarded.SAFE_RUN_ID.fullmatch(run_id) is None:
         raise guarded.RunnerError("option_invalid", "Qualification quality or run identifier is invalid.")
-    upload = f"castle_h3_{evidence['sha256'][:32]}{suffix}"
+    key_path = Path(state_root).expanduser().absolute() / H3_UPLOAD_KEY_NAME
+    if create_key:
+        key = load_or_create_upload_name_key(key_path)
+    else:
+        try:
+            key = _read_upload_name_key(key_path)
+        except (OSError, RuntimeError):
+            key = secrets.token_bytes(32)
+    upload = h3_upload_basename(key, str(evidence["sha256"]), suffix)
     output_prefix = f"Castle/minimax-h3/{contract.mode}/{run_id}"
     graph = compile_product_prompt(
         feature_id=feature,
@@ -246,9 +255,17 @@ def _worker(spec_path: Path) -> int:
         contract_id=spec["contract_id"], source_path=spec["source_path"],
         prompt=spec["prompt"], motion=spec["motion"], aspect=spec["aspect"],
         quality=spec["quality"], seed=spec["seed"], run_id=spec["run_id"],
+        state_root=spec["state_root"], create_key=True,
     )
     if hashlib.sha256(_canonical(graph)).hexdigest() != spec["graph_sha256"] or graph != spec["graph"]:
         raise guarded.RunnerError("worker_graph_mismatch", "Character qualification graph changed.")
+    generator = graph.get("5", {}).get("inputs")
+    if (not isinstance(generator, dict) or not isinstance(generator.get("prompt"), str)
+            or any(type(generator.get(k)) is not int or generator[k] <= 0
+                   for k in ("width", "height", "length"))):
+        raise guarded.RunnerError("worker_graph_mismatch", "Invalid character generator metadata.")
+    resolution = (int(generator["width"]), int(generator["height"]))
+    frames = int(generator["length"])
     contract = H3_CONTRACTS[spec["contract_id"]]
     manifest = load_manifest(guarded.DEFAULT_MANIFEST)
     decision = evaluate_local_inference_authorization(
@@ -307,9 +324,6 @@ def _worker(spec_path: Path) -> int:
             cancel_file=cancel_file,
         )
         output = provider_graph.bind_output(history, graph, Path(spec["output_dir"]))
-        generator = graph["5"]["inputs"]
-        resolution = (int(generator["width"]), int(generator["height"]))
-        frames = int(generator["length"])
         output_identity = guarded._artifact_snapshot(output)
         probe = guarded.probe_output(output, resolution=resolution, frames=frames)
         size, output_sha = provider_graph.stable_sha(output)
@@ -336,7 +350,7 @@ def _worker(spec_path: Path) -> int:
         "profile": request["profile"], "resolution": {"width": resolution[0], "height": resolution[1]},
         "frames": frames, "fps": guarded.native.STOCK_FPS, "seed": request["seed"],
         "prompt_sha256": hashlib.sha256(
-            str(graph["5"]["inputs"]["prompt"]).encode("utf-8")
+            str(generator["prompt"]).encode("utf-8")
         ).hexdigest(),
         "graph_sha256": spec["graph_sha256"], "prompt_id": prompt_id,
         "authorization": "authorized", "models_verified": len(models),
@@ -404,10 +418,8 @@ def _queue(spec: dict[str, Any], *, state_root: Path, queue_script: Path) -> int
     try:
         for signum in (signal.SIGINT, signal.SIGTERM):
             try:
-                previous_handlers[signum] = signal.getsignal(signum)
-                signal.signal(signum, request_cancel)
+                previous_handlers[signum] = signal.signal(signum, request_cancel)
             except ValueError:
-                previous_handlers.clear()
                 break
         while process.poll() is None:
             try:
@@ -434,9 +446,9 @@ def _queue(spec: dict[str, Any], *, state_root: Path, queue_script: Path) -> int
             ) from error
         return 0
     finally:
-        for signum, handler in previous_handlers.items():
+        for installed, handler in previous_handlers.items():
             try:
-                signal.signal(signum, handler)
+                signal.signal(installed, handler)
             except ValueError:
                 pass
         spec_path.unlink(missing_ok=True)
@@ -481,16 +493,16 @@ def run(argv: Sequence[str] | None = None) -> int:
         prompt = args.prompt if args.prompt is not None else guarded._read_prompt_file(args.prompt_file)
         run_id = guarded._new_run_id()
         seed = args.seed if args.seed is not None else secrets.randbits(64)
+        state_root = guarded._ensure_private_directory(args.state_dir) if args.execute else Path(args.state_dir)
         request, graph = build_contract(
             contract_id=args.contract, source_path=args.source_image, prompt=prompt,
             motion=args.motion, aspect=args.aspect, quality=args.quality, seed=seed,
-            run_id=run_id,
+            run_id=run_id, state_root=state_root, create_key=args.execute,
         )
         summary = sanitized_summary(request, graph, run_id)
         if not args.execute:
             print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
             return 0
-        state_root = guarded._ensure_private_directory(args.state_dir)
         comfy_dir = Path(args.comfy_dir).expanduser().resolve(strict=True)
         deadline = time.time() + args.timeout_seconds
         spec: dict[str, Any] = {

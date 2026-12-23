@@ -31,6 +31,14 @@
         "hard_hours": 6,
         "idle_minutes": 20,
         "max_units": 120
+      },
+      "voice_lane": {
+        "auto_eligible": false,
+        "eligible": true,
+        "preview": true,
+        "preview_label": "[Preview]",
+        "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+        "reasons": []
       }
     },
     "status": 200
@@ -374,7 +382,13 @@
               "status": "unsupported"
             },
             "colab": {
+              "auto_eligible": false,
+              "label": "Colab [Preview]",
+              "preview": true,
+              "preview_label": "[Preview]",
+              "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
               "reason": "尚未提供相容的執行契約",
+              "reasons": [],
               "status": "unsupported"
             },
             "comfy_cloud": {
@@ -400,7 +414,13 @@
               "status": "unsupported"
             },
             "colab": {
+              "auto_eligible": false,
+              "label": "Colab [Preview]",
+              "preview": true,
+              "preview_label": "[Preview]",
+              "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
               "reason": "此功能尚未開放生成",
+              "reasons": [],
               "status": "unsupported"
             },
             "comfy_cloud": {
@@ -426,7 +446,13 @@
               "status": "unsupported"
             },
             "colab": {
+              "auto_eligible": false,
+              "label": "Colab [Preview]",
+              "preview": true,
+              "preview_label": "[Preview]",
+              "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
               "reason": "尚未提供相容的執行契約",
+              "reasons": [],
               "status": "unsupported"
             },
             "comfy_cloud": {
@@ -452,7 +478,13 @@
               "status": "unsupported"
             },
             "colab": {
+              "auto_eligible": false,
+              "label": "Colab [Preview]",
+              "preview": true,
+              "preview_label": "[Preview]",
+              "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
               "reason": "尚未提供相容的執行契約",
+              "reasons": [],
               "status": "unsupported"
             },
             "comfy_cloud": {
@@ -478,7 +510,13 @@
               "status": "unsupported"
             },
             "colab": {
+              "auto_eligible": false,
+              "label": "Colab [Preview]",
+              "preview": true,
+              "preview_label": "[Preview]",
+              "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
               "reason": "此功能尚未開放生成",
+              "reasons": [],
               "status": "unsupported"
             },
             "comfy_cloud": {
@@ -3523,13 +3561,6 @@
     },
     "status": 200
   },
-  "/api/history?max_items=500&scope=own": {
-    "body": {
-      "error": "<urlopen error Demo recorder forbids outgoing connections>",
-      "ok": false
-    },
-    "status": 502
-  },
   "/api/provider-characters": {
     "body": {
       "characters": [],
@@ -3610,6 +3641,2196 @@
       ],
       "schema_version": 1,
       "transport_dispatched": false
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview anime-scene-card": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview character-angles": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview clipmode-character-photoshoot": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview dance": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "identity_style_calibrated": false,
+          "lane": "local",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "recipe_difference": "相同圖、權重與參數；不同 GPU 結果仍需校準",
+          "recipe_mode": "same_graph",
+          "recipe_mode_label": "同工作流",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "colab",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "recipe_difference": "相同圖、權重與參數；不同 GPU 結果仍需校準",
+          "recipe_mode": "same_graph",
+          "recipe_mode_label": "同工作流",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "autoip",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "平台自有模型，近似；採樣、尺寸與音色由服務決定",
+          "recipe_mode": "nearest_equivalent",
+          "recipe_mode_label": "近似配方",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "comfy_cloud",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "原 SCAIL 圖綁定帳號素材；模型與節點版本待確認",
+          "recipe_mode": "same_graph_with_substitutions",
+          "recipe_mode_label": "同工作流＋替換",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "runninghub",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "SCAIL 原權重；影片 loader 改上傳型，須先收藏模型",
+          "recipe_mode": "same_graph_with_substitutions",
+          "recipe_mode_label": "同工作流＋替換",
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview face-swap": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "feature_unavailable"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview first-last-frame": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "feature_unavailable"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview h3-image-video": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview h3-reference-video": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview h3-text-video": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "colab_compatibility": {
+        "code": "geometry_unsupported",
+        "reason": "原本 H3 畫布與 PRISM 不同；請明確選擇 PRISM 解析度，或使用 480P 橫／直預覽。",
+        "recipe_id": "h3-prism-ph3.v1",
+        "recipe_label": "PRISM / P-H3（不同於本機原工作流程）",
+        "supported": false
+      },
+      "colab_warnings": [
+        "改用 PRISM / P-H3 的固定推論配方；本機預設選項已轉換：acceleration"
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview image-blend": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview img2img": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [
+        "改用 AutoIP 服務配方；已轉換本機預設控制：steps, guidance, denoise。自訂控制與尺寸不會自動捨棄。"
+      ],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview img2video": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview lipsync": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview post-generator": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "feature_unavailable"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview qwen21-edit": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [
+        "改用 AutoIP 服務配方；已轉換本機預設控制：steps, cfg。自訂控制與尺寸不會自動捨棄。"
+      ],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview qwen21-text2img": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [
+        "改用 AutoIP 服務配方；已轉換本機預設控制：steps, cfg。自訂控制與尺寸不會自動捨棄。",
+        "Qwen 畫面設定已換算為相同的 1024x1024 像素；執行模型改為 AutoIP 服務配方。"
+      ],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "colab_compatibility": {
+        "code": "prompt_invalid",
+        "reason": "描述須為 1–16000 字，且不能包含空字元。",
+        "recipe_id": "h3-prism-ph3.v1",
+        "recipe_label": "PRISM / P-H3（不同於本機原工作流程）",
+        "supported": false
+      },
+      "colab_warnings": [
+        "改用 PRISM / P-H3 的固定推論配方；本機預設選項已轉換：negative, cfg, steps"
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview text2img": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [
+        "改用 AutoIP 服務配方；已轉換本機預設控制：steps, cfg, batchSize, useDopsd。自訂控制與尺寸不會自動捨棄。"
+      ],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "colab_compatibility": {
+        "code": "negative_unsupported",
+        "reason": "P-H3 不支援獨立負向提示詞，不能自動刪除。",
+        "recipe_id": "h3-prism-ph3.v1",
+        "recipe_label": "PRISM / P-H3（不同於本機原工作流程）",
+        "supported": false
+      },
+      "colab_warnings": [
+        "改用 PRISM / P-H3 的固定推論配方；本機預設選項已轉換：batchSize, useDopsd, cfg, steps"
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview video-loop": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview voice-batch": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "feature_unavailable"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "preview": true,
+          "preview_label": "[Preview]",
+          "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview voice-clone": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "preview": true,
+          "preview_label": "[Preview]",
+          "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview voice-library": {
+    "body": {
+      "accounts": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "feature_unavailable"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "preview": true,
+          "preview_label": "[Preview]",
+          "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview voice-speak": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "identity_style_calibrated": false,
+          "lane": "local",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "recipe_difference": "相同圖、權重與參數；不同 GPU 結果仍需校準",
+          "recipe_mode": "same_graph",
+          "recipe_mode_label": "同工作流",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "colab",
+          "preview": true,
+          "preview_label": "[Preview]",
+          "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "recipe_difference": "原 BreezyVoice 權重移入自己的執行器；需擁有者同意",
+          "recipe_mode": "same_graph_with_substitutions",
+          "recipe_mode_label": "同工作流＋替換",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "autoip",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "平台自有模型，近似；採樣、尺寸與音色由服務決定",
+          "recipe_mode": "nearest_equivalent",
+          "recipe_mode_label": "近似配方",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "comfy_cloud",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "共用環境未提供 Castle 聲音節點；須另建 Build",
+          "recipe_mode": "impossible",
+          "recipe_mode_label": "不支援",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "runninghub",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "可上傳私人模型；缺相同聲音節點與專屬權重綁定契約",
+          "recipe_mode": "impossible",
+          "recipe_mode_label": "不支援",
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview voxcpm-tts": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": true,
+          "estimated_cost": 0,
+          "identity_style_calibrated": false,
+          "lane": "local",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [],
+          "recipe_difference": "相同圖、權重與參數；不同 GPU 結果仍需校準",
+          "recipe_mode": "same_graph",
+          "recipe_mode_label": "同工作流",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "colab",
+          "preview": true,
+          "preview_label": "[Preview]",
+          "preview_note": "試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "recipe_difference": "原 VoxCPM2／LoRA 與 speaker gate 移入自己的執行器",
+          "recipe_mode": "same_graph_with_substitutions",
+          "recipe_mode_label": "同工作流＋替換",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "autoip",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "不支援：尚無 VoxCPM 聲音執行契約",
+          "recipe_mode": "impossible",
+          "recipe_mode_label": "不支援",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "comfy_cloud",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "共用環境未提供 Castle 聲音節點；須另建 Build",
+          "recipe_mode": "impossible",
+          "recipe_mode_label": "不支援",
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "identity_style_calibrated": false,
+          "lane": "runninghub",
+          "quality_label": "身份／畫風尚未校準",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "recipe_difference": "可上傳私人模型；缺相同聲音節點與專屬權重綁定契約",
+          "recipe_mode": "impossible",
+          "recipe_mode_label": "不支援",
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": "local"
     },
     "status": 200
   }
