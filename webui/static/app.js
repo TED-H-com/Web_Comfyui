@@ -1475,7 +1475,7 @@ function refreshAllData() {
   refreshHistory();
 }
 
-function renderAccountMenuContent({ managementOnly = false } = {}) {
+function renderAccountMenuContent({ managementOnly = false, opener } = {}) {
   const wrap = h("div", { class: "shell-menu-list" });
   if (!managementOnly) {
     wrap.appendChild(h("div", { class: "shell-identity-card" }, [
@@ -1487,7 +1487,7 @@ function renderAccountMenuContent({ managementOnly = false } = {}) {
       h("span", { text: "服務狀態" }),
       h("strong", { text: $("servicePill").textContent || "未知" }),
     ]));
-    if (window.ComputeSettings) wrap.appendChild(shellMenuButton("我的運算平台", () => openComputeSettings(window.matchMedia("(max-width: 767px)").matches ? $("moreMenuBtn") : $("managementMenuBtn"))));
+    if (window.ComputeSettings) wrap.appendChild(shellMenuButton("我的運算平台", () => openComputeSettings(opener)));
     wrap.appendChild(shellMenuButton("重新整理", refreshAllData));
     wrap.appendChild(shellMenuButton("角色創作資源中心", () => navigate({ view: "resources" })));
   }
@@ -1520,12 +1520,12 @@ function renderAccountMenuContent({ managementOnly = false } = {}) {
 }
 
 function openAccountMenu(opener, phone = false) {
-  openSheet({ id: "account", title: phone ? "更多" : "帳號", opener, content: renderAccountMenuContent(), className: phone ? "phone-sheet" : "identity-sheet" });
+  openSheet({ id: "account", title: phone ? "更多" : "帳號", opener, content: renderAccountMenuContent({ opener }), className: phone ? "phone-sheet" : "identity-sheet" });
 }
 
 function openManagementMenu(opener) {
   if (!isAdmin()) return;
-  openSheet({ id: "management", title: "管理", opener, content: renderAccountMenuContent({ managementOnly: true }), className: "identity-sheet" });
+  openSheet({ id: "management", title: "管理", opener, content: renderAccountMenuContent({ managementOnly: true, opener }), className: "identity-sheet" });
 }
 
 // ---- registry -------------------------------------------------------------

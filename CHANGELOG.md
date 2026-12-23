@@ -54,6 +54,9 @@ and English interfaces and a static guide and demo site.
   button always read the current node list. Every `/api/compute` answer is `private, no-store`.
 - Voice library files, experimental wardrobes and refused uploads are contained and cleaned up. A
   failed request removes only the files it created itself.
+- The compute settings sheet keeps keyboard focus inside it while an action such as a connection
+  test runs, so Escape still closes it. Closing the sheet returns focus to the control that opened
+  the menu.
 - Guarded voice results carry a signed ownership receipt.
 - All code-scanning findings were fixed in code. None were dismissed.
 

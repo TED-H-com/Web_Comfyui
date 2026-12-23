@@ -22,7 +22,7 @@
   const errorText=error=>({revision_conflict:'設定已更新，請重新整理後再試。',test_rate_limited:'請稍候 30 秒再測試。',forbidden:'目前帳號沒有這項操作權限。',provider_unavailable:'平台暫時無法使用。',invalid_request:'設定格式不正確；金鑰請勿包含空白或換行。',connection_in_use:'仍需此連線確認原任務，完成後可移除。',migration_required:'舊金鑰等待安全遷移，無須重新輸入。'}[error?.errorCode]||'操作未完成，請重新整理後再試。');
   function open(opener,{api,openSheet,isAdmin=false}){
     let disposed=false,busy=false,snapshot=null,order=[],features=null,colabSession=null,sessionTimer=null;
-    const root=el('div',{class:'compute-settings'}),notice=el('p',{class:'console-notice',role:'status','aria-live':'polite'});
+    const root=el('div',{class:'compute-settings'}),notice=el('p',{class:'console-notice',role:'status','aria-live':'polite',tabindex:-1});
     const main=el('div'),admin=el('div',{hidden:true}),tabs=el('div',{class:'console-actions'});
     const mine=button('我的運算平台',()=>show(false),{'aria-pressed':'true'}),manage=button('平台管理',()=>show(true),{'aria-pressed':'false'});
     if(isAdmin)tabs.append(mine,manage);
@@ -71,6 +71,7 @@
     }
     async function run(action,message='已儲存。'){
       if(busy)return;busy=true;notice.textContent='處理中…';root.setAttribute('aria-busy','true');
+      if(root.contains(document.activeElement))notice.focus({preventScroll:true});
       root.querySelectorAll('button').forEach(b=>b.disabled=true);
       try{const result=await action();if(!live())return;if(result?.connections)snapshot=result;else snapshot=await api('/api/compute/connections');
         if(live()){render();notice.textContent=result?.notice||message;}}
