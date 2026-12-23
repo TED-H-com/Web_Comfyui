@@ -19,6 +19,7 @@ import traceback
 import uuid
 from pathlib import Path
 
+from . import tasks
 from .config import (
     WEBUI_ROOT,
     Settings,
@@ -1196,6 +1197,10 @@ class OrchestratorWorker:
                 if ensure_review_after_commit:
                     review_result = ensure_reel_review(
                         conn, task["run_id"], self.settings)
+            try:
+                tasks.attach_output_provenance(task["task_type"], json_loads(task["input_json"], {}), outputs)
+            except Exception as error:
+                print(f"output provenance failed: {type(error).__name__}", flush=True)
             if review_result is not None:
                 self._maybe_trigger_reel_review_sync(
                     task["run_id"], review_result)

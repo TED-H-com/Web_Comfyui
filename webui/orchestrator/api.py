@@ -1128,9 +1128,13 @@ def list_reel_reviews_api(limit: int = 80) -> dict:
 
 def find_run_by_idempotency_key(key: str) -> dict | None:
     """Read-only lookup of the run created for an idempotency key, in the public run shape."""
-    initialize()
     with connect() as conn:
-        row = conn.execute("select * from workflow_runs where idempotency_key = ?", (key,)).fetchone()
+        try:
+            row = conn.execute("select * from workflow_runs where idempotency_key = ?", (key,)).fetchone()
+        except sqlite3.OperationalError as error:
+            if "no such table" in str(error):
+                return None
+            raise
         if row is None:
             return None
         run = _run_public(conn, row)

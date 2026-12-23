@@ -1331,6 +1331,7 @@ RunningHub 金幣門檻|RunningHub coin threshold
 目前不可執行|Currently unavailable
 目前不符合此方式的執行條件|This method's execution requirements are not currently met
 目前公開 API 已停用此工具，且現有圖輸出動畫 WebP；不能將它標成已支援的 MP4 影片配方。|This tool is disabled in the public API and its graph outputs animated WebP; it cannot be marked as a supported MP4 recipe.
+沒有權限|You do not have permission.
 目前帳號沒有這項操作權限。|Your account does not have permission for this operation.
 目前沒有可用容量|No capacity is currently available
 目前沒有可用帳號|No account is currently available

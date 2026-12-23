@@ -2283,6 +2283,33 @@ def set_output_provenance_issuer(issuer) -> None:
     _OUTPUT_PROVENANCE_ISSUER = issuer
 
 
+def attach_output_provenance(task_type: str, payload: dict, outputs: list) -> None:
+    """Sign the finished guarded audio in the process that owns the issuer."""
+    issuer = _OUTPUT_PROVENANCE_ISSUER
+    if task_type != "castle.voice_speak_guarded" or issuer is None:
+        return
+    try:
+        owner_email = str(payload.get("_output_owner_email") or "").strip()
+        if not owner_email:
+            return
+        output = _safe_output_path(payload.get("output_path"), "output_path")
+        if not any(item.get("path") == str(output) for item in outputs):
+            return
+        sidecar = _safe_output_path(payload.get("sidecar_path"), "sidecar_path")
+        if not sidecar.is_file():
+            return
+        metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+        if "provenance" in metadata:
+            return
+        job_id = str(payload.get("_run_id") or payload.get("_task_id") or "orchestrator")
+        receipt = issuer(output, job_id, {"email": owner_email, "jobKind": task_type})
+        if receipt:
+            metadata["provenance"] = receipt
+            _atomic_write_private_json(sidecar, metadata)
+    except Exception as error:
+        print(f"voice provenance receipt failed: {type(error).__name__}", flush=True)
+
+
 def _atomic_write_private_json(dest: Path, data: dict) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.tmp-{os.getpid()}-{time.time_ns()}")
@@ -2658,23 +2685,7 @@ def run_castle_voice_speak_guarded(payload: dict, work_dir: Path, cancel_file: P
     if _cancelled(cancel_file):
         raise KeyboardInterrupt()
     _atomic_copy(tmp_output, output)
-    owner_email = str(payload.get("_output_owner_email") or "").strip()
-    receipt = None
-    if owner_email and _OUTPUT_PROVENANCE_ISSUER is not None:
-        try:
-            receipt = _OUTPUT_PROVENANCE_ISSUER(output, job_id, {
-                "email": owner_email, "jobKind": "castle.voice_speak_guarded",
-            })
-        except Exception as error:
-            receipt = None
-            print(f"voice provenance receipt failed: {type(error).__name__}", flush=True)
-    if receipt:
-        metadata = json.loads(tmp_sidecar.read_text(encoding="utf-8"))
-        metadata["provenance"] = receipt
-        _atomic_write_private_json(sidecar, metadata)
-    else:
-        # Without a receipt the finished audio keeps the job-index ownership it always had.
-        _atomic_copy(tmp_sidecar, sidecar)
+    _atomic_copy(tmp_sidecar, sidecar)
     return [
         {
             "path": str(output),

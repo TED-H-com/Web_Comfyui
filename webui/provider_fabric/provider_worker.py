@@ -112,6 +112,28 @@ def poll_submissions(
     return (*deferred, *pending)
 
 
+def _matches_submission(
+    store: ProviderFabricStore, locator: Mapping[str, str],
+    provider_id: str | None, variant_ids: Sequence[str] | None,
+) -> bool:
+    # Polls return locators only. A deferred claim uses task_id, not outbox_id.
+    if "task_id" in locator:
+        task = store.get_owned_task(locator["owner_user_id"], locator["task_id"])
+        if task["outbox_id"] != locator["outbox_id"]:
+            return False
+    if provider_id is None and variant_ids is None:
+        return True
+    outbox = store.get_outbox(locator["outbox_id"])
+    if provider_id is not None:
+        account = store.get_provider_account(str(outbox["account_id"]))
+        if account["provider_id"] != provider_id:
+            return False
+    if variant_ids is not None:
+        decision = store.get_route_decision(str(outbox["decision_id"]))
+        return decision["selected_variant_id"] in variant_ids
+    return True
+
+
 def run_once(
     store: ProviderFabricStore,
     processor: SubmissionProcessor,
@@ -133,6 +155,8 @@ def run_once(
     )
     for locator in candidates:
         try:
+            if not _matches_submission(store, locator, provider_id, variant_ids):
+                continue
             if "task_id" in locator:
                 task = store.reclaim_owned_deferred_autoip_submission(
                     locator["owner_user_id"],

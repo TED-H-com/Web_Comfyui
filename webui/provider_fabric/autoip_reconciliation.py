@@ -259,6 +259,21 @@ def poll_reconcilable_tasks(
     )
 
 
+def _matches_reconciliation(
+    store: ProviderFabricStore, locator: Mapping[str, str],
+    account_id: str | None, external_task_id: str | None,
+) -> bool:
+    try:
+        task = store.get_owned_task(locator["owner_user_id"], locator["task_id"])
+    except KeyError:
+        return False
+    return (
+        task["provider_id"] == "autoip"
+        and (account_id is None or task["account_id"] == account_id)
+        and (external_task_id is None or task["external_task_id"] == external_task_id)
+    )
+
+
 def run_once(
     store: ProviderFabricStore,
     client_resolver: ClientResolver,
@@ -287,6 +302,8 @@ def run_once(
         store, account_id=account_id, external_task_id=external_task_id
     )
     for locator in candidates:
+        if not _matches_reconciliation(store, locator, account_id, external_task_id):
+            continue
         try:
             task = store.claim_owned_reconciliation(
                 locator["owner_user_id"],

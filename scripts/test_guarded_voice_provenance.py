@@ -56,11 +56,13 @@ def run_voice(output, tmp_path, monkeypatch, owner=OWNER['email']):
             'status': 'completed', 'outputs': [{'filename': audio.name, 'type': 'output'}],
         }))
     monkeypatch.setattr(tasks.subprocess, 'check_call', check_call)
-    artifacts = tasks.run_castle_voice_speak_guarded({
+    payload = {
         'chunks': ['hello'], 'persona': 'fixture', '_run_id': RUN_ID,
         'output_path': str(audio), 'sidecar_path': str(sidecar),
         '_output_owner_email': owner,
-    }, work, tmp_path / 'cancel')
+    }
+    artifacts = tasks.run_castle_voice_speak_guarded(payload, work, tmp_path / 'cancel')
+    tasks.attach_output_provenance('castle.voice_speak_guarded', payload, artifacts)
     assert owner not in json.dumps(artifacts)
     assert owner.encode() not in audio.read_bytes()
     assert calls

@@ -12,17 +12,22 @@ request identity, while independent requests may execute concurrently.
 
 from __future__ import annotations
 
-from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
 
+import fcntl
 import hashlib
 import json
 import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, Any, Callable, Iterator, Mapping, Sequence
@@ -52,6 +57,7 @@ if TYPE_CHECKING:
 
 
 SCHEMA_VERSION = 16
+_MIGRATION_LOCK = threading.Lock()
 SYSTEM_LOCAL_OWNER_ID = "castle-system:local-comfy"
 CHARACTER_LORA_CAPABILITY_ID = "photoshoot.sdxl-character-lora.v1"
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,127}$")
@@ -4177,6 +4183,7 @@ class ProviderFabricStore:
     def _connect(
         self,
         *,
+        configure_wal: bool = True,
         asset_classification: bool = False,
         autoip_history_adoption: bool = False,
         credential_finalize: bool = False,
@@ -4260,7 +4267,8 @@ class ProviderFabricStore:
                 )
                 connection.execute("PRAGMA foreign_keys = ON")
                 connection.execute(f"PRAGMA busy_timeout = {int(self._timeout * 1000)}")
-                ensure_wal(connection)
+                if configure_wal:
+                    ensure_wal(connection)
                 connection.execute("PRAGMA synchronous = FULL")
                 return connection
 
@@ -4325,6 +4333,47 @@ class ProviderFabricStore:
         process can recover after an interrupted first initialization.
         """
 
+        # Changing journal mode can write even on a query-only connection.
+        with closing(self._connect(configure_wal=False)) as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+                try:
+                    applied = {row[0] for row in connection.execute("SELECT version FROM schema_migrations")}
+                except sqlite3.OperationalError as error:
+                    if "no such table" not in str(error):
+                        raise
+                else:
+                    if applied == set(range(1, SCHEMA_VERSION + 1)):
+                        return SCHEMA_VERSION
+
+        with self._migration_lock():
+            return self._apply_migrations()
+
+    @contextmanager
+    def _migration_lock(self) -> Iterator[None]:
+        if str(self.path) == ":memory:" or str(self.path).startswith("file:"):
+            with _MIGRATION_LOCK:
+                yield
+            return
+        fd = os.open(
+            self.path.with_name(self.path.name + ".migrate.lock"),
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+        )
+        try:
+            deadline = time.monotonic() + 120
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ProviderFabricStoreError("database migration lock timed out") from None
+                    time.sleep(0.1)
+            yield
+        finally:
+            os.close(fd)
+
+    def _apply_migrations(self) -> int:
         connection = self._connect()
         try:
             connection.execute(
@@ -4640,7 +4689,8 @@ class ProviderFabricStore:
             version = int(row[0])
         finally:
             connection.close()
-        self.path.chmod(0o600)
+        if str(self.path) != ":memory:" and not str(self.path).startswith("file:"):
+            self.path.chmod(0o600)
         return version
 
     @property

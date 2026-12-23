@@ -17,7 +17,10 @@ unit-of-work API when one is introduced.
 
 from __future__ import annotations
 
-from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
 
 import hashlib
 import json

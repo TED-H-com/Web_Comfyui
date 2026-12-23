@@ -10,6 +10,10 @@ from contextlib import contextmanager, suppress
 from typing import Callable, Iterator
 
 
+LOCKED_POLL_LIMIT = 8  # Stop after this many consecutive locked candidate polls.
+LOCKED_POLL_EXIT = 75  # Temporary failure so the supervisor can restart the worker.
+
+
 def is_transient_lock(error: BaseException) -> bool:
     if not isinstance(error, sqlite3.OperationalError):
         return False

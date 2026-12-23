@@ -49,6 +49,7 @@ class CharacterQualificationTests(unittest.TestCase):
         values = {
             "contract_id": contract,
             "source_path": self.image,
+            "create_key": True,
             "prompt": "She waves and says hello.",
             "motion": None,
             "aspect": None,

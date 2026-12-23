@@ -12,7 +12,10 @@ filesystem paths, and image bytes do not belong in this database.
 
 from __future__ import annotations
 
-from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+try:
+    from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+except ModuleNotFoundError:
+    from webui.sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
 
 import math
 import hashlib
@@ -1513,8 +1516,8 @@ class PlatformSceneArtStore:
                 raise StoreConfigurationError() from error
 
     def _connect(self) -> sqlite3.Connection:
-        self._verify_private_database_file()
         def open_connection() -> sqlite3.Connection:
+            self._verify_private_database_file()
             connection = sqlite3.connect(
                 self.database_path,
                 timeout=BUSY_TIMEOUT_MS / 1000,

@@ -442,7 +442,7 @@ def test_kr_staged_input_may_be_renamed_to_an_ordinary_name(state):
     assert destination.read_bytes() == b"synthetic-fixture"
 
 
-def test_h3_key_creates_private_parent_and_refuses_symlink(tmp_path):
+def test_h3_key_creates_private_parent_and_follows_directory_link(tmp_path):
     path = tmp_path / 'clean-state' / 'h3-upload-name.key'
     key = load_or_create_upload_name_key(path)
     assert len(key) == 32
@@ -450,8 +450,6 @@ def test_h3_key_creates_private_parent_and_refuses_symlink(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     linked = tmp_path / 'linked-state'
     linked.symlink_to(path.parent, target_is_directory=True)
-    with pytest.raises(RuntimeError, match=KEY_ERROR):
-        load_or_create_upload_name_key(linked / path.name)
-    with pytest.raises(RuntimeError, match=KEY_ERROR):
-        load_or_create_upload_name_key(linked / 'new.key')
-    assert not (path.parent / 'new.key').exists()
+    assert load_or_create_upload_name_key(linked / path.name) == key
+    created = load_or_create_upload_name_key(linked / 'new.key')
+    assert (path.parent / 'new.key').read_bytes() == created
