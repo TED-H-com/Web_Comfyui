@@ -210,7 +210,7 @@ print(json.dumps({'state': state, 'files': files}, sort_keys=True, separators=('
             (21237, '06fe851d07ff7cecfbe7a28a5897fef58bcb1823f2ccc46910292f28d7f42cf2'),
         ),
         'runner/remote_job.py': (
-            (45322, 'd0fb582709e43f56e96dde61ac177cf190020313971848c3054856a0123bed7e'),
+            (45831, '666414a909a8734761baa56bfe866c983f62202b7611f15e926f067dbcf8414e'),
             (45309, '24fe1f33cd185874b49d9daf6e1e844b977816e2d55d1f8de7cafc337c7bc4e2'),
         ),
     }
@@ -260,7 +260,7 @@ def test_rb1_inner_duplicate_removes_staging(tmp_path, monkeypatch):
     real = cs.private_write
     once = []
 
-    def wrapped(path, data):
+    def wrapped(path, data, **kwargs):
         if '.staging-' in str(path) and not once:
             once.append(1)
             with svc.db() as db:
@@ -268,7 +268,7 @@ def test_rb1_inner_duplicate_removes_staging(tmp_path, monkeypatch):
                     'INSERT INTO jobs VALUES (?,?,?,?,?)',
                     (job_id, owner, account, request_hash, cs.encoded({'id': job_id, 'phase': 'queued', 'account_id': account, 'gpu': 'L4'})),
                 )
-        return real(path, data)
+        return real(path, data, **kwargs)
 
     monkeypatch.setattr(cs, 'private_write', wrapped)
     result = svc._submit(owner, body)
@@ -287,7 +287,7 @@ def test_rb1_failed_paths_leave_no_directory(tmp_path, monkeypatch, kind):
     real = cs.private_write
     once = []
 
-    def wrapped(path, data):
+    def wrapped(path, data, **kwargs):
         if '.staging-' in str(path) and not once:
             once.append(1)
             if kind == 'staging':
@@ -310,7 +310,7 @@ def test_rb1_failed_paths_leave_no_directory(tmp_path, monkeypatch, kind):
                     state = svc.sessions.new_state(owner, account, SUBJECT, {'idle_minutes': 20, 'hard_hours': 6, 'max_units': 120})
                     state.update(phase='ready', deadline_epoch=CLOCK + 1000)
                     db.execute('INSERT INTO work_sessions VALUES (?,?,?)', (state['id'], owner, cs.encoded(state)))
-        return real(path, data)
+        return real(path, data, **kwargs)
 
     monkeypatch.setattr(cs, 'private_write', wrapped)
     with pytest.raises((RuntimeError, ColabError)):

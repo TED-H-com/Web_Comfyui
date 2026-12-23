@@ -47,7 +47,11 @@ def fetch_public(url, limit=MAX_IMAGE):
         connection = http.client.HTTPConnection(parsed.hostname, port, timeout=25)
         # Pin the already-checked DNS answer, including across redirects.
         raw = socket.create_connection((address, port), timeout=25)
-        connection.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=parsed.hostname) if parsed.scheme == 'https' else raw
+        connection.sock = raw
+        if parsed.scheme == 'https':
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            connection.sock = context.wrap_socket(raw, server_hostname=parsed.hostname)
         try:
             connection.request('GET', urllib.parse.urlunsplit(('', '', parsed.path or '/', parsed.query, '')),
                                headers={'User-Agent': 'CastleMediaCollector/1.0', 'Accept-Encoding': 'identity'})

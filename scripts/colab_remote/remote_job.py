@@ -148,19 +148,28 @@ def atomic_json(path, value):
 
 def contained(root, relative, *, exists=False):
     root = Path(root)
-    if not isinstance(relative, str) or not relative or '\\' in relative:
+    if not isinstance(relative, str) or not relative or '\\' in relative or '\0' in relative:
         raise ValidationError('Invalid relative file path')
     rel = Path(relative)
     if rel.is_absolute() or any(p in {'.', '..'} for p in rel.parts):
         raise ValidationError('File path escapes job directory')
-    candidate = root / rel
-    if not candidate.resolve().is_relative_to(root.resolve()):
+    root = os.path.realpath(root)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    candidate = os.path.abspath(os.path.join(root, rel))
+    if not candidate.startswith(prefix):
         raise ValidationError('File path escapes job directory')
     cursor = candidate
     while cursor != root:
-        if cursor.is_symlink():
+        cursor = os.path.abspath(cursor)
+        if not cursor.startswith(prefix):
+            raise ValidationError('File path escapes job directory')
+        if os.path.islink(cursor):
             raise ValidationError('Symlink paths are not accepted')
-        cursor = cursor.parent
+        cursor = os.path.dirname(cursor)
+    resolved = os.path.realpath(candidate)
+    if not resolved.startswith(prefix):
+        raise ValidationError('File path escapes job directory')
+    candidate = Path(resolved)
     if exists and not candidate.is_file():
         raise ValidationError('Referenced input file is missing')
     return candidate
@@ -664,11 +673,11 @@ class Runner:
             raise ValidationError('Invalid or oversized output artifact')
         target = contained(self.root, 'out/' + ident + suffix)
         target.parent.mkdir(exist_ok=True)
-        if source != target:
+        if os.path.realpath(source) != str(target):
             temporary = target.with_suffix(target.suffix + '.tmp')
             shutil.copyfile(source, temporary)
             os.replace(temporary, target)
-        result = {'path': target.relative_to(self.root).as_posix(), 'size': size, 'sha256': file_digest(target),
+        result = {'path': target.relative_to(os.path.realpath(self.root)).as_posix(), 'size': size, 'sha256': file_digest(target),
                   'kind': 'audio' if kind == 'tts' else kind, 'seed': seed,
                   'prompt_id': self.state['jobs'][ident]['submission']['prompt_id']}
         return result

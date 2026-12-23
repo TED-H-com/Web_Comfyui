@@ -69,6 +69,52 @@ def test_handoff_freezes_owned_image_and_checks_corruption(execution):
     assert not list(service.s.COMFY_INPUT.glob('.pipeline-*'))
 
 
+def test_freeze_rejects_parent_escape_and_retains_direct_symlink_guard(execution, tmp_path_factory):
+    service, user, registrations = execution
+    outside = tmp_path_factory.mktemp('outside-media')
+    shutil.copyfile(service.s.COMFY_OUTPUT / 'result.png', outside / 'result.png')
+    (service.s.COMFY_OUTPUT / 'escape').symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ComputeRejected):
+        service.freeze_image(user['email'], user, service.s.COMFY_OUTPUT / 'escape/result.png')
+    (service.s.COMFY_OUTPUT / 'direct.png').symlink_to(service.s.COMFY_OUTPUT / 'result.png')
+    with pytest.raises(ComputeRejected):
+        service.freeze_image(user['email'], user, service.s.COMFY_OUTPUT / 'direct.png')
+    assert registrations == [] and not list(service.s.COMFY_INPUT.iterdir())
+    result = service.freeze_image(user['email'], user, service.s.COMFY_OUTPUT / 'result.png')
+    assert (service.s.COMFY_INPUT / result['file']['serverFile']).read_bytes() == (outside / 'result.png').read_bytes()
+
+
+def test_handoff_accepts_data_roots_reached_through_a_symlink(tmp_path):
+    """Media kept on a data disk behind a symlinked folder is a supported layout, not an escape."""
+    from PIL import Image
+    user = {'email': 'synthetic@example.invalid', 'role': 'operator'}
+    real = tmp_path / 'data-disk'
+    (real / 'output').mkdir(parents=True)
+    (real / 'state').mkdir()
+    link = tmp_path / 'home-link'
+    link.symlink_to(real, target_is_directory=True)
+    Image.new('RGB', (16, 16), 'blue').save(real / 'output/result.png')
+    server = SimpleNamespace(COMFY_INPUT=link / 'input', COMFY_OUTPUT=link / 'output',
+        user_for_email=lambda owner: copy.deepcopy(user) if owner == user['email'] else None,
+        get_colab_service=lambda: SimpleNamespace(root=link / 'state/colab'),
+        user_can_access_view_item=lambda actor, name, subfolder, kind, task: task == 'image-task',
+        record_input_upload_owner=lambda name, actor: None)
+    service = PipelineExecution(server)
+    expected = (real / 'output/result.png').read_bytes()
+    result = service.resolve_artifact(user['email'], image_receipt(), 0)
+    assert (real / 'input' / result['file']['serverFile']).read_bytes() == expected
+    for source in (link / 'output/result.png', real / 'output/result.png'):
+        frozen = service.freeze_image(user['email'], user, source)
+        assert (real / 'input' / frozen['file']['serverFile']).read_bytes() == expected
+    outside = tmp_path / 'outside.png'
+    shutil.copyfile(real / 'output/result.png', outside)
+    with pytest.raises(ComputeRejected):
+        service.freeze_image(user['email'], user, outside)
+    (real / 'output/direct.png').symlink_to(real / 'output/result.png')
+    with pytest.raises(ComputeRejected):
+        service.freeze_image(user['email'], user, link / 'output/direct.png')
+
+
 def test_handoff_rejects_foreign_owner_wrong_task_and_external_url(execution):
     service, user, _ = execution
     with pytest.raises(PermissionError):

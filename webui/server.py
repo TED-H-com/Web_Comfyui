@@ -182,7 +182,10 @@ SESSION_STORE_MAX_RECORDS = min(
 )
 SESSION_STORE_MAX_BYTES = 2 * 1024 * 1024
 SESSION_STORE_VERSION = 1
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+def valid_email(value: str) -> bool:
+    local, separator, domain = value.partition("@")
+    return bool(local and separator and "." in domain[1:-1] and not re.search(r"[@\s]", local + domain))
+
 CASTLE_ACCESS_TEAM_DOMAIN = os.environ.get("CASTLE_ACCESS_TEAM_DOMAIN", "").strip()
 LOCAL_SESSION_USER = {"email": "local@castle.internal", "role": "admin", "displayName": "本機管理"}
 LEGACY_SESSION_USER = {"email": "legacy@castle.internal", "role": "admin", "displayName": "傳統登入"}
@@ -2016,6 +2019,7 @@ def validate_media_upload(raw: bytes, name: str, content_type: str) -> tuple[str
 
 
 def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> str:
+    from safe_paths import contained_path
     if len(raw) > MAX_UPLOAD_DECODED:
         raise RequestTooLarge("Upload exceeds size limit")
     content_type = str(content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
@@ -2023,9 +2027,7 @@ def save_uploaded_bytes(raw: bytes, name: str, content_type: str, slot: str) -> 
     if content_type.startswith("image/"):
         return upload_image_to_comfy(raw, target_name, content_type)
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("Invalid upload path")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "Invalid upload path"))
     target.write_bytes(raw)
     return target_name
 
@@ -2064,6 +2066,7 @@ def experimental_total_bytes_for_user(email: str) -> int:
 
 
 def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
+    from safe_paths import contained_path
     source = experimental_user_asset_path(entry, filename)
     if source is None:
         raise ValueError("找不到角色照片")
@@ -2072,9 +2075,7 @@ def import_user_photo_to_input(entry: dict, filename: str, slot: str) -> dict:
         raise ValueError("素材檔太大，請先裁切後再使用")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     target_name = staged_input_name("user_photo", slot, source.name)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的角色照片檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的角色照片檔名"))
     shutil.copyfile(source, target)
     return {"filename": target_name, "name": source.name, "size": size, "kind": "image"}
 
@@ -2427,6 +2428,7 @@ def google_drive_file_meta(file_id: str) -> dict:
 
 
 def import_google_drive_file(file_id: str, slot: str) -> dict:
+    from safe_paths import contained_path
     meta = google_drive_file_meta(file_id)
     name = str(meta.get("name") or "drive_video")
     mime_type = str(meta.get("mimeType") or "")
@@ -2437,7 +2439,7 @@ def import_google_drive_file(file_id: str, slot: str) -> dict:
     if size and size > MAX_FETCH_BYTES:
         raise ValueError("Google Drive 影片超過大小上限，請先裁切後再使用")
     target_name = staged_input_name("drive", slot, name, mime_type)
-    target = COMFY_INPUT / target_name
+    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / target_name))
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     url = f"{GOOGLE_DRIVE_API}/files/{urllib.parse.quote(file_id)}?" + urllib.parse.urlencode({
         "alt": "media",
@@ -2476,10 +2478,11 @@ def _crawl_rel_path(raw: str) -> Path:
 
 
 def resolve_crawl_video_path(raw: str) -> Path:
+    from safe_paths import contained_path
     root = _crawl_video_root()
     rel = _crawl_rel_path(raw)
-    path = (root / rel).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
+    path = Path(contained_path(root, root / rel, "找不到這個 fb_crawl 影片"))
+    if not path.is_file():
         raise ValueError("找不到這個 fb_crawl 影片")
     if path.suffix.lower() not in CRAWL_VIDEO_EXTS:
         raise ValueError("不支援的影片格式")
@@ -2547,13 +2550,13 @@ def ensure_cv2_compatible_video(source: Path, target: Path) -> None:
 
 
 def orchestrator_adopt_source_allowed(path: Path) -> bool:
-    resolved = path.expanduser().resolve()
+    resolved = os.path.realpath(os.path.expanduser(path))
     for root in ORCH_ADOPT_ALLOWED_ROOTS:
         try:
             base = root.expanduser().resolve()
         except OSError:
             continue
-        if resolved.is_relative_to(base):
+        if resolved == str(base) or resolved.startswith(str(base) + os.sep):
             return True
     return False
 
@@ -2567,6 +2570,7 @@ def orchestrator_adopt_source_label(raw) -> str:
 
 
 def normalize_orchestrator_adopt_body(body: dict) -> dict:
+    from safe_paths import contained_path
     if not isinstance(body, dict):
         raise ValueError("request body must be an object")
     body = dict(body)
@@ -2595,10 +2599,17 @@ def normalize_orchestrator_adopt_body(body: dict) -> dict:
 
     source = str(body.get("source_path") or body.get("sourcePath") or "").strip()
     if source:
-        source_path = Path(source).expanduser().resolve()
+        source_path = Path(os.path.realpath(os.path.expanduser(source)))
         if not orchestrator_adopt_source_allowed(source_path):
             raise PermissionError("Artifact source path is outside allowed roots")
-        body["source_path"] = str(source_path)
+        for root in ORCH_ADOPT_ALLOWED_ROOTS:
+            try:
+                body["source_path"] = contained_path(root.expanduser(), source_path, "Artifact source path is outside allowed roots")
+                break
+            except ValueError:
+                continue
+        else:
+            raise PermissionError("Artifact source path is outside allowed roots")
     return body
 
 
@@ -2671,6 +2682,7 @@ def list_crawl_videos(query: str = "", limit: int = MAX_CRAWL_VIDEO_ITEMS) -> li
 
 
 def import_crawl_video(video_id: str, slot: str) -> dict:
+    from safe_paths import contained_path
     source = resolve_crawl_video_path(video_id)
     size = source.stat().st_size
     if size > MAX_FETCH_BYTES:
@@ -2679,7 +2691,7 @@ def import_crawl_video(video_id: str, slot: str) -> dict:
     codec = _video_codec(source)
     suffix = source.suffix if codec in CV2_VIDEO_CODECS else ".mp4"
     target_name = staged_input_name("crawl", slot, source.with_suffix(suffix).name)
-    target = COMFY_INPUT / target_name
+    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / target_name))
     ensure_cv2_compatible_video(source, target)
     return {"filename": target.name, "name": source.name, "size": target.stat().st_size, "source": video_id}
 
@@ -2861,14 +2873,13 @@ def dance_library_probe_video(path: Path) -> dict:
 
 
 def _dance_library_resolve_source(root_name: str, relative_path: str, require_file: bool = True) -> Path:
+    from safe_paths import contained_path
     roots = dance_library_source_roots()
     root = roots.get(str(root_name or ""))
     if root is None:
         raise ValueError("舞步模板來源不受信任")
     rel = _crawl_rel_path(relative_path)
-    path = (root / rel).resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("舞步模板來源超出允許範圍")
+    path = Path(contained_path(root, root / rel, "舞步模板來源超出允許範圍"))
     if require_file and (not path.is_file() or path.suffix.lower() not in DANCE_TEMPLATE_EXTS):
         raise ValueError("找不到舞步模板來源")
     return path
@@ -3796,6 +3807,7 @@ def import_dance_library_template(
     user: dict | None = None,
     enforce_access: bool = False,
 ) -> dict:
+    from safe_paths import contained_path
     _catalog, record = resolve_dance_library_template(template_id)
     if enforce_access and not user_can_access_dance_library_template(user, record):
         raise PermissionError("這個舞步模板尚未上架")
@@ -3808,9 +3820,7 @@ def import_dance_library_template(
         raise ValueError("舞步模板超過大小上限，請先裁切")
     target_name = staged_input_name("dance_library", slot, f"{record['id']}.mp4")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的舞步模板檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的舞步模板檔名"))
     shutil.copyfile(runtime, target)
 
     try:
@@ -3983,6 +3993,7 @@ def import_view_item_to_input(
     slot: str,
     expected_kind: str = "",
 ) -> dict:
+    from safe_paths import contained_path
     filename, subfolder, view_type = validate_view_parts(filename, subfolder, view_type)
     source = resolve_view_path(filename, subfolder, view_type)
     if source is None or not source.is_file():
@@ -3998,9 +4009,7 @@ def import_view_item_to_input(
         raise ValueError("素材檔太大，請先裁切後再使用")
     COMFY_INPUT.mkdir(parents=True, exist_ok=True)
     target_name = staged_input_name("chain", slot, source.name)
-    target = (COMFY_INPUT / target_name).resolve()
-    if not target.is_relative_to(COMFY_INPUT.resolve()):
-        raise ValueError("無效的素材檔名")
+    target = Path(contained_path(COMFY_INPUT.resolve(), COMFY_INPUT / target_name, "無效的素材檔名"))
     shutil.copyfile(source, target)
     return {"filename": target_name, "name": source.name, "size": size, "kind": kind}
 
@@ -4008,11 +4017,12 @@ def import_view_item_to_input(
 def resolve_server_file(name: str) -> str:
     """Validate a bare filename that already lives in COMFY_INPUT (e.g. produced
     by fetch_video_url) and return it. Rejects any path traversal."""
+    from safe_paths import contained_path
     bare = str(name or "")
     if not bare or bare != Path(bare).name:
         raise ValueError("無效的伺服器檔名")
-    path = (COMFY_INPUT / bare).resolve()
-    if not path.is_relative_to(COMFY_INPUT.resolve()) or not path.is_file():
+    path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare, "找不到下載的影片檔"))
+    if not path.is_file():
         raise ValueError("找不到下載的影片檔")
     return bare
 
@@ -4121,7 +4131,11 @@ def comfy_ws_messages(client_id: str):
     path = f"{parsed.path.rstrip('/')}/ws" if parsed.path else "/ws"
     path += f"?clientId={urllib.parse.quote(client_id)}"
     raw_sock = socket.create_connection((host, port), timeout=10)
-    sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host) if parsed.scheme == "https" else raw_sock
+    sock = raw_sock
+    if parsed.scheme == "https":
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        sock = context.wrap_socket(raw_sock, server_hostname=host)
     with sock:
         key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
         request = (
@@ -4960,26 +4974,31 @@ def png_image_dimensions(path: Path) -> tuple[int, int]:
 
 
 def character_wardrobe_upload_dir(character_id: str) -> Path:
+    from safe_paths import contained_path
     cid = safe_path_segment(str(character_id).lower(), "character")
     root = CHARACTER_LOCAL_ASSET_ROOT.resolve()
-    target = (root / cid / "wardrobe").resolve()
-    if not target.is_relative_to(root):
-        raise ValueError("Invalid wardrobe directory")
+    target = Path(contained_path(root, root / cid / "wardrobe", "Invalid wardrobe directory"))
     return target
 
 
 def uploaded_wardrobe_asset_path(character_id: str, filename: str) -> Path | None:
+    from safe_paths import contained_path
     name = Path(str(filename or "")).name
     if not name or name != filename or name.startswith("."):
         return None
     if Path(name).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
         return None
     base = character_wardrobe_upload_dir(character_id).resolve()
-    candidate = base / name
-    if candidate.is_symlink():
+    candidate = os.path.abspath(base / name)
+    if not candidate.startswith(str(base) + os.sep):
         return None
-    target = candidate.resolve()
-    if not target.is_relative_to(base) or not target.is_file():
+    if os.path.islink(candidate):
+        return None
+    try:
+        target = Path(contained_path(base, candidate))
+    except ValueError:
+        return None
+    if not target.is_file():
         return None
     return target
 
@@ -5083,13 +5102,22 @@ def uploaded_wardrobe_storage(character_id: str) -> tuple[int, int]:
 
 
 def wardrobe_thumbnail_cache_path(source: Path) -> Path | None:
+    from safe_paths import contained_path
     try:
+        for root in (CHARACTER_LOCAL_ASSET_ROOT, WARDROBE_ROOT, ANIME_SCENE_ROOT):
+            try:
+                source = Path(contained_path(root, source))
+                break
+            except ValueError:
+                continue
+        else:
+            return None
         stat = source.stat()
     except OSError:
         return None
     key = hashlib.sha256(f"{source.resolve()}:{stat.st_mtime_ns}".encode("utf-8")).hexdigest()
     suffix = source.suffix.lower() if source.suffix.lower() in {".jpg", ".jpeg", ".webp"} else ".png"
-    return WARDROBE_THUMB_ROOT / f"{key}{suffix}"
+    return Path(contained_path(WARDROBE_THUMB_ROOT, WARDROBE_THUMB_ROOT / f"{key}{suffix}"))
 
 
 def wardrobe_thumbnail_path(source: Path) -> Path | None:
@@ -5943,11 +5971,14 @@ def validate_voiceover_batch_id(batch_id: str) -> str:
 
 
 def voiceover_batch_dir(batch_id: str) -> Path:
+    from safe_paths import contained_path
     batch_id = validate_voiceover_batch_id(batch_id)
-    return VOICEOVER_ROOT / batch_id
+    return Path(contained_path(VOICEOVER_ROOT, VOICEOVER_ROOT / batch_id, "批次 ID 格式錯誤"))
 
 
 def voiceover_read_json(path: Path, fallback):
+    from safe_paths import contained_path
+    path = Path(contained_path(VOICEOVER_ROOT, path))
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -5957,8 +5988,10 @@ def voiceover_read_json(path: Path, fallback):
 
 
 def voiceover_atomic_write_json(path: Path, payload: dict | list) -> None:
+    from safe_paths import contained_path
+    path = Path(contained_path(VOICEOVER_ROOT, path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp = Path(contained_path(VOICEOVER_ROOT, path.with_name(f".{path.name}.tmp-{os.getpid()}")))
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -6123,6 +6156,7 @@ def voiceover_strip_old(record: dict) -> dict:
 
 
 def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) -> tuple[dict, dict]:
+    from safe_paths import contained_path
     redo_runs = batch.get("redo_runs")
     if not isinstance(redo_runs, dict):
         redo_runs = {}
@@ -6137,7 +6171,7 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
         status = voiceover_run_status(str(run_id or ""))
         if not voiceover_terminal_status(status):
             continue
-        mini_path = batch_dir / f"manifest.redo_{index:02d}.json"
+        mini_path = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"manifest.redo_{index:02d}.json"))
         if not mini_path.exists():
             continue
         mini = voiceover_read_json(mini_path, {})
@@ -6169,9 +6203,10 @@ def voiceover_merge_redo_if_ready(batch_dir: Path, batch: dict, manifest: dict) 
 
 
 def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
-    current = batch_dir / f"seg_{index:02d}.wav"
-    old_file = batch_dir / f"seg_{index:02d}_old.wav"
-    swap = batch_dir / f"seg_{index:02d}.swap.wav"
+    from safe_paths import contained_path
+    current = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}.wav"))
+    old_file = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}_old.wav"))
+    swap = Path(contained_path(VOICEOVER_ROOT, batch_dir / f"seg_{index:02d}.swap.wav"))
     if not current.is_file():
         raise ValueError("找不到目前版本音檔")
     if not old_file.is_file():
@@ -6200,13 +6235,14 @@ def voiceover_restore_segment(batch_dir: Path, index: int) -> dict:
 
 
 def resolve_uploaded_audio_path(name: str) -> Path:
+    from safe_paths import contained_path
     bare = str(name or "")
     if not bare:
         raise ValueError("請從聲音庫選擇或上傳參考音訊")
     if bare != Path(bare).name:
         raise ValueError("Invalid audio filename")
-    path = (COMFY_INPUT / bare).resolve()
-    if not path.is_relative_to(COMFY_INPUT.resolve()) or not path.is_file():
+    path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare, "找不到參考音訊"))
+    if not path.is_file():
         raise ValueError("找不到參考音訊")
     return path
 
@@ -8683,6 +8719,7 @@ def validate_voice_generation_contract(
 
 def record_input_upload_owner(filename: str, user: dict | None) -> None:
     """Bind a completed upload/import to its owner and immutable source bytes."""
+    from safe_paths import contained_path
     import sqlite3
     from contextlib import closing
 
@@ -8690,7 +8727,7 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
     if not owner:
         raise PermissionError("請先登入")
     bare = resolve_server_file(filename)
-    source = (COMFY_INPUT / bare).resolve()
+    source = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
     size, digest = source.stat().st_size, sha256_file(source)
     root = JOB_INDEX_PATH.parent / ".input-ownership"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -8726,6 +8763,7 @@ def record_input_upload_owner(filename: str, user: dict | None) -> None:
 
 def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
     """Read only owner evidence first; hash a source only for its recorded owner."""
+    from safe_paths import contained_path
     import sqlite3
     from contextlib import closing
 
@@ -8740,7 +8778,7 @@ def user_can_use_uploaded_input(user: dict | None, filename: str) -> bool:
                              (str(COMFY_INPUT.resolve()), bare)).fetchone()
         if not row or row[0] != owner:
             return False
-        source = (COMFY_INPUT / bare).resolve()
+        source = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
         return source.stat().st_size == row[1] and hmac.compare_digest(sha256_file(source), row[2])
     except (OSError, ValueError, sqlite3.Error):
         return False
@@ -10118,7 +10156,16 @@ def bind_character_capability_files(
 
 
 def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
-    source = Path(str(file_info.get("_characterAssetPath") or ""))
+    from safe_paths import contained_path
+    source = None
+    for root in [*CHARACTER_ASSET_ALLOWED_ROOTS, WARDROBE_ROOT, ANIME_SCENE_ROOT, COMFY_INPUT]:
+        try:
+            source = Path(contained_path(root, str(file_info.get("_characterAssetPath") or "")))
+            break
+        except ValueError:
+            continue
+    if source is None:
+        raise ValueError("角色造型檔案在送出前已變更，請重新選擇")
     expected_hash = str(file_info.get("_characterAssetHash") or "").strip()
     theme = safe_path_segment(str(file_info.get("_characterAssetTheme") or ""), "outfit")
     if not source.is_file() or not expected_hash or sha256_file(source) != expected_hash:
@@ -10127,14 +10174,14 @@ def stage_character_asset_for_comfy(file_info: dict, character_id: str) -> str:
     cid = safe_path_segment(str(character_id or "character"), "character")
     suffix = source.suffix.lower() if source.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} else ".png"
     filename = f"castle_character_{cid}_{theme}_{expected_hash[:12]}{suffix}"
-    target = COMFY_INPUT / filename
+    target = Path(contained_path(COMFY_INPUT, COMFY_INPUT / filename, "角色造型暫存路徑無效"))
     input_root = COMFY_INPUT.resolve()
     if target.exists():
         if not target.resolve().is_relative_to(input_root) or not target.is_file():
             raise ValueError("角色造型暫存路徑無效")
         if sha256_file(target) == expected_hash:
             return filename
-    temporary = COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+    temporary = Path(contained_path(COMFY_INPUT, COMFY_INPUT / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"))
     try:
         shutil.copy2(source, temporary)
         os.replace(temporary, target)
@@ -10537,20 +10584,20 @@ def experimental_email_slug(email: str) -> str:
 
 
 def experimental_character_dir(entry: dict) -> Path | None:
+    from safe_paths import contained_path
     owner = normalize_email(str(entry.get("ownerEmail") or ""))
     cid = safe_path_segment(str(entry.get("id") or "").lower(), "")
     if not owner or not cid:
         return None
-    base = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid).resolve()
     try:
-        if not base.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-            return None
-    except OSError:
+        base = Path(contained_path(CHARACTER_USER_ASSET_ROOT, CHARACTER_USER_ASSET_ROOT / experimental_email_slug(owner) / cid))
+    except (OSError, ValueError):
         return None
     return base
 
 
 def experimental_user_asset_path(entry: dict, filename: str) -> Path | None:
+    from safe_paths import contained_path
     if not is_experimental_character(entry):
         return None
     name = Path(str(filename or "")).name
@@ -10561,11 +10608,11 @@ def experimental_user_asset_path(entry: dict, filename: str) -> Path | None:
     base = experimental_character_dir(entry)
     if base is None:
         return None
-    target = (base / name).resolve()
     try:
-        if not target.is_relative_to(base.resolve()) or not target.is_file():
+        target = Path(contained_path(base, base / name))
+        if not target.is_file():
             return None
-    except OSError:
+    except (OSError, ValueError):
         return None
     return target
 
@@ -12080,6 +12127,7 @@ def _llm_complete(
 
 
 def _assist_reference_parts(references: object) -> tuple[dict, ...]:
+    from safe_paths import contained_path
     if references in (None, []):
         return ()
     if not isinstance(references, list) or len(references) > ASSIST_MAX_REFERENCES:
@@ -12097,7 +12145,7 @@ def _assist_reference_parts(references: object) -> tuple[dict, ...]:
             raw, declared_type = decode_data_url(data_url, ASSIST_MAX_REFERENCE_BYTES)
         else:
             bare = resolve_server_file(server_file)
-            path = (COMFY_INPUT / bare).resolve()
+            path = Path(contained_path(COMFY_INPUT, COMFY_INPUT / bare))
             size = path.stat().st_size
             if size > ASSIST_MAX_REFERENCE_BYTES:
                 raise RequestTooLarge("參考圖檔案過大")
@@ -16544,13 +16592,12 @@ def validate_view_query(query: str) -> str:
 def resolve_view_path(filename: str, subfolder: str, view_type: str) -> Path | None:
     """On-disk path for a validated /view item, or None if the bucket is unknown.
     Guards against escaping the bucket dir even though the parts are pre-validated."""
+    from safe_paths import contained_path
     base = VIEW_DIRS.get(view_type)
     if base is None:
         return None
     target = (base / subfolder / filename) if subfolder else (base / filename)
-    target = target.resolve()
-    if not target.is_relative_to(base.resolve()):
-        raise ValueError("Invalid path")
+    target = Path(contained_path(base, target, "Invalid path"))
     return target
 
 
@@ -17239,6 +17286,7 @@ class Handler(BaseHTTPRequestHandler):
             target = CANONICAL_WEB_ORIGIN + "/" + parsed.path.lstrip("/")
             if parsed.query:
                 target += "?" + parsed.query
+            target = re.sub(r"[\x00-\x1f\x7f]", "", target).replace("\r", "").replace("\n", "")
             self.send_response(308)
             self.send_header("Location", target)
             self.send_header("Cache-Control", "no-store")
@@ -20156,7 +20204,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             role = str(body.get("role") or "user")
@@ -20188,7 +20236,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             with _USERS_LOCK:
@@ -20223,7 +20271,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json(MAX_TEXT_BODY)
             email = normalize_email(str(body.get("email") or ""))
-            if not EMAIL_RE.fullmatch(email):
+            if not valid_email(email):
                 self.send_json({"ok": False, "error": "Email 格式不正確"}, 400)
                 return
             with _USERS_LOCK:
@@ -21869,6 +21917,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_wardrobe_upload(self, path: str) -> None:
+        from safe_paths import contained_path
         try:
             parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
             if len(parts) != 4 or parts[3] != "wardrobe":
@@ -21899,10 +21948,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("參考收藏空間已滿，請先刪除不需要的圖片")
                 target_dir = character_wardrobe_upload_dir(character["id"])
                 target_dir.mkdir(parents=True, exist_ok=True)
-                target = (target_dir / target_name).resolve()
-                if not target.is_relative_to(target_dir.resolve()):
-                    raise ValueError("Invalid wardrobe filename")
-                temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")
+                target = Path(contained_path(target_dir.resolve(), target_dir / target_name, "Invalid wardrobe filename"))
+                temporary = Path(contained_path(target_dir, target.with_name(f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(2)}")))
                 try:
                     temporary.write_bytes(raw)
                     os.chmod(temporary, 0o600)
@@ -21979,6 +22026,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_character_experimental_create(self) -> None:
+        from safe_paths import contained_path
         try:
             user = self.current_user()
             email = normalize_email(str((user or {}).get("email") or ""))
@@ -22031,16 +22079,12 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 base = safe_path_segment(name.lower().replace(" ", "-"), "experimental")
                 cid = _available_character_id(base, {item["id"] for item in current_entries})
-                target_dir = (CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid).resolve()
-                if not target_dir.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                    raise ValueError("Invalid upload path")
+                target_dir = Path(contained_path(CHARACTER_USER_ASSET_ROOT, CHARACTER_USER_ASSET_ROOT / experimental_email_slug(email) / cid, "Invalid upload path"))
                 target_dir.mkdir(parents=True, exist_ok=True)
                 media = []
                 for item in decoded:
                     target_name = f"photo_{int(time.time())}_{secrets.token_hex(4)}{item['suffix']}"
-                    target = (target_dir / Path(target_name).name).resolve()
-                    if not target.is_relative_to(CHARACTER_USER_ASSET_ROOT.resolve()):
-                        raise ValueError("Invalid upload filename")
+                    target = Path(contained_path(CHARACTER_USER_ASSET_ROOT.resolve(), target_dir / Path(target_name).name, "Invalid upload filename"))
                     with target.open("xb") as stream:
                         rollback.callback(target.unlink, missing_ok=True)
                         stream.write(item["raw"])
@@ -22530,6 +22574,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(error, 500)
 
     def api_history_rename(self) -> None:
+        from safe_paths import contained_path
         try:
             (filename, subfolder, view_type), body = self._view_parts_from_body()
             target = resolve_view_path(filename, subfolder, view_type)
@@ -22559,16 +22604,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not target.is_file():
                     self.send_json({"ok": False, "error": "檔案不存在"}, 404)
                     return
-                destination = target.with_name(new_filename).resolve()
                 base = VIEW_DIRS[view_type].resolve()
-                if not destination.is_relative_to(base):
+                try:
+                    destination = Path(contained_path(base, target.with_name(new_filename), "Invalid path"))
+                except ValueError:
                     self.send_json({"ok": False, "error": "Invalid path"}, 400)
                     return
                 if destination.exists():
                     self.send_json({"ok": False, "error": "同名檔案已存在"}, 409)
                     return
                 old_sidecar = direct_sidecar_path(target)
-                new_sidecar = direct_sidecar_path(destination)
+                new_sidecar_name = os.path.abspath(direct_sidecar_path(destination))
+                if not new_sidecar_name.startswith(str(base) + os.sep):
+                    raise ValueError("Invalid path")
+                new_sidecar = Path(new_sidecar_name)
                 if new_sidecar.exists():
                     self.send_json({"ok": False, "error": "同名素材資料已存在"}, 409)
                     return
@@ -22591,7 +22640,7 @@ class Handler(BaseHTTPRequestHandler):
                     subfolder=subfolder,
                     view_type=view_type,
                 )
-                staging_sidecar = new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")
+                staging_sidecar = Path(contained_path(base, new_sidecar.with_name(f".{new_sidecar.name}.rename-{os.getpid()}-{secrets.token_hex(4)}")))
                 atomic_write_json(staging_sidecar, sidecar_data, 0o600)
                 try:
                     move_file_no_replace(target, destination)
@@ -24082,6 +24131,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "personas": [], "daemon": False})
 
     def api_voices_upload(self) -> None:
+        from safe_paths import contained_path
         try:
             user = self.current_user()
             body = self.read_json(MAX_UPLOAD_BODY)
@@ -24129,7 +24179,7 @@ class Handler(BaseHTTPRequestHandler):
                 entry["settings"] = settings_meta
             with _VOICE_LOCK:
                 VOICE_LIBRARY.mkdir(parents=True, exist_ok=True)
-                (VOICE_LIBRARY / filename).write_bytes(raw)
+                Path(contained_path(VOICE_LIBRARY, VOICE_LIBRARY / filename)).write_bytes(raw)
                 entries = load_voice_index()
                 entries.insert(0, entry)
                 save_voice_index(entries)

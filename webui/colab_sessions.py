@@ -741,11 +741,11 @@ class WorkSessions:
         entries.append(('node-requirements.json',encoded({k:sorted(v) for k,v in node_requirements.items()}).encode()))
         uploads=[]
         for name,raw in entries:
-            private_write(directory/name,raw)
+            private_write(directory/name,raw,root=self.s.root)
             uploads.append({'path':name,'size':len(raw),'sha256':digest(raw)})
         from scripts.colab_session_diagnostics import plan_id
         from scripts.colab_session_archive import pack
-        archive=pack(entries);private_write(directory/'bootstrap.tar',archive)
+        archive=pack(entries);private_write(directory/'bootstrap.tar',archive,root=self.s.root)
         return self.save(state['id'],bootstrap_archive={'sha256':digest(archive),'size':len(archive)},archive_uploaded=False,archive_verified=False,uploads=uploads,upload_index=0,plan_catalog={plan_id(p):p for p in plans},prepared_plans=[],failed_plans={})
 
     def waiting(self,state):
@@ -913,7 +913,7 @@ class WorkSessions:
                 tail=self.s._exec(state,code).get('tail','')
                 # Remote output is untrusted: enforce the same structural grammar.
                 from scripts.colab_session_diagnostics import decode_tail
-                private_write(self.s.root/'sessions'/state['id']/((pid or 'bootstrap')+'.stderr.txt'),decode_tail(tail).encode())
+                private_write(self.s.root/'sessions'/state['id']/((pid or 'bootstrap')+'.stderr.txt'),decode_tail(tail).encode(),root=self.s.root)
             except Exception:
                 from colab_service import _safe_warning
                 _safe_warning("Colab bootstrap diagnostics unavailable. Continuing plan recovery.")
@@ -934,7 +934,7 @@ class WorkSessions:
         deadline=min(self.s.clock()+job['max_minutes']*60,state['deadline_epoch'])
         path=self.s.root/'jobs'/job['id']/'manifest.json'
         manifest=json.loads(path.read_text());manifest['deadline_epoch']=deadline
-        raw=encoded(manifest).encode();private_write(path,raw)
+        raw=encoded(manifest).encode();private_write(path,raw,root=self.s.root)
         uploads=[u for u in job['uploads'] if not u['path'].startswith('runner/')]
         for item in uploads:
             if item['path']=='manifest.json':item.update(size=len(raw),sha256=digest(raw))

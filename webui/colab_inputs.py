@@ -23,4 +23,4 @@ def preflight(bundle,files,root):
     with tempfile.TemporaryDirectory(prefix='input-preview-',dir=root) as directory:
         for item in bundle['inputs']:
             raw=files[item['slot']];name=input_name(item['name'],raw,item['kind'])
-            p=Path(directory)/Path(name).name;private_write(p,raw);validate_media(p)
+            p=Path(directory)/Path(name).name;private_write(p,raw,root=root);validate_media(p)

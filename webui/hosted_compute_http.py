@@ -87,7 +87,9 @@ class HTTPS:
         try:
             raw.settimeout(max(.1, deadline-time.monotonic()))
             raw.connect(address)
-            conn.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=parts.hostname)
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            conn.sock = context.wrap_socket(raw, server_hostname=parts.hostname)
             conn.sock.settimeout(max(.1, deadline-time.monotonic()))
             conn.request(method, parts.path + ('?' + parts.query if parts.query else ''), body=body, headers=headers or {})
             response = conn.getresponse()

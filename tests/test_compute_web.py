@@ -243,6 +243,7 @@ def web_fixture(tmp_path, monkeypatch):
         "MAX_UPLOAD_DECODED": 64 * 1024 * 1024, "RequestTooLarge": ValueError,
         "JOB_INDEX_PATH": tmp_path / "library" / ".job_index.json",
         "COMFY_INPUT": input_root, "FEATURE_BY_ID": catalog,
+        "CHARACTER_ASSET_ALLOWED_ROOTS": [tmp_path], "WARDROBE_ROOT": tmp_path / "wardrobe", "ANIME_SCENE_ROOT": tmp_path / "scenes",
         "BUILDERS": {row["builder"]: lambda *args: pytest.fail("local builder called for Colab") for row in catalog.values()},
         "colab_service": colab_module, "get_colab_service": lambda: service,
         "get_character_entry": character_entry, "normalize_email": lambda value: value.strip().lower(),

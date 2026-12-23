@@ -107,9 +107,11 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def private_write(path, data):
+def private_write(path, data, *, root):
+    from safe_paths import contained_path
+    path = Path(contained_path(root, path))
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    temporary = Path(contained_path(root, path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")))
     fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -598,7 +600,7 @@ class ColabService:
         with tempfile.TemporaryDirectory(prefix="preflight-", dir=self.root) as temporary:
             for name, raw in raw_files:
                 target = Path(temporary) / Path(name).name
-                private_write(target, raw)
+                private_write(target, raw, root=self.root)
                 if time.monotonic()>=admission_deadline:raise BridgeError("timeout")
                 validate_media(target,timeout=max(.001,admission_deadline-time.monotonic()))
         status,identity = self.admission_account(owner,account_id,admission_deadline)
@@ -623,9 +625,9 @@ class ColabService:
             staging.mkdir(mode=0o700, parents=True)
             os.chmod(staging, 0o700)
             for name, raw in raw_files:
-                private_write(staging / name, raw)
+                private_write(staging / name, raw, root=self.root)
             manifest_bytes = encoded(manifest).encode()
-            private_write(staging / "manifest.json", manifest_bytes)
+            private_write(staging / "manifest.json", manifest_bytes, root=self.root)
             state["manifest_sha256"] = digest(manifest_bytes)
             # A deployment cannot change partially uploaded worker code. Freeze
             # source bytes and transfer order with the original immutable job.
@@ -638,7 +640,7 @@ class ColabService:
                     raise ColabError("執行器來源不能是符號連結")
                 relative = "runner/" + path.relative_to(source).as_posix()
                 raw = path.read_bytes()
-                private_write(staging / relative, raw)
+                private_write(staging / relative, raw, root=self.root)
                 uploads.append({"path": relative, "size": len(raw), "sha256": digest(raw)})
             uploads.append({"path": "manifest.json", "size": len(manifest_bytes), "sha256": state["manifest_sha256"]})
             if _native is not None:
@@ -648,7 +650,7 @@ class ColabService:
             state["uploads"] = uploads
             from scripts.colab_watchdog import build_watchdog_code
             watchdog = build_watchdog_code(job_id, state["deadline_epoch"], state["manifest_sha256"]).encode()
-            private_write(staging / "watchdog.py", watchdog)
+            private_write(staging / "watchdog.py", watchdog, root=self.root)
             state["watchdog_sha256"] = digest(watchdog)
             with self.db() as db:
                 if _native is not None:self.sessions.begin_admission(db,owner)
@@ -855,7 +857,7 @@ class ColabService:
                     _safe_warning('colab_worker_yield consecutive=%d', consecutive)
                     try:
                         sweep_run_id = self._sweeper_run_id()
-                        private_write(self.root / 'worker-yield.json', encoded({'yielded_at': self.clock(), 'sweep_run_id': sweep_run_id}).encode())
+                        private_write(self.root / 'worker-yield.json', encoded({'yielded_at': self.clock(), 'sweep_run_id': sweep_run_id}).encode(), root=self.root)
                     except Exception as error:
                         _safe_warning('colab_worker_yield_marker_failed exception=%s', type(error).__name__)
                     return
