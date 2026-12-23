@@ -63,3 +63,4 @@ scripts/test_review_r38_diagnostics.py
 scripts/test_review_r38_faults.py
 scripts/test_review_r38b_edges.py
 scripts/test_session_safety_r35.py
+scripts/test_sqlite_resilience.py

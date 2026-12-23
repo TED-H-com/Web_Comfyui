@@ -17,6 +17,8 @@ unit-of-work API when one is introduced.
 
 from __future__ import annotations
 
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import hashlib
 import json
 import re
@@ -326,22 +328,26 @@ def _timestamp() -> str:
 
 
 def _connect(path: Path, *, readonly: bool, timeout: float = 10.0) -> sqlite3.Connection:
-    if readonly:
-        connection = sqlite3.connect(
-            f"file:{path.resolve()}?mode=ro",
-            timeout=timeout,
-            isolation_level=None,
-            uri=True,
-        )
-    else:
-        connection = sqlite3.connect(path, timeout=timeout, isolation_level=None)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-    if not readonly:
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-    return connection
+    def open_connection() -> sqlite3.Connection:
+        if readonly:
+            connection = sqlite3.connect(
+                f"file:{path.resolve()}?mode=ro",
+                timeout=timeout,
+                isolation_level=None,
+                uri=True,
+            )
+        else:
+            connection = sqlite3.connect(path, timeout=timeout, isolation_level=None)
+        with close_on_error(connection):
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+            if not readonly:
+                ensure_wal(connection)
+                connection.execute("PRAGMA synchronous = FULL")
+            return connection
+
+    return connect_with_retry(open_connection, timeout_seconds=timeout)
 
 
 @contextmanager

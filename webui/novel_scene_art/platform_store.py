@@ -12,6 +12,8 @@ filesystem paths, and image bytes do not belong in this database.
 
 from __future__ import annotations
 
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import math
 import hashlib
 import os
@@ -20,7 +22,7 @@ import secrets
 import sqlite3
 import stat
 import time
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, Mapping
@@ -1512,46 +1514,44 @@ class PlatformSceneArtStore:
 
     def _connect(self) -> sqlite3.Connection:
         self._verify_private_database_file()
-        connection = None
-        try:
+        def open_connection() -> sqlite3.Connection:
             connection = sqlite3.connect(
                 self.database_path,
                 timeout=BUSY_TIMEOUT_MS / 1000,
                 isolation_level=None,
             )
-            connection.row_factory = sqlite3.Row
-            connection.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-            connection.execute("PRAGMA foreign_keys=ON")
-            connection.execute("PRAGMA trusted_schema=OFF")
-            connection.execute("PRAGMA synchronous=FULL")
-            page_size = connection.execute("PRAGMA page_size").fetchone()
-            if (
-                page_size is None
-                or page_size[0] != self._capacity.metadata_page_size_bytes
-            ):
-                raise StoreConfigurationError()
-            page_bound = connection.execute(
-                f"PRAGMA max_page_count="
-                f"{self._capacity.metadata_max_page_count}"
-            ).fetchone()
-            if (
-                page_bound is None
-                or page_bound[0] < self._capacity.metadata_max_page_count
-            ):
-                raise StoreConfigurationError()
-            connection.execute(
-                f"PRAGMA wal_autocheckpoint="
-                f"{self._capacity.metadata_wal_autocheckpoint_pages}"
-            )
-            self._harden_sidecars()
-            return connection
-        except BaseException as error:
-            if connection is not None:
-                with suppress(sqlite3.Error, OSError):
-                    connection.close()
-            if isinstance(error, (OSError, sqlite3.Error)):
-                raise StoreConfigurationError() from error
-            raise
+            with close_on_error(connection):
+                connection.row_factory = sqlite3.Row
+                connection.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+                connection.execute("PRAGMA foreign_keys=ON")
+                connection.execute("PRAGMA trusted_schema=OFF")
+                connection.execute("PRAGMA synchronous=FULL")
+                page_size = connection.execute("PRAGMA page_size").fetchone()
+                if (
+                    page_size is None
+                    or page_size[0] != self._capacity.metadata_page_size_bytes
+                ):
+                    raise StoreConfigurationError()
+                page_bound = connection.execute(
+                    f"PRAGMA max_page_count="
+                    f"{self._capacity.metadata_max_page_count}"
+                ).fetchone()
+                if (
+                    page_bound is None
+                    or page_bound[0] < self._capacity.metadata_max_page_count
+                ):
+                    raise StoreConfigurationError()
+                connection.execute(
+                    f"PRAGMA wal_autocheckpoint="
+                    f"{self._capacity.metadata_wal_autocheckpoint_pages}"
+                )
+                self._harden_sidecars()
+                return connection
+
+        try:
+            return connect_with_retry(open_connection, timeout_seconds=BUSY_TIMEOUT_MS / 1000)
+        except (OSError, sqlite3.Error) as error:
+            raise StoreConfigurationError() from error
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -1568,13 +1568,17 @@ class PlatformSceneArtStore:
                 self._harden_sidecars()
 
     def _migrate(self) -> None:
-        with closing(self._connect()) as connection:
-            try:
-                row = connection.execute("PRAGMA journal_mode=WAL").fetchone()
-                if row is None or str(row[0]).lower() != "wal":
+        def open_wal_connection() -> sqlite3.Connection:
+            with close_on_error(self._connect()) as connection:
+                if ensure_wal(connection) != "wal":
                     raise StoreConfigurationError()
-            except sqlite3.Error as error:
-                raise StoreConfigurationError() from error
+                return connection
+
+        try:
+            with closing(connect_with_retry(open_wal_connection, timeout_seconds=BUSY_TIMEOUT_MS / 1000)):
+                pass
+        except sqlite3.Error as error:
+            raise StoreConfigurationError() from error
         try:
             with self._transaction() as connection:
                 existing = connection.execute(

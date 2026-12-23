@@ -12,6 +12,8 @@ request identity, while independent requests may execute concurrently.
 
 from __future__ import annotations
 
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import hashlib
 import json
 import math
@@ -4187,78 +4189,82 @@ class ProviderFabricStore:
         outbox_insert: bool = False,
         outbox_update: bool = False,
     ) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            self.path,
-            timeout=self._timeout,
-            isolation_level=None,
-            uri=False,
-        )
-        connection.row_factory = sqlite3.Row
-        connection.create_function(
-            "castle_provider_asset_classification_authorized",
-            0,
-            lambda: int(asset_classification),
-        )
-        connection.create_function(
-            "castle_provider_autoip_history_adoption_authorized",
-            0,
-            lambda: int(autoip_history_adoption),
-        )
-        connection.create_function(
-            "castle_provider_autoip_history_identity_matches",
-            8,
-            _sqlite_matches_deterministic_autoip_history_identity,
-        )
-        connection.create_function(
-            "castle_provider_credential_finalize_authorized",
-            0,
-            lambda: int(credential_finalize),
-        )
-        connection.create_function(
-            "castle_provider_import_insert_authorized",
-            0,
-            lambda: int(import_insert),
-        )
-        connection.create_function(
-            "castle_provider_account_insert_authorized",
-            0,
-            lambda: int(provider_account_insert),
-        )
-        connection.create_function(
-            "castle_provider_task_event_insert_authorized",
-            0,
-            lambda: int(task_event_insert),
-        )
-        connection.create_function(
-            "castle_provider_task_insert_authorized",
-            0,
-            lambda: int(task_insert),
-        )
-        connection.create_function(
-            "castle_provider_task_update_authorized",
-            0,
-            lambda: 2 if task_reconciliation else int(task_update),
-        )
-        connection.create_function(
-            "castle_provider_outbox_insert_authorized",
-            0,
-            lambda: int(outbox_insert),
-        )
-        connection.create_function(
-            "castle_provider_outbox_update_authorized",
-            0,
-            lambda: int(outbox_update),
-        )
-        connection.create_function(
-            "castle_provider_file_locator_is_canonical",
-            1,
-            lambda value: int(is_safe_durable_file_secret_locator(value)),
-        )
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute(f"PRAGMA busy_timeout = {int(self._timeout * 1000)}")
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA synchronous = FULL")
-        return connection
+        def open_connection() -> sqlite3.Connection:
+            connection = sqlite3.connect(
+                self.path,
+                timeout=self._timeout,
+                isolation_level=None,
+                uri=False,
+            )
+            with close_on_error(connection):
+                connection.row_factory = sqlite3.Row
+                connection.create_function(
+                    "castle_provider_asset_classification_authorized",
+                    0,
+                    lambda: int(asset_classification),
+                )
+                connection.create_function(
+                    "castle_provider_autoip_history_adoption_authorized",
+                    0,
+                    lambda: int(autoip_history_adoption),
+                )
+                connection.create_function(
+                    "castle_provider_autoip_history_identity_matches",
+                    8,
+                    _sqlite_matches_deterministic_autoip_history_identity,
+                )
+                connection.create_function(
+                    "castle_provider_credential_finalize_authorized",
+                    0,
+                    lambda: int(credential_finalize),
+                )
+                connection.create_function(
+                    "castle_provider_import_insert_authorized",
+                    0,
+                    lambda: int(import_insert),
+                )
+                connection.create_function(
+                    "castle_provider_account_insert_authorized",
+                    0,
+                    lambda: int(provider_account_insert),
+                )
+                connection.create_function(
+                    "castle_provider_task_event_insert_authorized",
+                    0,
+                    lambda: int(task_event_insert),
+                )
+                connection.create_function(
+                    "castle_provider_task_insert_authorized",
+                    0,
+                    lambda: int(task_insert),
+                )
+                connection.create_function(
+                    "castle_provider_task_update_authorized",
+                    0,
+                    lambda: 2 if task_reconciliation else int(task_update),
+                )
+                connection.create_function(
+                    "castle_provider_outbox_insert_authorized",
+                    0,
+                    lambda: int(outbox_insert),
+                )
+                connection.create_function(
+                    "castle_provider_outbox_update_authorized",
+                    0,
+                    lambda: int(outbox_update),
+                )
+                connection.create_function(
+                    "castle_provider_file_locator_is_canonical",
+                    1,
+                    lambda value: int(is_safe_durable_file_secret_locator(value)),
+                )
+                connection.execute("PRAGMA foreign_keys = ON")
+                connection.execute(f"PRAGMA busy_timeout = {int(self._timeout * 1000)}")
+                ensure_wal(connection)
+                connection.execute("PRAGMA synchronous = FULL")
+                return connection
+
+        return connect_with_retry(open_connection, timeout_seconds=self._timeout)
 
     @contextmanager
     def _read_connection(self) -> Iterator[sqlite3.Connection]:

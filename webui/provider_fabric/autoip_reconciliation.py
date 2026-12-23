@@ -7,7 +7,7 @@ import hmac
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
 
 from media_projects.output_binding import bind_verified_output
 from media_projects.production_store import ProductionStateStore
@@ -244,6 +244,21 @@ def adopt_output(
     return projection_id
 
 
+def poll_reconcilable_tasks(
+    store: ProviderFabricStore,
+    *,
+    account_id: str | None = None,
+    external_task_id: str | None = None,
+) -> Sequence[Mapping[str, str]]:
+    """Read candidates before any reconciliation lease or output adoption."""
+    return store.list_owned_reconcilable_tasks(
+        provider_id="autoip",
+        account_id=account_id,
+        external_task_id=external_task_id,
+        limit=1 if external_task_id is not None else 16,
+    )
+
+
 def run_once(
     store: ProviderFabricStore,
     client_resolver: ClientResolver,
@@ -254,6 +269,7 @@ def run_once(
     production_store: ProductionStateStore | None = None,
     account_id: str | None = None,
     external_task_id: str | None = None,
+    polled_tasks: Sequence[Mapping[str, str]] | None = None,
 ) -> ReconciliationResult:
     """Reconcile at most one task; never resubmit provider generation work.
 
@@ -267,12 +283,10 @@ def run_once(
         raise TypeError("store and client_resolver are required")
     if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600")
-    for locator in store.list_owned_reconcilable_tasks(
-        provider_id="autoip",
-        account_id=account_id,
-        external_task_id=external_task_id,
-        limit=1 if external_task_id is not None else 16,
-    ):
+    candidates = polled_tasks if polled_tasks is not None else poll_reconcilable_tasks(
+        store, account_id=account_id, external_task_id=external_task_id
+    )
+    for locator in candidates:
         try:
             task = store.claim_owned_reconciliation(
                 locator["owner_user_id"],
@@ -526,5 +540,5 @@ def run_once(
 
 
 __all__ = [
-    "ClientResolver", "ReconciliationResult", "adopt_output", "run_once",
+    "ClientResolver", "ReconciliationResult", "adopt_output", "poll_reconcilable_tasks", "run_once",
 ]

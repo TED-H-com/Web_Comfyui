@@ -96,6 +96,22 @@ def _utc_after(seconds: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
 
 
+def poll_submissions(
+    store: ProviderFabricStore,
+    *,
+    provider_id: str | None = None,
+    variant_ids: Sequence[str] | None = None,
+) -> tuple[Mapping[str, str], ...]:
+    """Read candidates only; no lease, provider call, or transaction outcome."""
+    deferred = store.list_deferred_owned_submissions(
+        provider_id=provider_id, variant_ids=variant_ids, limit=16
+    )
+    pending = store.list_pending_owned_submissions(
+        provider_id=provider_id, variant_ids=variant_ids, limit=16
+    )
+    return (*deferred, *pending)
+
+
 def run_once(
     store: ProviderFabricStore,
     processor: SubmissionProcessor,
@@ -104,6 +120,7 @@ def run_once(
     provider_id: str | None = None,
     variant_ids: Sequence[str] | None = None,
     lease_seconds: int = 300,
+    polled_submissions: Sequence[Mapping[str, str]] | None = None,
 ) -> WorkerResult:
     """Claim at most one confirmed outbox and advance it exactly once."""
 
@@ -111,13 +128,10 @@ def run_once(
         raise TypeError("store and processor are required")
     if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 30 and 3600")
-    deferred = store.list_deferred_owned_submissions(
-        provider_id=provider_id, variant_ids=variant_ids, limit=16
+    candidates = polled_submissions if polled_submissions is not None else poll_submissions(
+        store, provider_id=provider_id, variant_ids=variant_ids
     )
-    pending = store.list_pending_owned_submissions(
-        provider_id=provider_id, variant_ids=variant_ids, limit=16
-    )
-    for locator in (*deferred, *pending):
+    for locator in candidates:
         try:
             if "task_id" in locator:
                 task = store.reclaim_owned_deferred_autoip_submission(
@@ -225,5 +239,5 @@ def run_once(
 
 __all__ = [
     "AmbiguousSubmission", "DefiniteLocalFailure", "DefiniteProviderRejection",
-    "SubmissionProcessor", "WorkerResult", "run_once",
+    "SubmissionProcessor", "WorkerResult", "poll_submissions", "run_once",
 ]

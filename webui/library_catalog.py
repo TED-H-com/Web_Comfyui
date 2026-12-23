@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
 
 MEDIA = {**dict.fromkeys(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif'), 'image'),
          **dict.fromkeys(('.mp4', '.mov', '.webm', '.mkv'), 'video'),
@@ -53,9 +54,8 @@ class LibraryCatalog:
         self.db.parent.mkdir(parents=True, exist_ok=True)
         self._query_cache: dict[tuple, dict] = {}
         self._facet_cache: dict[tuple, dict | list] = {}
-        with self.connect() as c:
+        with self.connect(initialize_wal=True) as c:
             c.executescript('''
-                PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS files (
                   id TEXT PRIMARY KEY, root TEXT NOT NULL, relative TEXT NOT NULL,
                   signature TEXT NOT NULL, modified REAL NOT NULL, size INTEGER NOT NULL,
@@ -91,10 +91,14 @@ class LibraryCatalog:
             ''')
 
     @contextmanager
-    def connect(self):
-        c = sqlite3.connect(self.db, timeout=30)
-        c.row_factory = sqlite3.Row
-        c.execute('PRAGMA synchronous=NORMAL')
+    def connect(self, *, initialize_wal=False):
+        def open_connection():
+            with close_on_error(sqlite3.connect(self.db, timeout=30)) as c:
+                c.row_factory = sqlite3.Row
+                c.execute('PRAGMA synchronous=NORMAL')
+                if initialize_wal: ensure_wal(c)
+                return c
+        c = connect_with_retry(open_connection, timeout_seconds=30)
         try:
             with c:
                 yield c

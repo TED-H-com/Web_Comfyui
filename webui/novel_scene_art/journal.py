@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from sqlite_resilience import close_on_error, connect_with_retry, ensure_wal
+
 import hashlib
 import os
 import sqlite3
@@ -143,18 +145,18 @@ class RenderJournal:
             close_descriptors(descriptors)
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=5000")
-        try:
-            connection.execute("PRAGMA journal_mode=WAL")
-            connection.execute("PRAGMA synchronous=FULL")
-        except BaseException:
-            connection.close()
-            raise
-        os.chmod(self.path, 0o600)
-        return connection
+        def open_connection() -> sqlite3.Connection:
+            connection = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+            with close_on_error(connection):
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys=ON")
+                connection.execute("PRAGMA busy_timeout=5000")
+                ensure_wal(connection)
+                connection.execute("PRAGMA synchronous=FULL")
+                os.chmod(self.path, 0o600)
+                return connection
+
+        return connect_with_retry(open_connection, timeout_seconds=5.0)
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
