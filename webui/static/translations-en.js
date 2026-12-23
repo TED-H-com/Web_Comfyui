@@ -882,6 +882,9 @@ Drive 狀態讀取失敗：此資料由安裝後的本機服務提供；說明�
 目標平台|Target platform
 至少選一個參考|Select at least one reference
 
+Preview / 試演模式|Preview mode
+試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。|Preview mode: the Colab voice lane has not passed qualification yet. Admin only.
+試演模式僅限管理員使用|Preview mode is available to admins only
 動作參考|Motion reference
 `;
   const map = Object.fromEntries(pairs.trim().split('\n').map(line => {const i=line.indexOf('|');return [line.slice(0,i),line.slice(i+1)];}));

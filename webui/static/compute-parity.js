@@ -42,6 +42,6 @@
    return features.has(request?.featureId)?{...request,remote_voice_consent:!label.hidden&&check.checked}:request;
   },reset(){check.checked=false;}};
  }
- function render(placement,rows){for(const option of placement.options){const row=rows.find(x=>x.lane===option.value);if(!row?.recipe_mode_label)continue;option.disabled=row.eligible!==true;const base={local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub'}[row.lane];option.textContent=`${base} · ${row.recipe_mode_label}`;option.title=row.recipe_difference||'';}}
+ function render(placement,rows){for(const option of placement.options){const row=rows.find(x=>x.lane===option.value);if(!row||(!row.recipe_mode_label&&!row.preview))continue;option.disabled=row.eligible!==true;const base={local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub'}[row.lane];option.textContent=base+(row.recipe_mode_label?' · '+row.recipe_mode_label:'')+(row.preview?' · Preview / 試演模式':'');option.title=row.preview?'試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。':row.recipe_difference||'';}}
  window.CastleComputeParity={mount,render};
 })();

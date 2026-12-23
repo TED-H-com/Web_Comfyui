@@ -5,13 +5,15 @@ Default staging/deployed code cannot contact paid providers through these routes
 """
 from compute_routing import ComputeAdapter, ComputeRejected
 from .contracts import FEATURES, lane_description
+from compute_preview import ADMIN_ONLY, admin_reason, description as preview_description, restrict
 
 BUILD_REASON='parity_build_only'
 
 def describe(request,lane):
     settings=request.get('settings') or {}
-    return lane_description(request.get('featureId'),lane,
-        private=request.get('featureId')=='voice-speak' and settings.get('voiceSource','persona')!='library')
+    return {**(lane_description(request.get('featureId'),lane,
+        private=request.get('featureId')=='voice-speak' and settings.get('voiceSource','persona')!='library') or {}),
+        **preview_description(request.get('featureId'),lane)}
 
 def register(web):
     runtime=getattr(web.s,'compute_parity_runtime',None)
@@ -20,7 +22,7 @@ def register(web):
         runtime=ProductRuntime(web)
     web.parity=runtime
     for lane,old in list(web.router.adapters.items()):
-        def inspect(owner,request,limits,lane=lane,old=old):
+        def inspect_base(owner,request,limits,lane=lane,old=old):
             if request.get('featureId') not in FEATURES:return old.inspect(owner,request,limits)
             description=describe(request,lane)
             if hasattr(web,'_gate'):
@@ -31,7 +33,11 @@ def register(web):
             if runtime is not None:
                 return {**runtime.inspect(owner,lane,request,limits),**description}
             return {'eligible':False,'auto_eligible':False,'reasons':[reason],**description}
+        def inspect(owner,request,limits,lane=lane,base=inspect_base):
+            return restrict(base(owner,request,limits),getattr(web,'user',{}),request.get('featureId'),lane)
         def submit(owner,rid,request,limits,lane=lane,old=old):
+            reason=admin_reason(getattr(web,'user',{}),request.get('featureId'),lane)
+            if reason:raise ComputeRejected(ADMIN_ONLY,code=reason,status=403)
             if request.get('featureId') not in FEATURES or (lane=='local' and not request.get('parity_case_id')):return old.submit(owner,rid,request,limits)
             if runtime is None:raise ComputeRejected('原生配方已建置，待校準授權；尚未提交',code=BUILD_REASON)
             return runtime.submit(owner,lane,rid,request,limits)

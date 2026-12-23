@@ -1,3 +1,5 @@
+.preview-badge { display: inline-block; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--bg); font-size: 12px; line-height: 1.5; }
+
 :root {
   color-scheme: light;
   --bg: #eef2f8;

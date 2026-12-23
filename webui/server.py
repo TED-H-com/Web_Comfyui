@@ -21195,7 +21195,7 @@ class Handler(BaseHTTPRequestHandler):
             elif not mutate and parts == ['capabilities']:
                 from compute_capabilities import capabilities
                 from compute_recipe_catalog import recipe_catalog
-                result = capabilities(visible_features, web.hosted.public_config(web.owner), recipe_catalog())
+                result = capabilities(visible_features, web.hosted.public_config(web.owner), recipe_catalog(), web.user)
             elif not mutate and parts == ['pipeline-features']:
                 from compute_recipes import feature_registry
                 result = {'features': feature_registry({f['id']: f for f in visible_features})}
@@ -21333,6 +21333,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise colab_service.ColabError("只能管理自己的 Colab 連線")
             if not mutate and not parts:
                 result = service.snapshot(owner)
+                from compute_preview import restrict
+                result["voice_lane"] = restrict({"eligible": True, "reasons": []}, self.current_user(), "voice-speak")
             elif not mutate and parts == ["session"]:
                 result = service.sessions.snapshot(owner)
             elif mutate and parts == ["session", "open"]:
@@ -21348,6 +21350,13 @@ class Handler(BaseHTTPRequestHandler):
             elif mutate and len(parts) == 3 and parts[0] == "accounts":
                 result = service.account_action(owner, parts[1], parts[2], body)
             elif mutate and parts == ["jobs"]:
+                from compute_preview import ADMIN_ONLY, admin_reason
+                job = body.get("job")
+                if isinstance(job, dict):
+                    bundle = job.get("bundle")
+                    if not isinstance(bundle, dict): bundle = {}
+                    voice_feature = "voice-speak" if job.get("type") == "tts" else bundle.get("feature") if job.get("engine") == "castle_native_p1" else None
+                    if admin_reason(self.current_user(), voice_feature): raise colab_service.ColabError(ADMIN_ONLY)
                 from provider_console import REASONS
                 reason = self._provider_console().gate("colab")
                 if reason: raise colab_service.ColabError(REASONS.get(reason, "平台暫時不可用"))

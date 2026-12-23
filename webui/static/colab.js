@@ -92,6 +92,7 @@
 
     const form = el("form", {class: "colab-form"});
     const kind = select([["image", "生圖／圖片編輯"], ["video", "影片與聲音"], ["tts", "語音"]]);
+    const voicePreview = el("div", {class: "colab-voice-preview"});
     const mode = select([["text", "文字生影片"], ["ref", "參考素材生影片"], ["frames", "首尾幀生影片"], ["extend", "延長影片"]]);
     const prompt = el("textarea", {rows: 3, required: true, maxlength: 12000, placeholder: "描述畫面、動作或輸入要朗讀的文字"});
     const gpu = select([["L4", "L4"], ["G4", "G4"], ["A100", "A100"], ["H100", "H100"]]);
@@ -111,7 +112,7 @@
     const fileField = field("參考檔案（合計最多 32 MB）", files);
     fileField.append(el("div", {class: "colab-row"}, [chooseFiles, selectedFilesLabel]));
     form.append(el("div", {class: "colab-grid"}, [field("生成內容", kind), modeField, aspectField, resolutionField, sizeField, secondsField]), field("內容描述", prompt), fileField, fileNote, details, generate);
-    if (!accountsOnly) root.append(form);
+    if (!accountsOnly) root.append(voicePreview, form);
     const jobs = el("section", {class: "colab-jobs", "aria-label": "Colab 任務"});
     if (!accountsOnly) root.append(el("h3", {text: "最近任務"}), jobs);
 
@@ -123,7 +124,13 @@
       if (!snapshot.accounts.length) accountSettings.open = true;
       const selected = snapshot.accounts.find(item => item.id === account.value);
       balance.textContent = selected?.authenticated ? `可用 ${Number(selected.balance_compute_units || 0).toFixed(1)} 點` : "尚未連接";
-      generate.disabled = !snapshot.installed || !selected?.authenticated;
+      const voiceLane = snapshot.voice_lane;
+      const voiceOption = [...kind.options].find(option => option.value === "tts");
+      voiceOption.textContent = "語音" + (voiceLane?.preview ? " · Preview / 試演模式" : "");
+      voiceOption.disabled = voiceLane?.preview === true && voiceLane.eligible !== true;
+      voicePreview.replaceChildren(...(window.ComputePlacement?.previewElements(voiceLane) || []));
+      if (voiceLane?.reasons?.includes("preview_admin_only")) voicePreview.append(el("span", {class: "compute-reason", text: "試演模式僅限管理員使用"}));
+      generate.disabled = !snapshot.installed || !selected?.authenticated || (kind.value === "tts" && voiceOption.disabled);
       create.disabled = !snapshot.installed;
       refreshButton.disabled = reconnect.disabled = !snapshot.installed || !selected;
     }
@@ -154,6 +161,7 @@
       files.accept = image || (video && mode.value === "frames") ? "image/png,image/jpeg,image/webp" : kind.value === "tts" ? "audio/*" : "image/*,video/*,audio/*";
       fileNote.textContent = kind.value === "tts" ? "最多 3 段聲音參考。" : video && mode.value === "ref" ? "在描述中使用 @Image1、@Video1 或 @Audio1 指定各類參考素材；每個素材都必須提及。" : video && mode.value === "frames" ? "依序選取首幀與尾幀；也可以只提供首幀。" : video && mode.value === "extend" ? "選取一段影片；秒數是本次生成請求，新增片段會因銜接裁切而較短。" : image ? "最多 8 張圖片；有參考圖時會以第一張進行圖片編輯。" : "不需要參考檔案。";
       lastRequest = null; requestId = crypto.randomUUID();
+      renderAccounts();
     }
     account.addEventListener("change", () => {selectedId = account.value; renderAccounts(); lastRequest = null; requestId = crypto.randomUUID();});
     kind.addEventListener("change", controls); mode.addEventListener("change", controls);

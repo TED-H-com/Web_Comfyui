@@ -586,3 +586,82 @@ def test_more_jobs_keeps_expansion_and_older_artifact_links(compute_page,width):
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     if directory:page.screenshot(path=str(Path(directory)/f'compute-jobs-expanded-{width}.png'),full_page=True)
     assert not submissions and not errors
+
+
+@pytest.mark.parametrize('language', ['zh-Hant', 'en'])
+@pytest.mark.parametrize('role', ['admin', 'operator', 'user'])
+@pytest.mark.parametrize('parity', [False, True])
+def test_colab_voice_preview_badge_reason_and_disabled_choice(compute_page, language, role, parity):
+    page, errors = compute_page
+    fake_router(page)
+    allowed = role == 'admin'
+    row = {'lane': 'colab', 'eligible': allowed, 'preview': True, 'auto_eligible': False,
+        'reasons': [] if allowed else ['preview_admin_only']}
+    if parity: row.update(recipe_mode_label='相同圖', recipe_difference='')
+    page.route('**/api/compute/preview', lambda route: route.fulfill(json={
+        'selected_lane': 'local', 'candidates': [row, {'lane': 'local', 'eligible': True}]}))
+    page.add_script_tag(url='/static/translations-en.js')
+    page.add_script_tag(url='/static/i18n.js')
+    page.add_script_tag(url='/static/compute-parity.js')
+    page.evaluate('(language)=>{WebComfyI18n.setLanguage(language);window.mountCompute();}', language)
+    page.wait_for_function('window.availability.some(value=>!value.loading)')
+    page.locator('.compute-compatibility summary').click()
+    lane = page.locator('[data-compute-lane="colab"]')
+    badge = 'Preview mode' if language == 'en' else 'Preview / 試演模式'
+    note = ('Preview mode: the Colab voice lane has not passed qualification yet. Admin only.'
+        if language == 'en' else '試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。')
+    page.wait_for_function('(badge)=>document.querySelector(".preview-badge")?.textContent===badge', arg=badge, timeout=1500)
+    assert lane.locator('.preview-badge').inner_text() == badge
+    assert note in lane.inner_text()
+    assert page.locator('option[value="colab"]').is_disabled() is (not allowed)
+    if not allowed:
+        assert ('Preview mode is available to admins only' if language == 'en' else '試演模式僅限管理員使用') in lane.inner_text()
+    assert page.locator('[data-compute-lane="local"] .preview-badge').count() == 0
+    # Language changes and repeated previews retain the badge and its exact text.
+    page.evaluate('WebComfyI18n.setLanguage("zh-Hant");WebComfyI18n.setLanguage("en")')
+    page.wait_for_function('document.querySelector(".preview-badge")?.textContent==="Preview mode"')
+    assert not errors
+
+
+@pytest.mark.parametrize('role', ['admin', 'operator', 'user'])
+def test_colab_panel_voice_preview_uses_server_flag(compute_page, role):
+    page, errors = compute_page
+    page.route('**/api/colab', lambda route: route.fulfill(json={'installed': True, 'accounts': [], 'jobs': [],
+        'voice_lane': {'preview': True, 'eligible': role == 'admin', 'reasons': [] if role == 'admin' else ['preview_admin_only']}}))
+    page.add_script_tag(url='/static/colab.js')
+    page.evaluate('''() => {
+      WebComfyColab.mount(document.body,{api:window.transport,openSheet:({content})=>document.body.append(content)});
+    }''')
+    page.get_by_role('button', name='開啟 Colab', exact=True).click()
+    page.wait_for_selector('.colab-voice-preview .preview-badge', timeout=1500)
+    assert page.locator('.colab-voice-preview .preview-badge').inner_text() == 'Preview / 試演模式'
+    assert '試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。' in page.locator('.colab-voice-preview').inner_text()
+    assert page.locator('option[value="tts"]').is_disabled() is (role != 'admin')
+    assert not errors
+
+
+@pytest.mark.parametrize('role', ['admin', 'operator', 'user'])
+def test_feature_preference_colab_voice_preview_uses_capability_flag(compute_page, role):
+    page, errors = compute_page
+    page.add_script_tag(url='/static/compute-settings.js')
+    page.evaluate('''role=>{
+      const lane={preview:true,reasons:role==='admin'?[]:['preview_admin_only']};
+      const snapshot={owner:'synthetic',preferences:{default_placement:'local',auto_order:['colab'],feature_placements:{'voice-speak':'colab'},revision:1},
+        connections:[{provider:'colab',use_enabled:true,can_enable:true,status_message:'Synthetic'}]};
+      const api=async path=>path==='/api/compute/connections'?snapshot:path==='/api/compute/capabilities'
+        ?{features:[{id:'voice-speak',title:'Synthetic voice',providers:{colab:lane}},{id:'text2img',title:'Synthetic image',providers:{colab:{}}}]}
+        :{session:{phase:'closed'}};
+      ComputeSettings.open(document.querySelector('#generate'),{api,openSheet:({content,onOpen})=>{document.body.append(content);onOpen();}});
+    }''', role)
+    page.locator('.console-exceptions summary').click()
+    choice = page.get_by_label('功能預設平台', exact=True)
+    choice.wait_for()
+    assert choice.locator('option[value="colab"]').is_disabled() is (role != 'admin')
+    page.locator('.console-exceptions .preview-badge').first.wait_for(timeout=1500)
+    assert page.locator('.console-exceptions .preview-badge').count() == 2
+    assert page.locator('.console-exceptions .preview-badge').first.inner_text() == 'Preview / 試演模式'
+    assert '試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。' in page.locator('.console-exceptions').inner_text()
+    page.get_by_label('指定功能', exact=True).select_option('text2img')
+    assert not choice.locator('option[value="colab"]').is_disabled()
+    assert page.locator('.console-exceptions .preview-badge').count() == 1
+    assert not errors

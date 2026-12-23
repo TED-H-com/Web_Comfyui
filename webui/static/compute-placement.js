@@ -7,7 +7,10 @@
   const uncertain = new Set(['reserved','dispatching','submission_uncertain']);
   const states = {quality_rejected:'音色未達門檻',closed_execution_outcome_unknown:'執行結果未知，已結案',reserved:'已保留任務',dispatching:'正在提交',queued:'排隊中',running:'生成中',cancelling:'正在停止',
     collecting:'整理成果中',completed:'已完成',failed:'執行失敗',cancelled:'已取消',rejected:'未通過提交檢查',closed_no_execution_evidence:'無執行證據，原請求已結案',submission_uncertain:'提交狀態待確認'};
+  const previewNote='試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。';
+  function previewElements(row){return row?.preview===true?[el('span',{class:'preview-badge',text:'Preview / 試演模式'}),el('span',{class:'compute-reason',text:previewNote})]:[];}
   const reasons = {
+    preview_admin_only:'試演模式僅限管理員使用',
     rh_membership_required:'企業共享金鑰不接受原生工作；請在 RunningHub 建立會員金鑰後更換',
     rh_key_type_unknown:'尚未確認 RunningHub 金鑰類型；請先在我的運算平台測試連線',
     provisioning_retry_wait:'Colab 配置重試至少間隔 10 分鐘，請稍後再試。',
@@ -206,6 +209,7 @@
     function renderPreview(data){
       const rows=Array.isArray(data.candidates)?data.candidates.filter(item=>Object.hasOwn(lanes,item.lane)):[];
       window.CastleComputeParity?.render(placement,rows);
+      for(const option of placement.options){const row=rows.find(item=>item.lane===option.value);if(!row)continue;option.textContent=lanes[row.lane]+(row.recipe_mode_label?' · '+row.recipe_mode_label:'');if(row.preview){option.textContent+=' · Preview / 試演模式';option.title=previewNote;option.disabled=row.eligible!==true;}else if(!row.recipe_mode_label){option.disabled=false;option.title='';}}
       const chosen=rows.find(item=>item.lane===data.selected_lane && item.eligible===true && (placement.value==='auto'||item.lane===placement.value));
       availability={placement:placement.value,loading:false,eligible:!!chosen,selected_lane:chosen?.lane||null,candidates:rows,error:''};
       notice.textContent=pending?'上一筆提交仍待確認，會沿用原請求識別碼。':chosen
@@ -227,7 +231,7 @@
           catch(_){notice.textContent='重新驗證尚未開放；請先確認修正版與原任務狀態。';}
           finally{action.disabled=false;}
         }));
-        return el('li',{'data-compute-lane':lane},[el('strong',{text:label+(item?.recipe_mode_label?' · '+item.recipe_mode_label:'')}),...(item?.recipe_difference?[el('span',{class:'compute-reason',text:item.recipe_difference})]:[]),el('span',{class:'compute-execution-status',text:eligible?'可執行'+(manualOnly?'（手動）':'')+queue+cost:(item?.recipe_mode_label==='不支援'?'不支援':'目前不可執行')}),...(isParity?[el('span',{class:'compute-reason compute-quality-status',text:item?.identity_style_calibrated===true?'身份／畫風已校準':'身份／畫風尚未校準'})]:[]),...(why?[el('span',{class:'compute-reason',text:why})]:[]),...actions]);
+        return el('li',{'data-compute-lane':lane,'aria-disabled':String(!eligible)},[el('strong',{text:label+(item?.recipe_mode_label?' · '+item.recipe_mode_label:'')}),...previewElements(item),...(item?.recipe_difference?[el('span',{class:'compute-reason',text:item.recipe_difference})]:[]),el('span',{class:'compute-execution-status',text:eligible?'可執行'+(manualOnly?'（手動）':'')+queue+cost:(item?.recipe_mode_label==='不支援'?'不支援':'目前不可執行')}),...(isParity?[el('span',{class:'compute-reason compute-quality-status',text:item?.identity_style_calibrated===true?'身份／畫風已校準':'身份／畫風尚未校準'})]:[]),...(why?[el('span',{class:'compute-reason',text:why})]:[]),...actions]);
       }));
       const selectedRecipe=chosen && data.recipes?.[chosen.lane];
       recipe.textContent=typeof selectedRecipe==='string'?`工作流：${selectedRecipe.slice(0,160)}`:'';recipe.hidden=!recipe.textContent;
@@ -442,7 +446,7 @@
     poll=setTimeout(tick,10000);
     return instance;
   }
-  window.ComputePlacement={mount,
+  window.ComputePlacement={mount,previewElements,
     submit(form,body,api){const instance=mounted.get(form);if(!instance)return Promise.reject(new Error('請重新開啟生成表單。'));return instance.submit(body,api);},
     getState(form){return mounted.get(form)?.getState()||null;},
     reset(){for(const instance of [...mounted.values()])instance.destroy();},

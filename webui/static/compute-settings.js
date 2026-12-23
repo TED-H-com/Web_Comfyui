@@ -170,12 +170,15 @@
     function exceptions(prefs){
       const details=el('details',{class:'console-exceptions'},[el('summary',{text:'特定功能例外'})]);
       const rows=el('div');details.append(rows);
-      function draw(){rows.replaceChildren(...Object.entries(prefs.feature_placements).map(([id,lane])=>el('p',{text:`${features?.find(f=>f.id===id)?.title||id}：${lane==='auto'?'自動安排':providers[lane]?.name||lane}${lane!=='auto'&&!snapshot.connections.some(c=>c.provider===lane&&c.use_enabled&&c.can_enable)?' · 待調整':''}`})));
+      function draw(){rows.replaceChildren(...Object.entries(prefs.feature_placements).map(([id,lane])=>el('p',{},[el('span',{text:`${features?.find(f=>f.id===id)?.title||id}：${lane==='auto'?'自動安排':providers[lane]?.name||lane}${lane!=='auto'&&!snapshot.connections.some(c=>c.provider===lane&&c.use_enabled&&c.can_enable)?' · 待調整':''}`}),...(window.ComputePlacement?.previewElements(features?.find(f=>f.id===id)?.providers?.[lane])||[])])));
         if(!Object.keys(prefs.feature_placements).length)rows.append(el('p',{text:'所有功能沿用新任務預設。'}));}
       draw();details.addEventListener('toggle',async()=>{if(!details.open||details.dataset.loaded)return;
         try{features=(await api('/api/compute/capabilities')).features;if(!live())return;details.dataset.loaded='true';draw();
           const feature=el('select',{'aria-label':'指定功能'},features.map(f=>el('option',{value:f.id,text:f.title})));
           const choice=el('select',{'aria-label':'功能預設平台'},[el('option',{value:'',text:'沿用一般預設'}),el('option',{value:'auto',text:'自動安排'}),...snapshot.connections.map(c=>el('option',{value:c.provider,text:providers[c.provider].name,disabled:!c.use_enabled||!c.can_enable}))]);
+          const preview=el('div');
+          function showPreview(){const row=features.find(f=>f.id===feature.value)?.providers?.colab;const option=[...choice.options].find(o=>o.value==='colab');if(option){option.textContent=providers.colab.name+(row?.preview?' · Preview / 試演模式':'');const connection=snapshot.connections.find(c=>c.provider==='colab');option.disabled=!connection?.use_enabled||!connection?.can_enable||row?.reasons?.includes('preview_admin_only');}preview.replaceChildren(...(window.ComputePlacement?.previewElements(row)||[]));if(row?.reasons?.includes('preview_admin_only'))preview.append(el('span',{class:'compute-reason',text:'試演模式僅限管理員使用'}));}
+          feature.addEventListener('change',showPreview);showPreview();details.append(preview);
           details.append(label('指定功能',feature),label('執行位置',choice),button('儲存例外',()=>{const overrides={...prefs.feature_placements};if(choice.value)overrides[feature.value]=choice.value;else delete overrides[feature.value];return run(()=>api('/api/compute/preferences',{method:'POST',body:JSON.stringify({default_placement:prefs.default_placement,feature_placements:overrides,revision:prefs.revision})}));}));
         }catch(_){notice.textContent='功能列表暫時無法讀取。';}});return details;
     }
