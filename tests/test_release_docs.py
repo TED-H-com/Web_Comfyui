@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NON_SECRET_TUNING_ENV = {
     'WEB_COMFYUI_DATA_DIR', 'WEB_COMFYUI_TMP_DIR',
     'PYTEST_DISK_TMP_ROOT',  # developer test runner scratch root (scripts/dev)
+    'CPU_SUITE_TIMEOUT_SECONDS',  # developer test runner partition timeout
     'CHAMPION', 'COMFYUI_BROWSER_URL', 'COMFYUI_INPUT_DIR',
     'COMFYUI_MODELS_DIR', 'COMFYUI_OUTPUT_DIR', 'COMFYUI_TEMP_DIR',
     'COMFYUI_URL', 'COMFY_HOME', 'FFMPEG_BIN',
@@ -139,7 +140,7 @@ def test_readme_release_sections(filename, headings, verification):
     assert verification in text
     for required in ('v1.0.0', 'https://github.com/TED-H-com/Web_Comfyui/releases',
                      'https://ted-h-com.github.io/Web_Comfyui/', 'https://ted-h-com.github.io/Web_Comfyui/demo/',
-                     'Preview / 試演模式', 'docs/development.md', 'make lint', 'make typecheck', 'make test', 'make check',
+                     'Preview / 試演模式', '`Preview mode`', 'docs/development.md', 'make lint', 'make typecheck', 'make test', 'make check',
                      'run.py --check', 'requirements-webui.txt', 'NOTICE.md'):
         assert required in text, required
     assert ('admins only' if filename == 'README.md' else '僅管理員') in text

@@ -10,6 +10,38 @@ import pytest
 from scripts import record_demo_compute as recorder
 
 
+def test_validate_rejects_embedded_and_home_relative_paths():
+    home = Path('/') / 'home' / 'alice'
+    for value in (f'找不到 GPU queue script：{home}/q.py', f'path={home}/x',
+                  f'({home}/x)', f'x:{home}/y', '~/voice-lab/x', '~alice/files'):
+        with pytest.raises(ValueError) as error: recorder.validate({'message': value})
+        assert str(error.value) == 'Absolute filesystem path at $.message'
+
+
+def test_validate_machine_literals_in_values_and_keys():
+    forbidden = ('renderbox',)
+    for value in ('renderbox', 'running on RENDERBOX', 'worker=ReNdErBoX'):
+        with pytest.raises(ValueError) as error: recorder.validate({'rows': [value]}, forbidden=forbidden)
+        assert str(error.value) == 'Machine-specific value at $.rows[0]'
+    with pytest.raises(ValueError) as error: recorder.validate([{'RenderBox': 1}], forbidden=forbidden)
+    assert str(error.value) == 'Machine-specific value at $[0].<key>'
+
+
+def test_validate_accepts_web_references_and_display_text():
+    recorder.validate(['/api/compute/preview', '16:9', 'Preview / 試演模式', '本機/雲端',
+                       'application/json', '2026/11/14', 'webui/static/app.js'], forbidden=('renderbox',))
+
+
+def test_record_rejects_short_hostname_before_publication(monkeypatch, tmp_path):
+    output = tmp_path / 'recorded.json'
+    monkeypatch.setattr(recorder, 'OUTPUT', output)
+    monkeypatch.setattr(recorder.socket, 'gethostname', lambda: 'RenderBox.example')
+    monkeypatch.setattr(recorder, 'normalize', lambda *a, **k: {'worker': 'renderbox'})
+    with pytest.raises(ValueError, match='Machine-specific value'):
+        recorder.record()
+    assert not output.exists()
+
+
 def test_child_environment_is_fixed_and_allowlisted(monkeypatch, tmp_path):
     monkeypatch.setattr(recorder.os, 'environ', {'PATH': 'synthetic-path', 'LANG': 'other',
         'LC_ALL': 'other', 'PYTHONPATH': 'untrusted', 'UNRELATED': 'untrusted'})

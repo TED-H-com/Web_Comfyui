@@ -61,24 +61,29 @@ def has_ip_literal(value):
     return False
 
 
-def validate(value, trail='$'):
+def validate(value, trail='$', forbidden=()):
     """Fail closed without echoing a potentially sensitive value in an error."""
     if isinstance(value, dict):
         for key, child in value.items():
+            validate(key, trail + '.<key>', forbidden)
             if key.lower() in SECRET_FIELDS and child not in (None, '', False):
                 raise ValueError(f'Credential field at {trail}.{key}')
-            validate(key, trail + '.<key>')
-            validate(child, trail + '.' + key)
+            validate(child, trail + '.' + key, forbidden)
     elif isinstance(value, list):
         for index, child in enumerate(value):
-            validate(child, f'{trail}[{index}]')
+            validate(child, f'{trail}[{index}]', forbidden)
     elif isinstance(value, str):
+        folded = value.casefold()
+        if any(literal.casefold() in folded for literal in forbidden):
+            raise ValueError(f'Machine-specific value at {trail}')
         if SCHEME_URL.search(value) or LOCAL_HOST.search(value) or has_ip_literal(value):
             raise ValueError(f'URL or local/network address at {trail}')
         if any(not email.endswith('@example.invalid') for email in EMAIL.findall(value)):
             raise ValueError(f'Non-example e-mail at {trail}')
         # HTTP request paths are relative web references, not filesystem paths.
-        if re.search(r'(?:^|[\s"\'])/(?!api/)[\w.~/-]+|[A-Za-z]:[\\/]|\\\\[^\\]+\\', value):
+        if (re.search(r'(?:^|[\s"\'])/(?!api/)[\w.~/-]+|[A-Za-z]:[\\/]|\\\\[^\\]+\\', value)
+                or re.search(r'(?<![\w.])/(?!api/)(?:[\w.~+-]+/)+[\w.~+-]*', value)
+                or re.search(r'(?<![\w.])~[\w.-]*/', value)):
             raise ValueError(f'Absolute filesystem path at {trail}')
         if SECRET.search(value):
             raise ValueError(f'Token/key-shaped value at {trail}')
@@ -162,6 +167,9 @@ def preview_requests():
 
 
 def record():
+    hostname = socket.gethostname()
+    forbidden = tuple(item for item in (str(Path.home()), str(ROOT), hostname, hostname.split('.', 1)[0])
+                      if len(item) >= 4)
     with tempfile.TemporaryDirectory(prefix='demo-compute-') as directory:
         state = Path(directory)
         (state / 'home').mkdir()
@@ -217,7 +225,7 @@ def record():
                     result[key] = normalize(call('/api/compute/preview', body), identity, ids=ids)
                 if identity_file.with_suffix('.blocked').exists():
                     raise RuntimeError('Demo recorder outgoing-connection block was tripped')
-                validate(result)
+                validate(result, forbidden=forbidden)
                 temporary = None
                 try:
                     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=OUTPUT.parent,

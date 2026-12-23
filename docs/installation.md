@@ -191,4 +191,4 @@ The Windows-only requirements include Portalocker and pywin32. This removes
 unconditional `fcntl` imports, but is **not full Windows portable support**:
 protected filesystem stores still require a Windows ACL/reparse-point design,
 process handling needs porting, and end-to-end native Windows validation has
-not been performed. Use Linux/WSL2 for the application until those are completed.
+not been performed. Use native Linux (verified) or a Linux distribution under WSL2 (not yet verified for this release) for the application until those are completed.

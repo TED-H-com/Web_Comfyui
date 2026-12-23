@@ -61,7 +61,7 @@ Historical demo receipts describe only their recorded engines, devices and workf
 
 ## Preview
 
-The Colab-hosted VOICE lane is **Preview / 試演模式**. It has not passed qualification, is labelled `Preview / 試演模式` in the console, is available to admins only, and never starts on its own. It requires explicit administrator action and environment qualification; missing pinned dependencies fail closed. Local voice generation is a regular feature with its own dependencies. See [Colab setup and limits](docs/colab.md).
+The Colab-hosted VOICE lane is **Preview / 試演模式**. It has not passed qualification, is labelled `Preview / 試演模式` in the console (`Preview mode` in the English interface), is available to admins only, and never starts on its own. It requires explicit administrator action and environment qualification; missing pinned dependencies fail closed. Local voice generation is a regular feature with its own dependencies. See [Colab setup and limits](docs/colab.md).
 
 ## Use the workflow library
 

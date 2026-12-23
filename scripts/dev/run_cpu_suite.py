@@ -50,10 +50,17 @@ def expand_entries(entries, root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--partitions', type=int, default=1)
+    parser.add_argument('--timeout', type=int, metavar='SECONDS',
+                        help='per-partition timeout in seconds (minimum 60, default CPU_SUITE_TIMEOUT_SECONDS or 3600)')
     parser.add_argument('pytest_args', nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     extra = args.pytest_args[1:] if args.pytest_args[:1] == ['--'] else args.pytest_args
     if args.partitions < 1: parser.error('--partitions must be positive')
+    try: default_timeout = int(os.environ.get('CPU_SUITE_TIMEOUT_SECONDS', '3600'))
+    except ValueError: parser.error('CPU_SUITE_TIMEOUT_SECONDS must be an integer')
+    if default_timeout < 60: parser.error('CPU_SUITE_TIMEOUT_SECONDS must be at least 60 seconds')
+    if args.timeout is None: args.timeout = default_timeout
+    if args.timeout < 60: parser.error('--timeout must be at least 60 seconds')
     if any(arg.startswith('--basetemp') or arg in ('-o', '--override-ini') and i + 1 < len(extra) and 'basetemp' in extra[i + 1] for i, arg in enumerate(extra)):
         parser.error('the runner manages --basetemp on disk')
     try:
@@ -66,8 +73,8 @@ def main(argv=None):
                 state.mkdir()
                 env = dict(os.environ, TMPDIR=str(state), PYTEST_DISK_TMP_ROOT=str(state), PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(ROOT) + os.pathsep + str(ROOT / 'webui'))
                 wrapper = Path.home() / '.local/bin/pytest-disktmp'
-                cmd = ['timeout', '--kill-after=10s', '1200s'] + ([str(wrapper)] if wrapper.is_file() else []) + [sys.executable, '-m', 'pytest', '-q', '--tb=short', '-p', 'no:cacheprovider', *extra, '--basetemp=' + str(state / 'bt'), *files[index::args.partitions]]
-                try: return subprocess.run(cmd, cwd=ROOT, env=env, timeout=1220).returncode
+                cmd = ['timeout', '--kill-after=10s', f'{args.timeout}s'] + ([str(wrapper)] if wrapper.is_file() else []) + [sys.executable, '-m', 'pytest', '-q', '--tb=short', '-p', 'no:cacheprovider', *extra, '--basetemp=' + str(state / 'bt'), *files[index::args.partitions]]
+                try: return subprocess.run(cmd, cwd=ROOT, env=env, timeout=args.timeout + 20).returncode
                 except subprocess.TimeoutExpired:
                     print('CPU partition timed out:', index, file=sys.stderr)
                     return 124
