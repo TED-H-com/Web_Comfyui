@@ -202,6 +202,7 @@ AI 跳舞影片|Dance video
 AI 換人|Video face swap
 影片循環接龍|Video loop
 聲音生成|Speech generation
+角色搭配寫真|Character styling portraits
 簡報配音|Presentation voiceover
 聲音克隆|Voice cloning
 整合語音生成|Integrated speech generation
@@ -294,6 +295,8 @@ VoxCPM 模式|VoxCPM mode
 語調風格|Tone
 文章長度|Post length
 畫布|Canvas
+畫面描述|Scene description
+畫風|Art style
 幀數（17k+5）|Frame count (17k+5)
 加速模式|Acceleration
 輸出大小|Output size
@@ -305,6 +308,7 @@ VoxCPM 模式|VoxCPM mode
 首幀|First frame
 尾幀|Last frame
 角色參考圖|Character reference image
+舞蹈參考影片|Dance reference video
 動作驅動影片|Motion-driving video
 人物影片|Person video
 上傳語音（未選聲音庫時使用）|Upload speech (when no library voice is selected)
@@ -891,7 +895,17 @@ Preview / 試演模式|Preview mode
 AutoIP 比例|AutoIP aspect ratio
 AutoIP 秒數|AutoIP seconds
 AutoIP 解析度|AutoIP resolution
+CU|CU
+CU ·|CU ·
+Local wall|Local wall time
 Local wall；測量時間：|Local wall time; measured at:\x20
+·|·
+.|.
+/|/
+：|:\x20
+。|.
+（| (
+）|)
 · Preview / 試演模式|· Preview mode
 · 估計，非官方報價 · 來源 ID：|· Estimate, not an official quote · Source ID:\x20
 · 使用中|· In use
@@ -970,6 +984,7 @@ RunningHub 已發布工作流|RunningHub published workflow
 RunningHub 金幣門檻|RunningHub coin threshold
 」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。|”. Open the authorization page below, select the Google account with your subscription, then paste the authorization code here.
 」的已完成成果。|” completed output.
+」|”
 上一筆提交仍待確認，會沿用原請求識別碼。|The previous submission is still unconfirmed; the original request ID will be reused.
 上次查詢餘額：|Last balance check:\x20
 上游成果類型（執行時驗證）|Upstream output type (verified at execution)
@@ -1000,6 +1015,8 @@ RunningHub 金幣門檻|RunningHub coin threshold
 企業錢包|Enterprise wallet
 估計|Estimate
 估計，非官方報價|Estimate, not an official quote
+估計，非官方報價；依 Local wall 與 GPU 秒費率計算，實扣待對帳|Estimate based on local wall time and the per-second GPU rate. Actual charges await reconciliation. This is not an official quote.
+估計，非官方報價；公開作者約 60 POINT／4 分鐘作包絡參考，非 Native 48GB 費率|Unofficial estimate based on the published reference of about 60 POINT per 4 minutes. The Native 48GB rate may differ.
 使用 Google 登入|Sign in with Google
 使用「|Use “
 使用你的 AutoIP 帳號生成圖片與影片。|Generate images and videos with your AutoIP account.
@@ -1155,6 +1172,12 @@ RunningHub 金幣門檻|RunningHub coin threshold
 已找到原製作。|Found the original production.
 已記錄運算請求，請在表單內查看任務狀態。|Compute request recorded. Check the task status in the form.
 已連線|Connected
+模型別名證據未通過，尚未就緒|Model alias verification failed. The platform is not ready yet.
+POINT 閒置觀察通過（實測）|POINT balance stayed stable during the idle test
+POINT 餘額下降，平台已停止，待對帳|POINT balance dropped. The platform has stopped pending reconciliation.
+錯過指定監測時間，平台暫停，待對帳|Scheduled check missed. The platform is paused pending reconciliation.
+三個收藏模型 MD5 已驗；既有內建模型沿用。首筆完成後監測 POINT +5/+15/+30/+60 分鐘|MD5 verified for three saved models. Existing built-in models are reused. Check the POINT balance 5, 15, 30 and 60 minutes after the first job finishes.
+內建模型同名同大小、hash 未驗；私人 LoRA provenance-verified（固定 HF SHA＋精確大小，遠端 hash 未提供）|Built-in model names and sizes match. Hashes are unverified. Private LoRA provenance verified by pinned HF SHA and exact size (remote hash unavailable).
 已達同時執行上限|Concurrency limit reached
 已選用，暫時不可用|Selected, temporarily unavailable
 帳號估計|Account estimate
@@ -1643,9 +1666,15 @@ SCAIL 原權重；影片 loader 改上傳型，須先收藏模型|Original SCAIL
   // Compose exact dictionary entries for dynamic UI labels. The existing i18n
   // layer still owns matching, DOM/attribute translation and language switching.
   const composed = new Map(Object.entries(map));
+  // Suffixes in a template have different spacing and case from standalone headings.
+  const fragments = new Map([['來源',' source'],['檔案',' file'],['成果類型',' output type']]);
+  const fragment = part => {
+    const core=part.trim();
+    return part.replace(core,fragments.get(core)??composed.get(core)??core);
+  };
   const english = value => {
-    const text=String(value??''),core=text.trim();
-    return text.replace(core,composed.get(core)??core);
+    const text=String(value??'');
+    return window.WebComfyI18n?.toEnglish(text)??fragment(text);
   };
   const register = (zh,en) => {
     const core=zh.trim(),translated=en.trim();
@@ -1654,7 +1683,7 @@ SCAIL 原權重；影片 loader 改上傳型，須先收藏模型|Original SCAIL
   };
   const phrase = (parts,...values) => register(
     parts.reduce((text,part,index)=>text+part+(index<values.length?values[index]:''),''),
-    parts.reduce((text,part,index)=>text+english(part)+(index<values.length?english(values[index]):''),''));
+    parts.reduce((text,part,index)=>text+fragment(part)+(index<values.length?english(values[index]):''),''));
   phrase.join=(values,separator)=>register(values.join(separator),values.map(english).join(separator));
   phrase.date=(date,options)=>register(date.toLocaleString('zh-TW',options),date.toLocaleString('en-US',options));
   window.WebComfyEnglishPhrase=phrase;

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import compute_preview
 from compute_routing import ComputeRoutingError, LANES, _owner
 
 
@@ -47,7 +48,7 @@ class ComputePreferences:
         db.execute('INSERT INTO preferences VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET value=excluded.value',
                    (owner, json.dumps(value, sort_keys=True)))
 
-    def save(self, owner, body, feature_ids, *, available=None, enabled=None, local_allowed=True):
+    def save(self, owner, body, feature_ids, *, available=None, enabled=None, local_allowed=True, refuse=None):
         _owner(owner)
         if not isinstance(body, dict) or set(body) - {'default_placement', 'feature_placements', 'auto_order', 'revision'} or not {'default_placement','feature_placements'} <= set(body):
             raise ComputeRoutingError('請完整設定預設平台與功能安排')
@@ -63,7 +64,10 @@ class ComputePreferences:
                 raise ComputeRoutingError('設定已更新，請重新整理', code='revision_conflict', status=409)
             available_now = available(db) if callable(available) else available
             enabled_now = enabled(db) if callable(enabled) else enabled
-            changed = ([body['default_placement']] if body['default_placement'] != current['default_placement'] else []) + [v for k,v in overrides.items() if current['feature_placements'].get(k) != v]
+            updates = {k:v for k,v in overrides.items() if current['feature_placements'].get(k) != v}
+            if refuse is not None and any(refuse(feature, lane) for feature, lane in updates.items()):
+                raise ComputeRoutingError(compute_preview.ADMIN_ONLY, code='preview_admin_only', status=403)
+            changed = ([body['default_placement']] if body['default_placement'] != current['default_placement'] else []) + list(updates.values())
             if available_now is not None and any(v not in (None, 'auto') and v not in available_now for v in changed):
                 raise ComputeRoutingError('請先開啟可用的平台', code='provider_unavailable', status=409)
             value = {**current, 'default_placement': body['default_placement'], 'feature_placements': dict(overrides), 'revision': current['revision'] + 1}

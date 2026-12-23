@@ -24,6 +24,10 @@
 
   // Anchored UI-only number patterns; never replace arbitrary words in prose.
   function pattern(text) {
+    const quote = /^(.+)；((?:擁有者)?估計，非官方報價(?:；[^；]+)?)：(\d+\.\d{3}) (POINT|credits)$/.exec(text);
+    if (quote && dictionary.has(quote[1]) && dictionary.has(quote[2])) {
+      return `${dictionary.get(quote[1])} ${dictionary.get(quote[2])} ${quote[3]} ${quote[4]}`;
+    }
     const rules = [
       [/^(\d+) 個項目 · (\d+) 個已收錄工作流$/, (_,n,m) => `${n} items · ${m} included workflows`],
       [/^預期結果：(.*)$/, (_,output) => `Expected result: ${english(output)}`],
@@ -39,7 +43,10 @@
       [/^開啟任務，(\d+) 個進行中$/, (_,n) => `Open tasks, ${n} active`],
       [/^段落 (\d+)$/, (_,n) => `Beat ${n}`],
       [/^第 (\d+) 段$/, (_,n) => `Segment ${n}`],
-      [/^(\d+) 媒體$/, (_,n) => `${n} media items`],
+      [/^(\d+(?:,\d{3})*) 媒體$/, (_,n) => `${n} media items`],
+      [/^(\d+(?:,\d{3})*) 件素材$/, (_,n) => `${n} items`],
+      [/^(\d+(?:,\d{3})*) 件素材 · (\d+(?:,\d{3})*)–(\d+(?:,\d{3})*)$/, (_,n,a,b) => `${n} items · ${a}–${b}`],
+      [/^第 (\d+(?:,\d{3})*) 頁$/, (_,n) => `Page ${n}`],
       [/^(\d+) 位$/, (_,n) => `${n} characters`],
       [/^(\d+) 字$/, (_,n) => `${n} characters`],
       [/^缺少 (\d+) 個節點、(\d+) 個模型$/, (_,n,m) => `Missing ${n} nodes and ${m} models`],
@@ -73,7 +80,10 @@
   function t(zh, en) {
     const text = String(zh ?? '');
     if (language !== 'en') return text;
-    if (typeof en === 'string') return en;
+    return typeof en === 'string' ? en : toEnglish(text);
+  }
+
+  function toEnglish(text) {
     const core = text.trim();
     const translated = english(core);
     return translated === core ? text : text.replace(core, translated);
@@ -157,7 +167,7 @@
     translate(document.body);
   }
 
-  window.WebComfyI18n = {get language() {return language;}, setLanguage, t, translate, register};
+  window.WebComfyI18n = {get language() {return language;}, setLanguage, t, toEnglish, translate, register};
   document.documentElement.lang = language;
   function start() {
     translate(document.body);

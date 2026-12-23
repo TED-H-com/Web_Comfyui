@@ -21564,7 +21564,9 @@ class Handler(BaseHTTPRequestHandler):
             visible_features = [feature for feature in FEATURE_BY_ID.values()
                 if not feature.get('operatorOnly') or is_operator_user(web.user)]
             if parts == ['preferences']:
-                result = (web.preferences.save(web.owner, body, {f['id'] for f in visible_features})
+                from compute_preview import admin_reason
+                result = (web.preferences.save(web.owner, body, {f['id'] for f in visible_features},
+                              refuse=lambda feature, lane: bool(admin_reason(web.user, feature, lane)))
                           if mutate else web.preferences.get(web.owner))
             elif not mutate and parts == ['recipe-catalog']:
                 from compute_recipe_catalog import recipe_catalog
@@ -21763,6 +21765,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_features(self) -> None:
         try:
+            invalidate_object_info_cache()
             self.send_json({"ok": True, "studios": STUDIOS, "features": feature_status()})
         except Exception as error:
             self.send_error_json(error, 502)

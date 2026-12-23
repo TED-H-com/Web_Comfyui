@@ -10,6 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
+import compute_preview
 from compute_preferences import ComputePreferences
 from compute_routing import ComputeRoutingError, TERMINAL
 from provider_fabric.credentials import ProviderCredentialVault
@@ -241,7 +242,8 @@ class ProviderConsole:
             return [c['provider'] for c in self.snapshot(db)['connections'] if c['use_enabled']]
         def available(db):
             return [c['provider'] for c in self.snapshot(db)['connections'] if c['use_enabled'] and c['can_enable']]
-        return self.prefs.save(self.owner, body, feature_ids, available=available, enabled=enabled, local_allowed=self.local_allowed())
+        return self.prefs.save(self.owner, body, feature_ids, available=available, enabled=enabled, local_allowed=self.local_allowed(),
+            refuse=lambda feature, lane: bool(compute_preview.admin_reason(self.user, feature, lane)))
 
     def toggle(self, provider, body):
         self._provider(provider)

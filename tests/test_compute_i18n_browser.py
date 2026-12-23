@@ -169,3 +169,178 @@ def test_all_compute_screens_are_bilingual(language_page,language):
     check_screen(page,language)
     if language=='zh-Hant':assert '缺少節點：SyntheticNode' in page.locator('.missing-box').inner_text()
     assert not errors
+
+
+def test_voice_switch_clears_disabled_colab_exception(language_page):
+    page,errors=language_page
+    page.evaluate('''() => {
+      syntheticFeature.providers.colab.reasons=['preview_admin_only'];
+      const settingsApi=path=>path==='/api/compute/capabilities'?
+        {features:[{id:'text2img',title:'文生圖'},syntheticFeature]}:api(path);
+      ComputeSettings.open(null,{api:settingsApi,openSheet,isAdmin:false});
+    }''')
+    page.locator('.console-exceptions summary').click()
+    page.wait_for_selector('.console-exceptions select')
+    feature,choice=page.locator('.console-exceptions select').all()
+    choice.select_option('colab')
+    feature.select_option('voice-speak')
+    assert choice.locator('[value="colab"]').is_disabled()
+    assert choice.locator('option:checked').text_content()=='沿用一般預設'
+    assert choice.input_value()==''
+    assert not errors
+
+
+def test_workspace_recheck_without_inline_submit(language_page):
+    page,errors=language_page
+    page.evaluate('''() => {
+      window.captureSessionContext=()=>1;window.sessionContextIsCurrent=()=>true;window.isAdmin=()=>false;
+      const feature={id:'text2img',ready:false,missingModels:['TestModel']};
+      const original=api;
+      window.api=async path=>{
+        if(path!=='/api/features')return original(path);
+        window.rechecked=true;return {features:[feature]};
+      };
+      const form=h('form',{id:'action'});
+      screens.append(form,h('button',{type:'submit',form:'action',text:'開始生成'}));
+      mountComputeForm(form,feature,{getRequest:()=>({featureId:feature.id,settings:{}}),onAvailability:()=>{}});
+    }''')
+    page.wait_for_function('ComputePlacement.getState(document.querySelector("#action"))?.loading===false')
+    warning=page.locator('#action .missing-box')
+    assert warning.count()==0
+    page.get_by_role('button',name='更新可用狀態',exact=True).click()
+    page.wait_for_function('window.rechecked')
+    assert warning.count()==0
+    assert not errors
+
+
+def assert_english(values):
+    import re
+    missing=[value for value in values if re.search(r'[\u3400-\u9fff]',value)]
+    assert not missing, f'Untranslated labels: {missing}'
+
+
+@pytest.fixture
+def catalogue(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT/'webui'))
+    import server
+    return server.FEATURES
+
+
+def test_missing_upload_labels(language_page,catalogue):
+    page,errors=language_page
+    labels=sorted({slot['label'] for feature in catalogue for slot in feature.get('uploads',[])}|{'舞蹈參考影片'})
+    page.evaluate('''() => {
+      window.isAdmin=()=>false;window.collectSettings=()=>({});window.computeUploadMetadata=()=>({});
+      window.capabilityServerBindsUpload=()=>false;window.slotHasFile=()=>false;
+      window.target={id:'text2img',uploads:[]};
+      const form=h('form',{id:'required'},[h('button',{type:'submit'})]);
+      screens.append(form);
+      mountComputeForm(form,target,{getRequest:()=>({featureId:target.id,settings:{}})});
+    }''')
+    page.wait_for_function('ComputePlacement.getState(document.querySelector("#required"))?.loading===false')
+    page.evaluate('''labels=>{
+      const form=document.querySelector('#required');
+      for(const label of labels){
+        target.uploads=[{id:'input',label,required:true}];form.computeSync();
+        screens.append(form.querySelector('button[type=submit]').cloneNode(true));
+      }
+    }''',labels)
+    buttons=page.locator('#screens > button')
+    original=[f'請先提供「{label}」' for label in labels]
+    assert buttons.all_text_contents()==original
+    page.evaluate('WebComfyI18n.setLanguage("en")')
+    rendered=buttons.all_text_contents()
+    assert_english(rendered)
+    assert 'First provide “Image 1 · <image1> (original)”' in rendered
+    assert 'First provide “Dance reference video”' in rendered
+    assert page.evaluate('''() => WebComfyI18n.t(WebComfyEnglishPhrase.join(['參考圖片 1','參考影片 2'],' / '))''')=='Reference image 1 / Reference video 2'
+    assert all(text.startswith('First provide “') and text.endswith('”') for text in rendered)
+    page.evaluate('WebComfyI18n.setLanguage("zh-Hant")')
+    assert buttons.all_text_contents()==original
+    assert not errors
+
+
+@pytest.mark.parametrize('focus',['h3-reference-video','qwen21-edit','voice-speak','other'])
+def test_custom_workflow_labels(language_page,catalogue,focus):
+    from compute_recipes import feature_registry
+    page,errors=language_page
+    registry=feature_registry(catalogue)
+    # The voice library pickers are excluded from custom workflows. Exercise
+    # the actual voice text fields without adding unsupported controls.
+    voice=next(row for row in registry if row['id']=='voice-speak')
+    voice['fields']=[field for field in voice['fields'] if field['type']=='textarea']
+    page.evaluate('rows=>{window.registry=rows;ComputePipeline.mount(screens,{api,onBack:()=>{}})}',registry)
+    page.locator('.compute-production-form select').first.select_option('custom')
+    picker=page.locator('.compute-custom-selectors select').first
+    offered=picker.locator('option').evaluate_all('options=>options.map(o=>o.value).filter(Boolean)')
+    examples={'qwen21-edit','h3-reference-video','voice-speak'}
+    assert examples<=set(offered)
+    selected=set(offered)-examples if focus=='other' else {focus}
+    labels=page.locator('.compute-custom-fields label.field > span:first-child')
+    for feature in registry:
+        if feature['id'] not in selected:continue
+        picker.select_option(feature['id'])
+        original=labels.all_text_contents()
+        assert all(slot['label']+'來源' in original for slot in feature['uploads'])
+        assert all(feature['label']+' '+(field.get('label') or field['id']) in original for field in feature['fields'])
+        page.evaluate('WebComfyI18n.setLanguage("en")')
+        rendered=labels.all_text_contents()
+        accessible=page.locator('.compute-custom-fields [aria-label]').evaluate_all('els=>els.map(el=>el.getAttribute("aria-label"))')
+        assert_english(rendered+accessible)
+        expected=page.evaluate('''f=>{
+          const t=value=>WebComfyI18n.t(value);
+          return [...f.uploads.map(slot=>t(slot.label)+' source'),...f.fields.map(spec=>t(f.label)+' '+t(spec.label||spec.id))];
+        }''',feature)
+        assert set(expected)<=set(rendered)
+        if feature['id']=='voice-speak':assert 'Speech generation Reference transcript (up to 180 characters)' in rendered
+        if feature['id']=='qwen21-edit':assert 'Image 1 · <image1> (original) source' in rendered
+        if feature['id']=='h3-reference-video':assert 'Reference image 1 source' in rendered
+        page.evaluate('WebComfyI18n.setLanguage("zh-Hant")')
+        assert labels.all_text_contents()==original
+    assert not errors
+
+
+def test_provider_verification_notes(language_page):
+    page,errors=language_page
+    hub='三個收藏模型 MD5 已驗；既有內建模型沿用。首筆完成後監測 POINT +5/+15/+30/+60 分鐘'
+    cloud='內建模型同名同大小、hash 未驗；私人 LoRA provenance-verified（固定 HF SHA＋精確大小，遠端 hash 未提供）'
+    notes=['模型別名證據未通過，尚未就緒','POINT 閒置觀察通過（實測）','POINT 餘額下降，平台已停止，待對帳','錯過指定監測時間，平台暫停，待對帳',
+        hub,cloud,hub+'；擁有者估計，非官方報價：1.234 POINT',cloud+'；估計，非官方報價：1.234 credits',
+        hub+'；估計，非官方報價；公開作者約 60 POINT／4 分鐘作包絡參考，非 Native 48GB 費率：2.345 POINT',
+        cloud+'；估計，非官方報價；依 Local wall 與 GPU 秒費率計算，實扣待對帳：3.456 credits']
+    statuses=['已連線 · '+note for note in notes]
+    page.evaluate('''statuses=>{
+      const provider=syntheticConnections.find(c=>c.provider==='runninghub');
+      window.syntheticConnections=statuses.map(status_message=>({...provider,status_message}));
+      ComputeSettings.open(null,{api,openSheet,isAdmin:false});
+    }''',statuses)
+    page.wait_for_selector('.console-card')
+    lines=page.locator('.console-card .console-status')
+    assert lines.all_text_contents()==statuses
+    page.evaluate('WebComfyI18n.setLanguage("en")')
+    rendered=lines.all_text_contents()
+    assert_english(rendered)
+    assert all(line.startswith('Connected · ') for line in rendered)
+    assert rendered[-1].endswith('3.456 credits')
+    assert page.evaluate('WebComfyI18n.t("已連線 · 未知備註")')=='已連線 · 未知備註'
+    page.evaluate('WebComfyI18n.setLanguage("zh-Hant")')
+    assert lines.all_text_contents()==statuses
+    assert not errors
+
+
+def check_rendered_labels(language_page,labels):
+    page,errors=language_page
+    page.evaluate("values=>screens.append(...values.map(text=>h('span',{text})))",list(labels))
+    page.evaluate('WebComfyI18n.setLanguage("en")')
+    rendered=page.locator('#screens span').all_text_contents()
+    assert_english(rendered)
+    assert rendered==list(labels.values())
+    page.evaluate('WebComfyI18n.setLanguage("zh-Hant")')
+    assert page.locator('#screens span').all_text_contents()==list(labels)
+    assert not errors
+
+
+def test_media_counters(language_page):
+    check_rendered_labels(language_page,{'5 媒體':'5 media items','1,234 媒體':'1,234 media items','0 件素材':'0 items','2,345 件素材':'2,345 items',
+        '52 件素材 · 49–52':'52 items · 49–52','2,345 件素材 · 1,009–1,056':'2,345 items · 1,009–1,056',
+        '第 1 頁':'Page 1','第 1,234 頁':'Page 1,234'})

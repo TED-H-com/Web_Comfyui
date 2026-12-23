@@ -89,6 +89,7 @@
   function mount(form,feature,{api,getRequest,onAvailability=()=>{},onOpenSettings=null}) {
     mounted.get(form)?.destroy();
     let disposed=false,turn=0,debounce=null,poll=null,inFlight=null,pending=null;
+    let fresh=false;
     const inputValues=new WeakMap();
     let preferenceTask=null,placementTouched=false,appliedFeature=null,visualFeature=null,visualTouched=false;
     const preferenceAbort=new AbortController();
@@ -122,7 +123,7 @@
     const refresh=button('更新可用狀態',async()=>{
       const scroll=[];
       for(let node=form;node;node=node.parentElement)scroll.push([node,node.scrollTop,node.scrollLeft]);
-      await refreshAll();if(!live())return;
+      fresh=true;await refreshAll();if(!live())return;
       root.getBoundingClientRect();
       for(const [node,top,left] of scroll){node.scrollTop=top;node.scrollLeft=left;}
       form.dispatchEvent(new Event('compute-recheck'));
@@ -267,8 +268,9 @@
           preferenceNote.textContent=preferences?ui`個人預設：${placement.value==='auto'?'自動安排':lanes[placement.value]||'尚未選擇'}；本次可更改。`:'未能讀取個人預設，請選擇執行位置。';
           preferenceNote.hidden=false;
         }
+        const refresh=fresh;fresh=false;
         const request=metadata(withPlacementOptions(raw));
-        const data=await api('/api/compute/preview',{method:'POST',body:JSON.stringify({request,placement:placement.value,limits:getLimits()})});
+        const data=await api('/api/compute/preview',{method:'POST',body:JSON.stringify({request,placement:placement.value,limits:getLimits(),...(refresh?{refresh:true}:{})})});
         if(live() && current===turn)renderPreview(data);
       } catch(_) {
         if(!live() || current!==turn)return;

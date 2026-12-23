@@ -3,7 +3,7 @@ import ast,json,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 CJK=re.compile(r'[\u3400-\u9fff]')
-def literals(source):
+def literals(source,*,template_parts=False):
     result=[]
     def code(i,closing=False):
         depth=0
@@ -14,15 +14,18 @@ def literals(source):
                 end=source.find('*/',i+2);i=len(source) if end<0 else end+2;continue
             ch=source[i]
             if ch in "'\"`":
+                tagged=ch=='`' and re.search(r'\b(?:ui|computePhrase)\s*$',source[max(0,i-32):i])
                 quote=ch;start=i;i+=1;part=''
                 while i<len(source):
                     ch=source[i]
                     if ch=='\\' and i+1<len(source):
                         escaped=source[i+1];part+={'n':'\n','r':'\r','t':'\t'}.get(escaped,escaped);i+=2;continue
                     if ch==quote:
-                        result.append((part,start));i+=1;break
+                        if tagged or not template_parts:result.append((part,start))
+                        i+=1;break
                     if quote=='`' and source.startswith('${',i):
-                        result.append((part,start));part='';i=code(i+2,True);start=i;continue
+                        if tagged or not template_parts:result.append((part,start))
+                        part='';i=code(i+2,True);start=i;continue
                     part+=ch;i+=1
                 continue
             if closing:
@@ -32,7 +35,9 @@ def literals(source):
                     depth-=1
             i+=1
         return i
-    code(0);return [(x,i) for x,i in result if CJK.search(x)]
+    code(0)
+    if template_parts:return [(x.strip(),i) for x,i in result if x.strip()]
+    return [(x,i) for x,i in result if CJK.search(x)]
 def app_source(root):
     source=(root/'webui/static/app.js').read_text()
     spans=[('function featureReadyForContext(', '\nfunction characterCapabilities('),('function computeActionReason(', '\nfunction renderFeaturePanel('),('function renderMissing(', '\nfunction renderGatedPanel(')]
@@ -92,7 +97,7 @@ def inventory(root):
 ALLOW: dict[str,str] = {}
 
 
-def translated(values):
+def translated(values,*,exact=False):
     import subprocess
     script = r"""
 const fs=require('fs'),vm=require('vm');
@@ -100,9 +105,9 @@ global.window=global;global.localStorage={getItem:()=> 'en'};
 global.document={body:null,documentElement:{},readyState:'loading',addEventListener(){}};
 vm.runInThisContext(fs.readFileSync(process.argv[1],'utf8'));
 vm.runInThisContext(fs.readFileSync(process.argv[2],'utf8'));
-process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(text=>WebComfyI18n.t(text))));
+process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(text=>process.argv[3]==='exact'?WebComfyEnglish[text]:WebComfyI18n.t(text))));
 """
-    result=subprocess.run(['node','-e',script,str(ROOT/'webui/static/translations-en.js'),str(ROOT/'webui/static/i18n.js')],
+    result=subprocess.run(['node','-e',script,str(ROOT/'webui/static/translations-en.js'),str(ROOT/'webui/static/i18n.js'),'exact' if exact else 'page'],
         input=json.dumps(values),text=True,capture_output=True,check=True,timeout=30)
     return json.loads(result.stdout)
 
@@ -119,3 +124,14 @@ def test_compute_asset_literals_have_english_entries():
 
 def test_compute_server_message_tables_have_english_entries():
     assert_covered(inventory(ROOT)[1])
+
+
+def test_compute_template_parts_have_dictionary_entries():
+    static=ROOT/'webui/static'
+    parts={}
+    for path in [*sorted(static.glob('compute-*.js')),static/'colab.js',static/'app.js']:
+        source=app_source(ROOT) if path.name=='app.js' else path.read_text()
+        for part,_ in literals(source,template_parts=True):parts.setdefault(part,path.name)
+    assert '請先提供「' in parts and '來源' in parts
+    missing=[(part,parts[part]) for part,value in zip(parts,translated(list(parts),exact=True)) if not value or CJK.search(value)]
+    assert not missing, f'Untranslated template parts: {missing}'

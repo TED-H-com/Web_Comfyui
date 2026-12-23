@@ -8665,9 +8665,9 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
       const previous = form.querySelector('[data-prerequisite-feature]');
       if (featureReadyForContext(latest)) previous?.remove();
       else {
-        const warning = renderMissing(latest);
-        if (previous) previous.replaceWith(warning);
-        else form.insertBefore(warning, form.querySelector('button[type="submit"]'));
+        const submit = form.querySelector('button[type="submit"]');
+        if (previous) previous.replaceWith(renderMissing(latest));
+        else if (submit) submit.before(renderMissing(latest));
       }
       form.getBoundingClientRect();
       for (const [node, top, left] of scroll) { node.scrollTop = top; node.scrollLeft = left; }
