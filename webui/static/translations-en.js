@@ -886,8 +886,775 @@ Preview / 試演模式|Preview mode
 試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。|Preview mode: the Colab voice lane has not passed qualification yet. Admin only.
 試演模式僅限管理員使用|Preview mode is available to admins only
 動作參考|Motion reference
+AutoIP 比例|AutoIP aspect ratio
+AutoIP 秒數|AutoIP seconds
+AutoIP 解析度|AutoIP resolution
+Local wall；測量時間：|Local wall time; measured at:\x20
+· Preview / 試演模式|· Preview mode
+· 估計，非官方報價 · 來源 ID：|· Estimate, not an official quote · Source ID:\x20
+· 使用中|· In use
+· 依前一步成果執行|· Uses the previous step's output
+· 倍率：|· Multiplier:\x20
+· 實扣|· Actual charge\x20
+· 實扣−報價|· Actual charge minus quote\x20
+· 工作階段|· Session\x20
+· 待調整|· Needs adjustment
+· 排隊|· Queued\x20
+· 本次已用|· Used this session\x20
+· 測量時間：|· Measured at:\x20
+· 版本：|· Version:\x20
+上移|Move up
+下移|Move down
+個已連接帳號；自動安排時仍會檢查餘額。|connected accounts; automatic placement still checks balances.
+分鐘|minutes
+功能|Feature
+可能適用，非保證|may apply; not guaranteed
+圖片類型|Image type
+執行位置|Execution location
+本機使用權|Local access
+次候選）|candidate attempts)
+次，下一次|attempts; next attempt\x20
+步已完成|steps completed
+秒|s
+秒 /|s /\x20
+筆待對帳|entries awaiting reconciliation
+點|credits
+點。|credits.
+16:9 橫式|16:9 landscape
+9:16 直式|9:16 portrait
+A100 → H100 → G4（依供應）|A100 → H100 → G4 (subject to availability)
+A100 暫不可用，五分鐘後再試一次|A100 is unavailable; retry once in five minutes
+AutoIP 影片秒數|AutoIP video duration
+AutoIP 影片規格|AutoIP video specifications
+AutoIP 影片規格 ·|AutoIP video specifications ·\x20
+AutoIP 影片解析度|AutoIP video resolution
+AutoIP 文生圖|AutoIP text to image
+AutoIP 文生影片|AutoIP text to video
+AutoIP 服務配方|AutoIP service recipe
+AutoIP 無法保留目前的模型、採樣或種子設定|AutoIP cannot preserve the current model, sampling or seed settings
+AutoIP 畫面比例|AutoIP aspect ratio
+AutoIP 點數上限|AutoIP credit limit
+AutoIP：報價上限|AutoIP: quote upper bound\x20
+Castle 帳號：|Castle account:\x20
+Colab A100 預估 CU／小時|Estimated Colab A100 CU/hour
+Colab A100 預估 CU／小時（依帳號資源面板，可留空）|Estimated Colab A100 CU/hour (from your account's resource panel; optional)
+Colab 任務|Colab tasks
+Colab 入列前檢查未完成；請確認素材與帳號後建立新請求|Colab admission checks are incomplete; check the inputs and account, then create a new request
+Colab 執行帳號|Colab execution account
+Colab 工作階段|Colab session
+Colab 工作階段配置已達滾動 24 小時 24 回合，請稍後再試。|Colab session allocation has reached 24 rounds in a rolling 24 hours. Try again later.
+Colab 準備與閒置 CU 列工作階段帳目；各工作 CU 另列。工作階段保留期限與釋放控制。|Colab setup and idle CU appear in the session ledger; each job's CU is listed separately. Session retention and release controls apply.
+Colab 環境準備也會用點；停止門檻依餘額變化監測，並非 Google 的硬性扣款上限。|Colab setup also uses credits. The stop threshold monitors balance changes and is not a hard Google spending limit.
+Colab 配置重試至少間隔 10 分鐘，請稍後再試。|Wait at least 10 minutes between Colab allocation retries. Try again later.
+Colab 點數停止門檻|Colab credit stop threshold
+Comfy Cloud 已部署工作流|Comfy Cloud deployed workflow
+Comfy Cloud 點數門檻|Comfy Cloud credit threshold
+GPU 與執行上限|GPU and execution limits
+Google Colab 帳號|Google Colab accounts
+Google 帳號|Google account
+Google 帳號已連接；可開啟使用。|Google account connected; you can enable it now.
+Google 授權碼|Google authorization code
+Google 登入暫時無法開啟，請稍後再試。|Google sign-in is temporarily unavailable. Try again later.
+Google 登入網址無效|Invalid Google sign-in URL
+Google 連線逾時；會先確認既有任務，不會重複申請 GPU。|Google connection timed out. Existing jobs will be checked before requesting another GPU.
+Local wall 含佇列與輪詢；跨 GPU 耗時為估計|Local wall time includes queueing and polling; runtime on other GPUs is estimated
+MiniMax H3 原生尾格影片|MiniMax H3 native last-frame video
+MiniMax H3 原生首尾格影片|MiniMax H3 native first-and-last-frame video
+MiniMax H3 原生首格影片|MiniMax H3 native first-frame video
+PRISM / P-H3（不同於本機原工作流程）|PRISM / P-H3 (different from the original local workflow)
+RunningHub Native POINT 上限|RunningHub Native POINT limit
+RunningHub 官方金鑰說明|RunningHub official key guide
+RunningHub 已發布工作流|RunningHub published workflow
+RunningHub 金幣門檻|RunningHub coin threshold
+」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。|”. Open the authorization page below, select the Google account with your subscription, then paste the authorization code here.
+」的已完成成果。|” completed output.
+上一筆提交仍待確認，會沿用原請求識別碼。|The previous submission is still unconfirmed; the original request ID will be reused.
+上次查詢餘額：|Last balance check:\x20
+上游成果類型（執行時驗證）|Upstream output type (verified at execution)
+上限| upper bound
+下載成果|Downloading outputs
+下載成果不是有效的圖片|The downloaded output is not a valid image
+下載成果沒有有效的影音串流|The downloaded output has no valid audio or video stream
+不使用此素材|Do not use this input
+不支援|Unsupported
+不支援的參考檔案格式|Unsupported reference file format
+不支援的生成設定|Unsupported generation settings
+不支援這個 GPU 選項|This GPU option is unsupported
+不適用|Not applicable
+不需要參考檔案。|No reference files needed.
+不需要帳號或金鑰。|No account or key needed.
+串接圖片、影片與聲音功能，為每一步選擇運算平台。|Connect image, video and voice features, choosing a compute platform for each step.
+五個運算平台|Five compute platforms
+仍需此連線確認原任務，完成後可移除|This connection is still needed to confirm the original job; remove it after completion
+仍需此連線確認原任務，完成後可移除。|This connection is still needed to confirm the original job; remove it after completion.
+以上規格只用於 AutoIP；本機與 Colab 沿用原本的影片設定。|These specifications apply only to AutoIP; local and Colab use the original video settings.
+以結果未知結案|Close with unknown outcome
+任務分頁回應尚待確認。|The task pagination response is unconfirmed.
+任務回應尚待確認。|The task response is unconfirmed.
+任務已保留，提交狀態仍待確認。|Task reserved; submission status is still unconfirmed.
+任務狀態已更新。|Task status updated.
+任務狀態暫時無法更新，已保留目前紀錄。|Task status could not be updated. The current records have been kept.
+企業共享金鑰不接受原生工作；請在 RunningHub 建立會員金鑰後更換|Shared enterprise keys cannot run native jobs; create a membership key in RunningHub and replace this key
+企業錢包|Enterprise wallet
+估計|Estimate
+估計，非官方報價|Estimate, not an official quote
+使用 Google 登入|Sign in with Google
+使用「|Use “
+使用你的 AutoIP 帳號生成圖片與影片。|Generate images and videos with your AutoIP account.
+使用你的 Google 帳號與 Colab 運算額度。|Use your Google account and Colab compute credits.
+使用你的 RunningHub 帳號執行工作流。|Run workflows with your RunningHub account.
+使用本次輸入內容。|Use the inputs for this production.
+使用校準素材開始生成|Generate with calibration inputs
+使用核准的原角色素材與功能預設設定；下方表單自訂值不套用於校準。|Use the approved original character inputs and feature defaults; custom form values do not apply to calibration.
+使用狀態已更新。|Usage status updated.
+使用目前表單素材|Use current form inputs
+使用這台主機的 GPU，依共用佇列排隊。|Use this host's GPU through the shared queue.
+例如：我的 Ultra、我的 Pro|For example: My Ultra, My Pro
+例如：溫和、清晰的中性聲線；依文字描述設計聲音，不使用真人聲音參考。|For example: a gentle, clear neutral voice. Design a voice from text without a real person's voice reference.
+供應商未提供可確認的報價|The provider did not supply a verifiable quote
+依序選取首幀與尾幀；也可以只提供首幀。|Select the first and last frames in order; providing only the first frame is also allowed.
+依序選擇可用且支援這次需求的平台。|Choose the first available platform that supports this request.
+依描述生成合成聲音，驗證音訊後交給真人影片對嘴；不綁定或驗證任何角色身份。|Generate a synthetic voice from a description, verify the audio, then use it for lip sync in a live-action video. No character identity is bound or verified.
+依語音長度伸縮|Stretch to match speech duration
+依賴本機語音模型、角色聲音設定與服務程序；沒有可直接移植的純 Comfy API 圖。|Depends on local voice models, character voice settings and services; no portable standalone Comfy API graph is available.
+保守採 Standard／Creator 30 分鐘上限；未假定帳號為 Pro|Conservatively uses the Standard/Creator 30-minute limit; does not assume a Pro account
+保留連線|Keep connection
+修正已部署後，授權重新驗證|After deploying the fix, authorize revalidation for\x20
+修正後重新驗證|Revalidate after fixing
+個人預設：|Personal default:\x20
+停止並釋放 GPU|Stop and release GPU
+停止任務|Stop task
+停止狀態尚未確認，請更新任務後再試。|Stop status is unconfirmed. Refresh the task and try again.
+停止要求已送出，正在等待服務確認。|Stop requested; waiting for the service to confirm.
+停止要求已送出；已完成成果會保留。|Stop requested; completed outputs will be kept.
+僅本次：同意把聲音、參考文字與專屬權重上傳至所選遠端平台|This request only: allow uploading voice, reference text and dedicated weights to the selected remote platform
+僅選到 AutoIP 時，改用此服務支援的影片規格。|These supported video specifications apply only when AutoIP is selected.
+儲存例外|Save exception
+儲存工作階段設定|Save session settings
+儲存後會清空欄位。|The field will be cleared after saving.
+儲存金鑰|Save key
+儲存順序|Save order
+儲存預設|Save default
+先估價；每案每平台跨重新驗證最多三次。執行失敗停平台，契約失敗只停該功能類別；品質判斷不停止。|Get a quote first. Each case allows three attempts per platform across revalidations. Execution failures stop the platform; contract failures stop only that feature category; quality decisions do not stop it.
+先依指令修改圖片，再將確認完成的成果交給影片步驟。|Edit the image using the instruction, then pass the verified output to the video step.
+先在自己的供應商環境安裝並驗證以下模型與節點；尚未驗證遠端 GPU、記憶體或付費權益。|Install and verify these models and nodes in your own provider environment first. Remote GPU, memory and paid access have not been verified.
+先生成一張圖片，驗證完成後交給下一步製作影片。|Generate an image, verify it, then pass it to the next step to make a video.
+先開啟你要使用的平台。|Enable the platforms you want to use first.
+內容描述|Content description
+再次確認釋放|Confirm release again
+分別新增你的 Ultra、Pro 帳號並完成 Google 授權。連接後可查看餘額；生成請到「資源 → Google Colab · H3」。|Add your Ultra and Pro accounts separately and complete Google authorization. Once connected, you can check balances; generate from “Resources → Google Colab · H3”.
+初始化缺件：模型需先在你的 RunningHub 帳號收藏；缺少節點或欄位亦須先補齊|Setup is incomplete: save the models to your RunningHub account first, and add any missing nodes or fields
+前一步|Previous step
+功能列表暫時無法讀取。|The feature list is temporarily unavailable.
+功能預設平台|Default platform for this feature
+動畫|Animation
+原任務成果尚未通過持久化驗證，請勿重送。|The original job's output has not passed durable verification. Do not resubmit.
+原任務查詢尚未確認，已保留紀錄。|The original job lookup is unconfirmed. Its record has been kept.
+原本的生成表單已關閉。|The original generation form has closed.
+原生配方已建置，待校準授權|Native recipe built; awaiting calibration authorization
+原請求在派送前遭停止鎖拒絕|The original request was rejected by the stop lock before dispatch
+原選帳號目前不可用|The previously selected account is unavailable
+去背模型、遮罩與合成版位有專屬處理；尚未建立逐項保留其參數的託管配方。|Background removal, masks and compositing layouts require dedicated handling; no hosted recipe preserves all these parameters yet.
+參考檔案副檔名與內容不符|The reference file's extension does not match its contents
+參考檔案合計上限為 32 MB|Reference files must total no more than 32 MB
+參考檔案合計上限為 32 MB。|Reference files must total no more than 32 MB.
+參考檔案最多 8 個，合計上限為 32 MB|At most 8 reference files, totaling no more than 32 MB
+參考檔案（合計最多 32 MB）|Reference files (32 MB total maximum)
+參考素材、角色綁定或描述尚未通過檢查|Reference inputs, character binding or description have not passed validation
+參考素材不符合此方式的要求|The reference inputs do not meet this method's requirements
+參考素材生影片|Reference to video
+參考素材與描述不一致|Reference inputs and description do not match
+取得 AutoIP API 金鑰|Get an AutoIP API key
+取得 Comfy API 金鑰|Get a Comfy API key
+取消搶機|Cancel allocation attempts
+取消更換|Cancel replacement
+只影響新任務；現有任務維持原平台。|Applies only to new tasks; existing tasks keep their original platform.
+可執行|Available
+可清楚辨識臉部的真人影片|Live-action video with a clearly identifiable face
+可用餘額不足|Insufficient available balance
+可用：|Available:\x20
+各執行方式的可用條件|Availability requirements for each execution method
+各平台分別檢查預估用量；這些門檻並非平台硬性扣款上限。|Each platform checks its estimated usage separately. These thresholds are not hard provider spending limits.
+同一請求識別碼不能用於不同內容|A request ID cannot be reused for different content
+同時執行上限不符合此平台要求|The concurrency limit does not meet this platform's requirements
+啟動模型服務|Starting model service
+圖片尺寸|Image size
+圖片描述|Image description
+圖片製作|Image generation
+圖片製作影片|Image to video
+在 Colab 生成|Generate on Colab
+在 Comfy 官方雲端執行支援的工作流。|Run supported workflows on Comfy's official cloud.
+在 Google 選擇自己的帳號，再貼上授權碼。|Choose your own account in Google, then paste the authorization code.
+在描述中使用 @Image1、@Video1 或 @Audio1 指定各類參考素材；每個素材都必須提及。|Use @Image1, @Video1 or @Audio1 in the description to identify references; mention every input.
+執行上限與 Colab 帳號|Execution limits and Colab account
+執行器來源不能是符號連結|The runner source must not be a symbolic link
+執行失敗|Execution failed
+執行帳號|Execution account
+執行條件尚未確認。請檢查上限或更新狀態。|Execution requirements are unconfirmed. Check the limits or refresh status.
+執行步驟|Execution steps
+執行環境尚有缺件|The execution environment still has missing dependencies
+執行環境尚未就緒|The execution environment is not ready
+執行結果未知，已結案|Execution outcome unknown; closed
+執行階段：|Execution stage:\x20
+報價|Quote\x20
+報價上限|Quote upper bound
+報價上限（原價）；離峰折扣可能適用，非保證|Quote upper bound (regular price); off-peak discounts may apply, but are not guaranteed
+報價尚未確認，請查看平台條件。|The quote is unconfirmed. Check the platform requirements.
+報價已變更，請重新確認|The quote changed; confirm it again
+多步製作|Multi-step production
+失敗，GPU 已釋放|Failed; GPU released
+安裝環境與模型|Installing environment and models
+完成登入|Finish sign-in
+完成連線|Finish connecting
+完成，GPU 已釋放|Completed; GPU released
+實際 GPU：|Actual GPU:\x20
+實際 GPU：未分配|Actual GPU: unassigned
+實際 GPU：確認中|Actual GPU: checking
+寫實|Realistic
+將使用已開啟工作階段 ·|Will use the open session ·\x20
+將等候目前工作階段配置完成|Will wait for the current session allocation
+將開啟新的工作階段 · A100 → H100 → G4|Will open a new session · A100 → H100 → G4
+對嘴影片|Lip-sync video
+尚未取得本機使用權|Local access has not been granted
+尚未安裝 Colab 連線環境|The Colab connection environment is not installed
+尚未安裝 Colab 選用環境。完成安裝設定後，即可連接 Google 帳號並在這裡生成。|The optional Colab environment is not installed. Finish setup to connect Google accounts and generate here.
+尚未建立製作，請檢查必要內容與連線後再試。|Production was not created. Check required inputs and connections, then try again.
+尚未新增帳號|No accounts added yet
+尚未查詢|Not checked yet
+尚未確認 RunningHub 金鑰類型；請先在我的運算平台測試連線|RunningHub key type is unconfirmed; test the connection in My compute platforms first
+尚未確認金鑰類型|Key type unconfirmed
+尚未設定平台連線|Platform connection is not configured
+尚未設定服務連線|Service connection is not configured
+尚未設定此功能的雲端工作流|No cloud workflow is configured for this feature
+尚未設定此功能的雲端配方|No cloud recipe is configured for this feature
+尚未設定此執行方式|This execution method is not configured
+尚未連接雲端平台|No cloud platforms connected yet
+尚未選取檔案|No files selected
+尚未選擇|Not selected
+尚未開啟使用|Usage is not enabled
+尚無 Colab 任務|No Colab tasks yet
+尚無多步製作紀錄。|No multi-step production history yet.
+尚無運算任務。|No compute tasks yet.
+尚缺 A100 專屬費率估價；不以目前閒置費率推算|An A100-specific rate estimate is required; the current idle rate will not be used
+尺寸與比例欄位互相衝突|Size and aspect ratio fields conflict
+工作執行中|Job running
+工作失敗|Job failed
+工作已取消|Job cancelled
+工作已完成|Job completed
+工作流影片長度|Workflow video duration
+工作流：|Workflow:\x20
+工作階段帳目（準備與閒置）：已觀測|Session ledger (setup and idle): observed\x20
+工作階段狀態暫時無法確認|Session status is temporarily unconfirmed
+工作階段設定已更新。|Session settings updated.
+已保留任務|Task reserved
+已停止|Stopped
+已儲存。|Saved.
+已取消，GPU 已釋放|Cancelled; GPU released
+已找到原製作。|Found the original production.
+已記錄運算請求，請在表單內查看任務狀態。|Compute request recorded. Check the task status in the form.
+已連線|Connected
+已達同時執行上限|Concurrency limit reached
+已選用，暫時不可用|Selected, temporarily unavailable
+帳號估計|Account estimate
+帳號名稱|Account name
+帳號尚未連線|Account is not connected
+帳號正在配置 GPU，請稍候幾秒再送出|The account is allocating a GPU. Wait a few seconds before submitting
+帳號缺少原模型或節點；請查看平台就緒清單|The account is missing original models or nodes; check platform readiness
+帳號類型：|Account type:\x20
+平台暫時無回應，請稍後再試|The platform is temporarily unresponsive; try again later
+平台暫時無法使用。|The platform is temporarily unavailable.
+平台目前無法使用|The platform is currently unavailable
+平台管理|Platform administration
+平台金鑰尚未通過驗證|The platform key has not passed verification
+延長影片|Extend video
+延長影片需要一段來源影片|Video extension requires a source video
+影片動作與場景|Video motion and scene
+影片對嘴|Video lip sync
+影片尺寸|Video size
+影片影格對應|Video frame mapping
+影片方式|Video method
+影片與聲音|Video and audio
+影片製作|Video generation
+影片長度不在此工作流支援範圍|Video duration is outside this workflow's supported range
+待對帳|Awaiting reconciliation
+循環播放原影片|Loop the original video
+成果|Output\x20
+成果類型|Output type
+我的 Google 帳號|My Google account
+我的運算平台|My compute platforms
+所有功能沿用新任務預設。|All features use the new task default.
+所選工作流無法保留部分設定|The selected workflow cannot preserve some settings
+批次語音包含聲音庫授權及服務編排，不是單一 Comfy API 圖。|Batch speech involves voice library permissions and service orchestration; it is not a single Comfy API graph.
+找不到這個帳號|Account not found
+指令改圖|Instruction-based image editing
+指令改圖 → 影片|Edit image → Video
+指定 GPU：|Requested GPU:\x20
+指定功能|Specific feature
+授權查核此原任務並以執行結果未知結案？不會宣稱未執行，也不會重送。首次查核後至少等 60 秒再操作一次。|Authorize checking this original task and closing it with an unknown execution outcome? This does not claim it never ran and will not resubmit it. Wait at least 60 seconds after the first check before checking again.
+授權碼|Authorization code
+描述欄位互相衝突|Description fields conflict
+描述畫面、動作或輸入要朗讀的文字|Describe the scene or motion, or enter text to read aloud
+提交回應尚未確認；請確認原提交，避免重複製作。|Submission response is unconfirmed. Check the original submission to avoid duplicate productions.
+提交待確認|Submission unconfirmed
+提交檢查未通過，請調整設定後再試。|Submission checks failed. Adjust the settings and try again.
+提交狀態待確認|Submission status unconfirmed
+提交生成|Submitting generation
+提交結果尚未確認。請確認原請求；系統會沿用同一識別碼。|Submission outcome is unconfirmed. Check the original request; the same ID will be reused.
+提交結果尚未確認，請使用「確認並重試原請求」。|Submission outcome is unconfirmed. Use “Confirm and retry original request”.
+搶機中：第|Allocating: attempt\x20
+擁有者估計，非官方報價|Owner estimate, not an official quote
+操作回應尚未確認，請更新紀錄；不會另建相同製作。|Operation response is unconfirmed. Refresh history; no duplicate production will be created.
+操作未完成，請稍後再試|The operation did not complete. Try again later
+操作未完成，請重新整理後再試。|The operation did not complete. Refresh and try again.
+整理成果中|Collecting outputs
+文字企劃使用外部文字服務與產品流程，沒有對應的 Comfy 模型圖。|Text planning uses an external text service and product workflow; there is no corresponding Comfy model graph.
+文字生圖|Text to image
+文字生圖 → 影片|Text to image → Video
+文字生影片|Text to video
+新任務的安排已儲存。|New task placement saved.
+新任務預設|New task default
+新增並連接|Add and connect
+新增步驟|Add step
+新增步驟並選擇功能；素材可來自自己的檔案或前一步已驗證的第一份成果。角色專用功能請由角色工作室使用。|Add steps and choose features. Inputs can come from your files or the previous step's first verified output. Use the character studio for character-specific features.
+新增製作|New production
+既有工作階段帳號不符或關閉中，請先確認釋放|The existing session belongs to a different account or is closing; confirm release first
+暫無法取得|Temporarily unavailable
+更換金鑰|Replace key
+更新任務|Refresh tasks
+更新可用狀態|Refresh availability
+更新帳號報價|Refresh account quote
+更新紀錄|Refresh history
+更新這筆任務|Refresh this task
+更新餘額|Refresh balance
+最多 3 段聲音參考。|Up to 3 voice references.
+最多 8 張圖片；有參考圖時會以第一張進行圖片編輯。|Up to 8 images; the first reference image will be used for image editing.
+最多提供 8 個參考檔案|At most 8 reference files
+最後確認：|Last verified:\x20
+最長 6 小時。關閉工作階段會等目前工作結束；閒置或達到上限會釋放 GPU。|Maximum 6 hours. Closing waits for the current job to finish; idle timeout or the usage limit releases the GPU.
+最長執行分鐘|Maximum execution minutes
+會員點數|Membership credits
+未指定|Unspecified
+未提供|Not provided
+未能讀取個人預設，請選擇執行位置。|Could not load personal defaults. Choose an execution location.
+未通過提交檢查|Submission checks failed
+未通過檢查|Checks failed
+未開啟|Not open
+本案在此平台已達三次上限（跨重新驗證）|This case has reached three attempts on this platform across revalidations
+本機、Colab 與依此工作流部署的平台使用此長度。|Local, Colab and platforms deployed with this workflow use this duration.
+本機使用權已更新。|Local access updated.
+本機使用權已開放|Local access granted
+本機使用權與連線|Local access and connections
+本機必要模型或元件尚未就緒|Required local models or components are not ready
+本機既有工作流程|Existing local workflow
+本機環境尚未就緒|The local environment is not ready
+查核尚未符合結案條件，已保留原任務。|Closure requirements have not been met. The original task has been kept.
+查核已記錄；尚未結案時請至少 60 秒後再次查核。|Check recorded. If still open, wait at least 60 seconds before checking again.
+查看 Colab 安裝說明|View Colab installation guide
+查看各方式的支援條件|View support requirements
+查看成果|View output\x20
+查看誰已連接平台；每人自行管理金鑰與雲端費用。|See who has connected platforms; each person manages their own keys and cloud costs.
+校準素材|Calibration inputs
+模型：|Models:\x20
+橫式 16:9|Landscape 16:9
+橫式 4:3|Landscape 4:3
+檢查設定|Checking settings
+正在停止|Stopping
+正在啟動|Starting
+正在提交|Submitting
+正在提交生成…|Submitting generation…
+正在提交製作…|Submitting production…
+正在更新製作…|Refreshing production…
+正在準備 Google 登入…|Preparing Google sign-in…
+正在申請 GPU|Requesting GPU
+正在確認上一筆提交…|Checking the previous submission…
+正在確認原提交…|Checking the original submission…
+正在確認執行條件…|Checking execution requirements…
+正在要求停止任務…|Requesting task stop…
+正在讀取你的平台…|Loading your platforms…
+正在讀取帳號與任務…|Loading accounts and tasks…
+正在讀取平台管理…|Loading platform administration…
+正在載入較早的任務…|Loading earlier tasks…
+正在連接「|Connecting “
+正方形 1:1|Square 1:1
+此功能只適用可辨識真人臉部的寫實素材|This feature requires realistic inputs with an identifiable human face
+此功能尚未提供 AutoIP 執行契約|No AutoIP execution contract is available for this feature
+此功能尚未提供 AutoIP 執行方式|No AutoIP execution method is available for this feature
+此功能必須保留角色與素材綁定|This feature must preserve character and input bindings
+此功能目前不支援|This feature is currently unsupported
+此工作流不支援目前的負向描述|This workflow does not support the current negative prompt
+此工具尚未開放生成|Generation is not enabled for this tool yet
+此工具需要操作員權限|This tool requires operator access
+此帳號沒有素材權限|This account does not have access to the inputs
+此帳號目前可用|This account has\x20
+此帳號目前尚未就緒。|This account is not ready yet.
+此平台功能準備中|This platform's feature is being prepared
+此平台功能準備中，你不需要填配方|This platform's feature is being prepared; you do not need to enter a recipe
+此平台尚缺相同聲音節點與權重載入環境|This platform lacks the matching voice nodes and weight-loading environment
+此平台已停用|This platform is disabled
+此方式不支援目前的參考素材|This method does not support the current reference inputs
+此方式需要首幀，不能只提供尾幀|This method requires a first frame; a last frame alone is insufficient
+此配方尚無驗證成果，請先手動選用平台|This recipe has no verified outputs yet; select the platform manually first
+此雲端配方不支援目前的參考素材|This cloud recipe does not support the current reference inputs
+此雲端配方無法保留目前設定|This cloud recipe cannot preserve the current settings
+步驟|Step\x20
+每一步分別檢查預估用量；平台門檻並非硬性扣款上限。整個製作可能包含多次計費。|Each step checks its estimated usage separately. Platform thresholds are not hard spending limits. The full production may incur multiple charges.
+每個自訂製作最多 8 步。|Each custom production allows at most 8 steps.
+每步執行上限|Per-step execution limits
+每步最長分鐘|Maximum minutes per step
+每階段 CU 上限|CU limit per session
+沒有符合餘額與使用狀態的 Colab 帳號|No Colab account meets the balance and usage requirements
+沿用一般預設|Use general default
+測試只確認帳號與餘額，不會生成或配置 GPU。關閉使用不影響已接受的任務。|Testing checks only the account and balance; it does not generate or allocate a GPU. Disabling usage does not affect accepted tasks.
+準備素材|Preparing inputs
+準備雲端環境|Preparing cloud environment
+無圖內模型載入器；自訂節點的內部依賴仍需另外確認。|No in-graph model loader; internal dependencies of custom nodes still need separate verification.
+無執行證據，原請求已結案|No execution evidence; original request closed
+無執行證據，已結案|No execution evidence; closed
+無效的任務或帳號識別碼|Invalid task or account ID
+無效的參考檔案|Invalid reference file
+無法讀取選取的參考檔案|Could not read the selected reference file
+特定功能例外|Feature exceptions
+現有 Wan 首尾格圖輸出動畫 WebP；目前託管影片成果契約要求可探測的影片容器，尚未轉接。|The existing Wan first-and-last-frame graph outputs animated WebP; the hosted video contract requires a probeable video container. No adapter is available yet.
+生圖／圖片編輯|Image generation / editing
+生成內容|Generation type
+生成完成|Generation completed
+生成秒數|Generation duration
+生成設定或參考素材不符合這個模式；請檢查秒數、素材種類及描述中的參考編號|Generation settings or reference inputs do not match this mode. Check duration, input types and reference numbers in the description
+生成設定格式不正確|Invalid generation settings format
+生成請求已記錄，請在下方查看任務狀態。|Generation request recorded. Check the task status below.
+生成運算安排|Generation compute placement
+用自己的 Google 帳號執行生圖、影片與語音，分別管理 Ultra 與 Pro 的點數。|Generate images, videos and speech with your Google accounts, managing Ultra and Pro credits separately.
+畫面風格|Visual style
+畫風設定互相衝突|Style settings conflict
+目前不可執行|Currently unavailable
+目前不符合此方式的執行條件|This method's execution requirements are not currently met
+目前公開 API 已停用此工具，且現有圖輸出動畫 WebP；不能將它標成已支援的 MP4 影片配方。|This tool is disabled in the public API and its graph outputs animated WebP; it cannot be marked as a supported MP4 recipe.
+目前帳號沒有這項操作權限。|Your account does not have permission for this operation.
+目前沒有可用容量|No capacity is currently available
+目前沒有可用帳號|No account is currently available
+目前沒有可用的多步製作方式。|No multi-step production recipes are available.
+目前沿用負載安排；儲存順序後改依你的排序。|Currently using load-based placement; saving an order switches to your preferred order.
+目前無法用所選方式執行；請查看支援條件或調整設定。|The selected method cannot run now. Check support requirements or adjust settings.
+目前無法確認可用容量|Available capacity cannot be confirmed
+目前無法確認執行條件|Execution requirements cannot be confirmed
+目前無法確認用量|Usage cannot be confirmed
+目前無法讀取設定，請稍後重新開啟。|Settings could not be loaded. Reopen later.
+目前的尺寸或比例不在此工作流支援範圍|The current size or aspect ratio is outside this workflow's supported range
+目前的模型或採樣選項無法套用此工作流|The current model or sampling options cannot be used with this workflow
+直式 3:4|Portrait 3:4
+直式 9:16|Portrait 9:16
+相同原因連續失敗，等待修正後重新驗證|Repeated failures with the same reason; fix the issue and revalidate
+確認 GPU 申請結果|Checking GPU allocation outcome
+確認並重試原請求|Confirm and retry original request
+確認中|Checking
+確認原提交|Confirm original submission
+確認啟動結果|Checking launch outcome
+確認移除|Confirm removal
+確認配置中|Checking allocation
+移除後需重新輸入金鑰。|Removing this connection requires entering the key again.
+移除此步驟|Remove this step
+移除連線|Remove connection
+種子設定不符合此工作流|The seed setting is incompatible with this workflow
+第一份成果|first output
+等待前一步|Waiting for previous step
+等待啟動|Waiting to start
+等待執行|Waiting to run
+等待安排|Awaiting placement
+等待確認|Awaiting confirmation
+等待確認 GPU 已釋放|Waiting to confirm GPU release
+等待處理|Needs attention
+節點：|Nodes:\x20
+約 15.1 秒|About 15.1 s
+約 5.2 秒|About 5.2 s
+約 9.4 秒|About 9.4 s
+素材已變更，請重新固定版本|Inputs changed; pin the version again
+繼續|Continue
+缺少模型：|Missing models:\x20
+缺少生成設定|Missing generation settings
+缺少節點：|Missing nodes:\x20
+聲音庫與角色人格授權、語音生成後處理仍由原本的服務流程管理；沒有已審查的遠端節點契約。|Voice library and character persona permissions, and speech postprocessing, remain managed by the original service workflow. No reviewed remote node contract is available.
+聲音描述|Voice description
+聲音擁有權與模型載入流程尚未建立託管契約，不能自動傳送聲音資料。|Voice ownership and model loading have no hosted contract yet; voice data cannot be sent automatically.
+自動安排|Automatic placement
+自動安排順序|Automatic placement order
+自動選擇可用帳號|Automatically select an available account
+自訂多步流程|Custom multi-step workflow
+舊設定最後修改|Legacy settings last modified
+舊連線尚未確認 Google 身分，請先在 Google 確認執行階段已結束。|The legacy connection has no confirmed Google identity; confirm the runtime has ended in Google first.
+舊金鑰等待安全遷移，無須重新輸入|The legacy key is awaiting secure migration; no need to enter it again
+舊金鑰等待安全遷移，無須重新輸入。|The legacy key is awaiting secure migration; no need to enter it again.
+處理中|Processing
+製作|Production
+製作中|In production
+製作已建立，執行情況顯示於下方。|Production created. Execution status appears below.
+製作方式|Production recipe
+製作方式目前無法讀取，請稍後再試。|Production recipes could not be loaded. Try again later.
+製作狀態已更新。|Production status updated.
+製作紀錄|Production history
+製作紀錄暫時無法更新，已保留目前狀態。|Production history could not be refreshed. The current status has been kept.
+要說的話|Speech text
+角色專用功能與尚未支援的表單控制不會出現在此選單。|Character-specific features and unsupported form controls are excluded from this menu.
+角色描述不符合此工作流|The character description is incompatible with this workflow
+訂閱方案：未知。使用自己的 Google 帳號；有訂閱也不保證 GPU 可分配。|Subscription: unknown. Use your own Google account; a subscription does not guarantee GPU availability.
+訂閱與 CU 說明|Subscription and CU guide
+設定已更新，請重新整理後再試。|Settings changed. Refresh and try again.
+設定格式不正確；金鑰請勿包含空白或換行。|Invalid settings format. Keys must not contain whitespace or line breaks.
+設計合成聲音|Design a synthetic voice
+設計聲音 → 影片對嘴|Voice design → Video lip sync
+語音|Speech
+語音製作|Speech generation
+說明|Details
+請先使用 Google 登入|Sign in with Google first
+請先儲存新金鑰。|Save the new key first.
+請先儲存金鑰|Save a key first
+請先同意遠端語音上傳|Allow remote voice upload first
+請先安裝 Colab 選用環境並設定 WEB_COMFYUI_COLAB_PYTHON。|Install the optional Colab environment and configure WEB_COMFYUI_COLAB_PYTHON first.
+請先安裝 ffmpeg／ffprobe，才能驗證生成的影音成果|Install ffmpeg/ffprobe to verify generated audio and video outputs
+請先提供「|First provide “
+請先更新這筆任務；不會自動改用另一個服務。|Refresh this task first; it will not switch to another service automatically.
+請先登入 Google|Sign in to Google first
+請先確認上一筆提交|Confirm the previous submission first
+請先確認上一筆提交。|Confirm the previous submission first.
+請先確認上一筆提交，再建立新的製作。|Confirm the previous submission before creating a new production.
+請先確認所選方式可執行。|Confirm the selected method can run first.
+請先通過測試連線|Pass the connection test first
+請先連接可用帳號|Connect an available account first
+請先連接帳號並確認點數餘額足夠；點數上限不能高於目前餘額|Connect an account and confirm sufficient credits first; the credit limit cannot exceed the current balance
+請先連接這個 Google 帳號。|Connect this Google account first.
+請先選擇動漫場景|Select an anime scene first
+請先選擇角色造型|Select a character outfit first
+請完成必要輸入|Complete the required inputs
+請檢查參考素材的數量與位置|Check the number and positions of reference inputs
+請檢查執行上限的數字範圍。|Check the numeric ranges of execution limits.
+請檢查執行時間。|Check the execution time.
+請檢查描述內容及長度|Check the description and its length
+請登入原本綁定的 Google 帳號；其他帳號請新增一份連線設定。|Sign in to the originally bound Google account. Add a separate connection for other accounts.
+請確認上游成果類型|Confirm the upstream output type
+請確認右方順序，再儲存預設。|Confirm the order on the right, then save the default.
+請確認平台就緒狀態；待查任務請使用原任務查詢。|Check platform readiness; use the original task lookup for unconfirmed jobs.
+請稍候 30 秒再測試。|Wait 30 seconds before testing again.
+請設定有效的執行期限|Set a valid execution deadline
+請貼上完整金鑰。|Paste the full key.
+請貼上完整金鑰，勿包含空白或換行。|Paste the full key without whitespace or line breaks.
+請選擇兩位角色的參考圖|Select reference images for both characters
+請選擇功能|Choose a feature
+請選擇動漫或寫實畫風|Select an anime or realistic style
+請選擇可用的執行方式|Choose an available execution method
+請選擇可用的執行方式。|Choose an available execution method.
+請選擇支援的畫風|Choose a supported style
+請選擇核准的校準素材|Choose approved calibration inputs
+請選擇素材來源|Choose an input source
+請重新連接 Google 帳號以確認身分，再開始生成|Reconnect the Google account to confirm its identity before generating
+請重新開啟生成表單。|Reopen the generation form.
+費用 1 是結構占位值，不是報價；儲存前必須輸入自己的單次估計值。|The cost of 1 is a structural placeholder, not a quote. Enter your own per-run estimate before saving.
+貼上 Google 顯示的授權碼|Paste the authorization code shown by Google
+身份／畫風尚未校準|Identity / style not calibrated
+身份／畫風已校準|Identity / style calibrated
+較早的任務暫時無法載入，請再試一次。|Earlier tasks could not be loaded. Try again.
+返回單步創作|Back to single-step creation
+送出中…|Submitting…
+送出時會驗證圖片內容與擁有權，並依當時報價重新檢查點數上限。|Submission verifies image content and ownership, then rechecks the credit limit against the current quote.
+送出結果尚未確認；請查詢原任務，勿改用其他平台重送。|Submission outcome is unconfirmed. Check the original task; do not resubmit on another platform.
+這些連線只供你的帳號使用；雲端費用由各平台向你收取。|These connections are for your account only; each platform bills you for cloud usage.
+這個帳號已有執行中或待回收的任務，請先完成或釋放 GPU|This account has a running job or one awaiting cleanup. Finish it or release the GPU first
+這個帳號已有工作階段；請先關閉並等候釋放|This account already has a session. Close it and wait for release first
+這名角色尚未提供自己的聲音|This character has not provided their own voice yet
+這是聲音資產管理功能，不是可提交的生成圖。|This is voice asset management, not a submittable generation graph.
+連接或新增 Google 帳號|Connect or add a Google account
+連接自己的帳號，再選擇要使用的平台。|Connect your own accounts, then choose the platforms to use.
+連線已移除。|Connection removed.
+連線未完成|Connection incomplete
+連線檢查完成；請查看平台狀態。|Connection check complete. Review the platform status.
+連線檢查尚未開放|Connection testing is not available yet
+運算任務|Compute tasks
+選取一段影片；秒數是本次生成請求，新增片段會因銜接裁切而較短。|Select a video. The duration is for this generation request; the added segment will be shorter due to transition trimming.
+選擇參考檔案|Choose reference files
+選擇素材|Choose input
+選擇自己的檔案|Choose your own file
+配方預估用量超過此平台的費用門檻|The recipe's estimated usage exceeds this platform's cost threshold
+重新使用 Google 登入|Sign in with Google again
+重新連接|Reconnect
+重新驗證尚未開放；請先確認修正版與原任務狀態。|Revalidation is not available yet. Confirm the fix version and original task status first.
+重試回應待確認，請更新紀錄。|Retry response is unconfirmed. Refresh history.
+重試失敗步驟|Retry failed step
+重試平台|Retry platform
+金鑰已儲存，請測試連線|Key saved; test the connection
+金鑰已儲存，請測試連線。|Key saved; test the connection.
+金鑰已儲存；此平台功能準備中，你不需要填配方|Key saved; this platform's feature is being prepared. You do not need to enter a recipe
+金鑰更新|Key updated
+金鑰無效，請更換|Invalid key; replace it
+金鑰類型：|Key type:\x20
+開啟 Colab|Open Colab
+開啟 Google 授權頁面|Open Google authorization page
+開啟工作階段|Open session
+開始製作|Start production
+閒置倒數|Idle countdown:\x20
+閒置時間與 CU 上限|Idle timeout and CU limit
+閒置逾時（10–60 分鐘）|Idle timeout (10–60 minutes)
+閒置逾時（分鐘）|Idle timeout (minutes)
+關閉中|Closing
+關閉工作階段|Close session
+關閉後，新任務預設改為|After disabling, the new task default becomes\x20
+雲端執行中|Running in the cloud
+需先確認此帳號模型與正確單位報價|Confirm this account's models and quote in the correct units first
+需確認素材權限與本次語音上傳同意|Confirm input permissions and consent for this voice upload
+需要 InsightFace 模型目錄與多角度身分處理；不能只用一般 prompt 映射替代。|Requires an InsightFace model directory and multi-angle identity handling; generic prompt mapping is insufficient.
+需要伺服器綁定的透明角色與核准場景版位；尚未提供完整的版位／遮罩語意映射。|Requires a server-bound transparent character and approved scene layout; complete layout/mask mapping is not available yet.
+需要私有角色 LoRA／InstantID 身分檔案、觸發詞與生成後身分檢查；不能僅搬移圖或上傳任意臉圖。|Requires private character LoRA/InstantID identity files, trigger words and post-generation identity checks; moving the graph or uploading an arbitrary face is insufficient.
+音色未達門檻|Voice similarity below threshold
+音色相似度|Voice similarity\x20
+預估用量超過設定上限|Estimated usage exceeds the configured limit
+預計使用|Expected usage
+預設安排|Default placement
+顯示更多任務|Show more tasks
+首尾幀模式需要 1–2 張圖片|First-and-last-frame mode requires 1–2 images
+首尾幀生影片|First-and-last-frame to video
+點數上限須為 5–2000；執行時間須為 5–180 分鐘|Credit limit must be 5–2000; execution time must be 5–180 minutes
+點數以帳號餘額變化監測，可能含其他執行階段的用量；這是停止門檻，並非 Google 的硬性扣款上限。環境準備也會使用點數。|Credits are monitored through account balance changes and may include other runtimes. This is a stop threshold, not a hard Google spending limit. Setup also uses credits.
+點數停止門檻|Credit stop threshold
+點數及時間上限必須是數字|Credit and time limits must be numeric
+（原價）；離峰|(regular price); off-peak\x20
+（手動）|(manual)
+（未連線）|(not connected)
+（配置|(allocated\x20
+（類型待確認）|(type unconfirmed)
+，未達|, below\x20
+；來源：|; source:\x20
+；各工作另列。|; each job is listed separately.
+；提交時會再次檢查可用條件。|; availability will be checked again on submission.
+；本次可更改。|; you can change it for this request.
+；離峰折扣可能適用，非保證|; off-peak discounts may apply, but are not guaranteed
+？失敗歷史保留，每案三次上限不重設。|? Failure history is kept; the three-attempt limit per case is not reset.
+相同圖|Same graph
+相同圖（替代模型）|Same graph (substitute model)
+替代模型|Substitute model
+聲音執行環境尚未支援|The voice execution environment is not supported yet
+GPU：|GPU:\x20
+使用中|In use
+A100 明確未獲配；至少五分鐘後只重試一次，不更換 GPU|A100 was explicitly not allocated; retry only once after at least five minutes, without changing the GPU
+Colab 連線未完成，請重新整理狀態；既有任務會保留。|Colab connection is incomplete. Refresh status; existing tasks will be kept.
+GPU 明確未獲配；已停止申請|GPU was explicitly not allocated; allocation requests stopped
+SCAIL 原權重；影片 loader 改上傳型，須先收藏模型|Original SCAIL weights; video loader changed to upload mode. Save the models to your account first
+下載影音成果需要本機安裝 ffmpeg／ffprobe|Downloading audio and video outputs requires local ffmpeg/ffprobe
+不可清除或改綁已配置的 runtime|An allocated runtime cannot be cleared or rebound
+不支援的帳號操作|Unsupported account operation
+不支援的平台|Unsupported platform
+不支援：尚無 VoxCPM 聲音執行契約|Unsupported: no VoxCPM voice execution contract
+仍在確認未回應的 GPU 申請，尚未宣告釋放|Still checking the unresponsive GPU allocation request; release has not been confirmed
+任務已要求停止|Task stop requested
+任務缺少固定的執行器版本，請重新建立|The task has no pinned runner version. Create a new task
+使用權必須是布林值|Access must be a boolean
+使用狀態必須是布林值|Usage status must be a boolean
+停止監測程式驗證失敗|Stop monitor verification failed
+共用環境未提供 Castle 聲音節點；須另建 Build|The shared environment has no Castle voice nodes; create a separate Build
+原 BreezyVoice 權重移入自己的執行器；需擁有者同意|Original BreezyVoice weights moved to your own runner; owner consent required
+原 SCAIL 圖綁定帳號素材；模型與節點版本待確認|Original SCAIL graph bound to account inputs; model and node versions unconfirmed
+原 VoxCPM2／LoRA 與 speaker gate 移入自己的執行器|Original VoxCPM2/LoRA and speaker gate moved to your own runner
+原請求不可重用|The original request cannot be reused
+原請求已結案或不可重用；請建立新請求|The original request is closed or cannot be reused. Create a new request
+可上傳私人模型；缺相同聲音節點與專屬權重綁定契約|Private models can be uploaded; matching voice nodes and dedicated weight bindings are missing
+同工作流|Same workflow
+同工作流＋替換|Same workflow with substitutions
+執行器未成功啟動，正在釋放 GPU|The runner did not start successfully; releasing GPU
+完成，工作階段保留|Completed; session retained
+尚未確認|Unconfirmed
+工作階段關聯遺失；請檢查原請求|Session association lost; check the original request
+已要求停止並釋放 GPU|Stop and GPU release requested
+已要求停止；正在確認 GPU 釋放|Stop requested; checking GPU release
+已達時間上限，正在釋放 GPU|Time limit reached; releasing GPU
+已達點數停止門檻，正在釋放 GPU|Credit stop threshold reached; releasing GPU
+平台自有模型，近似；採樣、尺寸與音色由服務決定|Approximate provider model; sampling, size and voice are determined by the service
+影音檢查失敗或超時|Audio/video inspection failed or timed out
+成果內容與清單不符|Output content does not match the manifest
+成果尚未通過下載驗證，會在時間上限內重新取得|Output has not passed download verification; it will be retrieved again within the time limit
+成果已驗證，正在釋放 GPU|Output verified; releasing GPU
+成果格式無效|Invalid output format
+成果檔案未通過驗證|Output file verification failed
+成果清單、格式或內容驗證失敗，停止重試並釋放 GPU|Output manifest, format or content verification failed; retries stopped and GPU is being released
+成果清單無效|Invalid output manifest
+成果清單身分不符|Output manifest identity mismatch
+成果種類與請求不符|Output type does not match the request
+成果路徑無效|Invalid output path
+成果驗證資料無效|Invalid output verification data
+我的 AutoIP|My AutoIP
+找不到原請求|Original request not found
+找不到這個任務|Task not found
+找不到這個成果|Output not found
+操作識別碼不正確|Invalid operation ID
+暫時無法確認原請求狀態|The original request status cannot be confirmed temporarily
+正在確認已送出的啟動指令|Checking the launch command already sent
+每位使用者最多建立 10 個帳號設定|Each user can create at most 10 account configurations
+無法確認雲端停止期限，正在釋放 GPU|Cloud stop deadline is unconfirmed; releasing GPU
+無法確認點數，正在停止 GPU|Credit balance is unconfirmed; stopping GPU
+相同圖、權重與參數；不同 GPU 結果仍需校準|Same graph, weights and parameters; results on different GPUs still require calibration
+私人權重可上傳收藏；BreezyVoice 執行節點尚未確認|Private weights can be uploaded and saved; BreezyVoice execution nodes are unconfirmed
+素材傳輸失敗，正在確認 GPU 釋放|Input transfer failed; checking GPU release
+素材傳輸未完成，稍後重試同一區塊|Input transfer incomplete; the same block will be retried later
+舊連線仍有待回收的 GPU，且尚無已驗證身分；請先在 Google 確認執行階段已結束|The legacy connection has a GPU awaiting cleanup and no verified identity. Confirm the runtime has ended in Google first
+設定已更新，請重新整理|Settings changed; refresh
+請填寫 1–64 字的帳號名稱|Enter an account name of 1–64 characters
+請求欄位不正確；只能管理自己的連線|Invalid request fields; you can manage only your own connections
+請由管理員確認既有 AutoIP 帳號綁定|Ask an administrator to confirm the existing AutoIP account binding
+請稍候再測試連線|Wait before testing the connection again
+近似配方|Approximate recipe
+這個平台不使用 API 金鑰|This platform does not use API keys
+這個平台不接受 API 金鑰|This platform does not accept API keys
+連線暫時中斷；保留任務識別碼，正在確認狀態|Connection interrupted; keeping the task ID and checking status
+連線結果未確認；保留原配置 ID 查回，不重送|Connection outcome is unconfirmed; looking up the original allocation ID without resubmitting
+遠端環境缺少必要元件，尚未開始生成|The remote environment is missing required components; generation has not started
+雲端停止期限未確認|Cloud stop deadline unconfirmed
+雲端執行器已停止，正在釋放 GPU|Cloud runner stopped; releasing GPU
+雲端執行環境尚未回應，正在確認同一台 GPU 的停止監測|The cloud runtime has not responded; checking the stop monitor on the same GPU
+雲端生成未完成；保留紀錄並釋放 GPU|Cloud generation incomplete; keeping the record and releasing GPU
+請查看表單內的運算任務|Check the compute tasks in the form
+保留 H3 的畫面、環境聲與配樂描述，改以 AutoIP 影片配方執行。|Preserving H3 scene, ambient sound and music descriptions; using the AutoIP video recipe.
+尚未設定對應模組|Module not configured
+工具目前尚未就緒|This tool is not ready
+必要元件尚未安裝完整|Required components are not fully installed
+必要模型尚未安裝完整|Required models are not fully installed
+必要模型與元件尚未安裝完整|Required models and components are not fully installed
+這項功能只開放給指定操作人|This feature is available only to designated operators
+工作階段關閉中或帳號不符|The session is closing or belongs to a different account
+工作階段關閉中，請等候釋放|The session is closing. Wait until it has been released
+已開啟工作階段的帳號與估價不符|The open session belongs to a different account than the estimate
+找不到已驗證的模型目錄，無法開啟雲端工作階段；請通知管理員。|The verified model catalogue is missing, so the cloud session cannot open. Contact an administrator.
+沒有已登入且 CU 足以涵蓋估價的 Colab 帳號|No signed-in Colab account has enough CU to cover the estimate
+請先確認 Google 帳號身分|Confirm the Google account identity first
+這個帳號仍有待回收的工作階段|This account still has a session waiting to be released
+閒置時間須為 10–60 分鐘，CU 上限須為正數；工作階段最長六小時|Idle time must be 10–60 minutes and the CU limit must be positive; a session lasts at most six hours
 `;
   const map = Object.fromEntries(pairs.trim().split('\n').map(line => {const i=line.indexOf('|');return [line.slice(0,i),line.slice(i+1)];}));
+  // These server notices have finite supported inputs. Register every exact
+  // output; unknown server/user prose still follows the existing matcher.
+  const variants=(groups,zh,en,suffix='',ending='')=>{for(const keys of groups)for(let mask=1;mask<(1<<keys.length);mask++){
+    const controls=keys.filter((_,index)=>mask&(1<<index)).join(', ');map[zh+controls+suffix]=en+controls+ending;
+  }};
+  variants([['steps','cfg','batchSize','useDopsd'],['steps','guidance','denoise'],['acceleration']],
+    '改用 AutoIP 服務配方；已轉換本機預設控制：','Using the AutoIP service recipe; converted local default controls: ',
+    '。自訂控制與尺寸不會自動捨棄。','. Custom controls and dimensions are preserved.');
+  variants([['negative','batchSize','useDopsd','cfg','steps','guidance','denoise','quality → 124 frames'],['negative','batchSize','useDopsd','cfg','acceleration','quality → 124 frames']],
+    '改用 PRISM / P-H3 的固定推論配方；本機預設選項已轉換：','Using the fixed PRISM / P-H3 inference recipe; converted local default options: ');
+  for(const size of ['1024x1024','1024x768','768x1024','960x540','540x960'])map['Qwen 畫面設定已換算為相同的 '+size+' 像素；執行模型改為 AutoIP 服務配方。']='Qwen canvas settings were converted to the same '+size+' pixels; using the AutoIP service recipe.';
+  for(let seconds=2;seconds<=15;seconds++)for(const resolution of ['480p','768p','2k'])for(const aspect of ['16:9','9:16'])map[`已明確選用 AutoIP 輸出：${seconds} 秒、${resolution}、${aspect}；取代本機幀數與畫布設定。`]=`Explicit AutoIP output: ${seconds} s, ${resolution}, ${aspect}; replaces local frame count and canvas settings.`;
+  for(const key of ['steps','cfg','batchSize','useDopsd','denoise'])map[`P-H3 無法保留 ${key}；請使用相容的配方設定。`]=`P-H3 cannot preserve ${key}; use compatible recipe settings.`;
+  // Compose exact dictionary entries for dynamic UI labels. The existing i18n
+  // layer still owns matching, DOM/attribute translation and language switching.
+  const composed = new Map(Object.entries(map));
+  const english = value => {
+    const text=String(value??''),core=text.trim();
+    return text.replace(core,composed.get(core)??core);
+  };
+  const register = (zh,en) => {
+    const core=zh.trim(),translated=en.trim();
+    if(!Object.hasOwn(map,core)&&composed.get(core)!==translated){composed.set(core,translated);window.WebComfyI18n?.register({[core]:translated});}
+    return zh;
+  };
+  const phrase = (parts,...values) => register(
+    parts.reduce((text,part,index)=>text+part+(index<values.length?values[index]:''),''),
+    parts.reduce((text,part,index)=>text+english(part)+(index<values.length?english(values[index]):''),''));
+  phrase.join=(values,separator)=>register(values.join(separator),values.map(english).join(separator));
+  phrase.date=(date,options)=>register(date.toLocaleString('zh-TW',options),date.toLocaleString('en-US',options));
+  window.WebComfyEnglishPhrase=phrase;
   window.WebComfyEnglish = Object.freeze(map);
   if (window.WebComfyI18n) window.WebComfyI18n.register(map);
 })();

@@ -8618,6 +8618,8 @@ function computeUploadMetadata(feature, capability, state = {}) {
   return files;
 }
 
+const computePhrase=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+
 function computeActionReason(form, action, state, feature) {
   const compute = window.ComputePlacement?.getState(form);
   const inputReason = reasonForAction(action.id, state, feature, Boolean(compute));
@@ -8644,7 +8646,7 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
     const missingTheme = bound && allowedOptionValues(bound, "wardrobeTheme") !== null && !String(settings.wardrobeTheme || fieldGetters.wardrobeTheme?.() || "").trim();
     const missingScene = bound && allowedOptionValues(bound, "sceneTheme") !== null && !String(settings.sceneTheme || fieldGetters.sceneTheme?.() || "").trim();
     const customReady = typeof form.computeValidate === "function" ? form.computeValidate() : true;
-    const reason = missing ? `請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
+    const reason = missing ? computePhrase`請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
       : missingTheme ? "請先選擇角色造型" : missingScene ? "請先選擇動漫場景" : !customReady ? "請完成必要輸入" : "";
     btn.disabled = !placement.eligible || Boolean(reason);
     btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? (target.kind === "audio" ? "生成語音" : "開始生成") : "請選擇可用的執行方式");

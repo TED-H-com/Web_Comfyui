@@ -1,6 +1,8 @@
 /* Optional installed Colab lane. No Google tokens or media are stored in browser storage. */
 (() => {
   "use strict";
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+
   const el = (tag, attrs = {}, children = []) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
@@ -12,9 +14,9 @@
     return node;
   };
   const actualGpuLabel = (job) => {
-    if (job.assigned_gpu && job.gpu_name) return `實際 GPU：${job.assigned_gpu}（${job.gpu_name}）`;
+    if (job.assigned_gpu && job.gpu_name) return ui`實際 GPU：${job.assigned_gpu}（${job.gpu_name}）`;
     if (!job.assigned_gpu && !job.runtime_id && ["failed", "cancelled"].includes(job.phase)) return "實際 GPU：未分配";
-    return `實際 GPU：確認中${job.assigned_gpu ? `（配置 ${job.assigned_gpu}）` : ""}`;
+    return ui`實際 GPU：確認中${job.assigned_gpu ? ui`（配置 ${job.assigned_gpu}）` : ""}`;
   };
   const button = (label, action, primary = false) => el("button", {type: "button", class: `${primary ? "primary" : "ghost"} small`, text: label, onclick: action});
   const field = (title, control) => {
@@ -72,7 +74,7 @@
       if (url.protocol !== "https:" || url.hostname !== "accounts.google.com") throw new Error("Google 登入網址無效");
       flow = {accountId: id, flowId: result.flow_id};
       authorization.replaceChildren(
-        el("p", {class: "muted", text: `正在連接「${snapshot.accounts.find(item => item.id === id)?.label || "Google 帳號"}」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。`}),
+        el("p", {class: "muted", text: ui`正在連接「${snapshot.accounts.find(item => item.id === id)?.label || "Google 帳號"}」。開啟下方授權頁，選擇訂閱所屬的 Google 帳號，再將授權碼貼回這裡。`}),
         el("a", {href: url.href, target: "_blank", rel: "noopener noreferrer", text: "開啟 Google 授權頁面"}),
         field("授權碼", code), finish,
       );
@@ -123,7 +125,7 @@
       if (snapshot.accounts.some(item => item.id === wanted)) account.value = wanted;
       if (!snapshot.accounts.length) accountSettings.open = true;
       const selected = snapshot.accounts.find(item => item.id === account.value);
-      balance.textContent = selected?.authenticated ? `可用 ${Number(selected.balance_compute_units || 0).toFixed(1)} 點` : "尚未連接";
+      balance.textContent = selected?.authenticated ? ui`可用 ${Number(selected.balance_compute_units || 0).toFixed(1)} 點` : "尚未連接";
       const voiceLane = snapshot.voice_lane;
       const voiceOption = [...kind.options].find(option => option.value === "tts");
       voiceOption.textContent = "語音" + (voiceLane?.preview ? " · Preview / 試演模式" : "");
@@ -139,13 +141,13 @@
       if (!snapshot.jobs.length) { jobs.append(el("p", {class: "muted", text: "尚無 Colab 任務"})); return; }
       for (const job of snapshot.jobs) {
         const actions = el("div", {class: "colab-row"});
-        for (const file of job.artifacts || []) actions.append(el("a", {href: file.url, target: "_blank", rel: "noopener", text: `查看成果 ${file.name}`}));
+        for (const file of job.artifacts || []) actions.append(el("a", {href: file.url, target: "_blank", rel: "noopener", text: ui`查看成果 ${file.name}`}));
         if (!["completed", "failed", "cancelled"].includes(job.phase)) actions.append(button(job.cancel_requested ? "再次確認釋放" : "停止並釋放 GPU", () => run(async () => { await post(`jobs/${job.id}/cancel`); await refresh(); })));
         jobs.append(el("article", {class: "colab-job"}, [
-          el("div", {class: "colab-row"}, [el("strong", {text: job.status_label}), el("span", {class: "muted", text: new Date(job.created_at * 1000).toLocaleString("zh-TW")})]),
-          el("p", {class: "muted", text: `指定 GPU：${job.requested_gpu || "確認中"}`}),
+          el("div", {class: "colab-row"}, [el("strong", {text: job.status_label}), el("span", {class: "muted", text: (window.WebComfyEnglishPhrase?.date(new Date(job.created_at * 1000))??new Date(job.created_at * 1000).toLocaleString("zh-TW"))})]),
+          el("p", {class: "muted", text: ui`指定 GPU：${job.requested_gpu || "確認中"}`}),
           el("p", {class: "muted", text: actualGpuLabel(job)}),
-          el("p", {class: "muted", text: job.message || (job.remote_phase ? `執行階段：${({validating:"檢查設定", installing:"安裝環境與模型", starting:"啟動模型服務", submitting:"提交生成", running:"生成中", completed:"生成完成"})[job.remote_phase] || "處理中"}` : "")}), actions,
+          el("p", {class: "muted", text: job.message || (job.remote_phase ? ui`執行階段：${({validating:"檢查設定", installing:"安裝環境與模型", starting:"啟動模型服務", submitting:"提交生成", running:"生成中", completed:"生成完成"})[job.remote_phase] || "處理中"}` : "")}), actions,
         ]));
       }
     }

@@ -1,6 +1,9 @@
 /* Approved calibration inputs are resolved by the authenticated server. */
 (() => {
  'use strict';
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+  const join=(values,separator)=>window.WebComfyEnglishPhrase?.join(values,separator)??values.join(separator);
+
  const features=new Set(['dance','video-replace','voice-speak','voxcpm-tts']);
  function mount(root,changed,{api,feature,submit,limits}={}) {
   const field=document.createElement('label');field.className='field compute-field';field.hidden=true;
@@ -23,7 +26,7 @@
   function showEstimates(data){
    const rows=Array.isArray(data)?data:(data.results||data.lanes||[]);
    const values=(Array.isArray(rows)?rows:Object.values(rows)).filter(r=>r.quote&&(r.lane==='autoip'||(['runninghub','comfy_cloud'].includes(r.lane)&&r.quote.is_estimate)));
-   estimateNote.textContent=values.map(r=>{const q=r.quote,m=q.measurement||{};if(r.lane==='autoip')return `AutoIP：報價上限 ${q.amount} ${q.unit}（原價）；離峰 ${q.off_peak_amount??'未提供'} ${q.unit} 可能適用，非保證`;return `${r.lane==='runninghub'?'RunningHub':'Comfy Cloud'}：${Number(q.amount).toFixed(3)} ${q.unit} · 估計，非官方報價 · 來源 ID：${m.request_id||'未提供'} · ${m.case_id||'帳號估計'} Local wall ${m.wall_seconds?Number(m.wall_seconds).toFixed(1)+' 秒':''} · 測量時間：${q.measured_at||m.measured_at||q.source_checked_at||'未提供'} · 倍率：${q.safety_factor||'未提供'} · 版本：${m.mapping_version||q.estimate_version||'帳號估計'}`;}).join('；');
+   estimateNote.textContent=join(values.map(r=>{const q=r.quote,m=q.measurement||{};if(r.lane==='autoip')return ui`AutoIP：報價上限 ${q.amount} ${q.unit}（原價）；離峰 ${q.off_peak_amount??'未提供'} ${q.unit} 可能適用，非保證`;return ui`${r.lane==='runninghub'?'RunningHub':'Comfy Cloud'}：${Number(q.amount).toFixed(3)} ${q.unit} · 估計，非官方報價 · 來源 ID：${m.request_id||'未提供'} · ${m.case_id||'帳號估計'} Local wall ${m.wall_seconds?ui`${Number(m.wall_seconds).toFixed(1)} 秒`:''} · 測量時間：${q.measured_at||m.measured_at||q.source_checked_at||'未提供'} · 倍率：${q.safety_factor||'未提供'} · 版本：${m.mapping_version||q.estimate_version||'帳號估計'}`;}),'；');
    estimateNote.hidden=!values.length;
   }
   let rows=[],signature='';
@@ -42,6 +45,6 @@
    return features.has(request?.featureId)?{...request,remote_voice_consent:!label.hidden&&check.checked}:request;
   },reset(){check.checked=false;}};
  }
- function render(placement,rows){for(const option of placement.options){const row=rows.find(x=>x.lane===option.value);if(!row||(!row.recipe_mode_label&&!row.preview))continue;option.disabled=row.eligible!==true;const base={local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub'}[row.lane];option.textContent=base+(row.recipe_mode_label?' · '+row.recipe_mode_label:'')+(row.preview?' · Preview / 試演模式':'');option.title=row.preview?'試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。':row.recipe_difference||'';}}
+ function render(placement,rows){for(const option of placement.options){const row=rows.find(x=>x.lane===option.value);if(!row||(!row.recipe_mode_label&&!row.preview))continue;option.disabled=row.eligible!==true;const base={local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub'}[row.lane];option.textContent=ui`${base}${row.recipe_mode_label?ui` · ${row.recipe_mode_label}`:''}${row.preview?ui` · ${'Preview / 試演模式'}`:''}`;option.title=row.preview?'試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。':row.recipe_difference||'';}}
  window.CastleComputeParity={mount,render};
 })();

@@ -1,6 +1,9 @@
 /* Shared execution placement. Preview never uploads media or starts work. */
 (() => {
   'use strict';
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+  const join=(values,separator)=>window.WebComfyEnglishPhrase?.join(values,separator)??values.join(separator);
+
   const mounted = new Map();
   const lanes = {local:'本機',colab:'Google Colab',autoip:'AutoIP',comfy_cloud:'Comfy Cloud',runninghub:'RunningHub'};
   const terminal = new Set(['completed','failed','cancelled','rejected','closed_no_execution_evidence','closed_execution_outcome_unknown','quality_rejected']);
@@ -96,7 +99,7 @@
     const account=select([['','自動選擇可用帳號']]);
     const visualClass=select([['','未指定'],['anime','動漫'],['realistic','寫實']]);
     const visualField=field('圖片類型',visualClass);visualField.hidden=true;
-    const videoDuration=select(Array.from({length:14},(_,index)=>[String(index+2),`${index+2} 秒`]));videoDuration.value='5';
+    const videoDuration=select(Array.from({length:14},(_,index)=>[String(index+2),ui`${index+2} 秒`]));videoDuration.value='5';
     const videoResolution=select([['480p','480p'],['768p','768p'],['2k','2K']]);
     const videoAspect=select([['16:9','16:9 橫式'],['9:16','9:16 直式']]);
     const videoSummary=el('summary',{text:'AutoIP 影片規格'});
@@ -169,7 +172,7 @@
       if(boundReference&&Number(videoDuration.value)<5)videoDuration.value='5';
       const videoNeeded=(['h3-text-video','h3-image-video'].includes(request?.featureId)||boundReference) && ['auto','autoip'].includes(placement.value);
       videoFields.hidden=!videoNeeded;
-      videoSummary.textContent=`AutoIP 影片規格 · ${videoDuration.value} 秒 / ${videoResolution.value} / ${videoAspect.value}`;
+      videoSummary.textContent=ui`AutoIP 影片規格 · ${videoDuration.value} 秒 / ${videoResolution.value} / ${videoAspect.value}`;
       let result=needed && visualClass.value ? {...request,computeVisualClass:visualClass.value} : request;
       if(videoNeeded)result={...result,computeAutoipVideo:{duration_seconds:Number(videoDuration.value),resolution:videoResolution.value,aspect_ratio:videoAspect.value}};
       return parity ? parity.request(result,placement.value) : result;
@@ -197,44 +200,44 @@
       const selected=account.value;
       const rows=Array.isArray(data)?data:[];
       account.replaceChildren(el('option',{value:'',text:'自動選擇可用帳號'}),...rows.map(item=>el('option',{
-        value:item.id,text:String(item.label||'Google 帳號')+(item.authenticated?'':'（未連線）'),disabled:!item.authenticated,
+        value:item.id,text:ui`${String(item.label||'Google 帳號')}${item.authenticated?'':'（未連線）'}`,disabled:!item.authenticated,
       })));
       if(selected && !rows.some(item=>item.id===selected))account.append(el('option',{value:selected,text:'原選帳號目前不可用'}));
       account.value=selected;
       const item=rows.find(item=>item.id===selected);
       accountNote.textContent=item?.authenticated && Number.isFinite(item.balance_compute_units)
-        ? `此帳號目前可用 ${item.balance_compute_units.toFixed(1)} 點。`
-        : selected?'此帳號目前尚未就緒。':`${rows.filter(item=>item.authenticated).length} 個已連接帳號；自動安排時仍會檢查餘額。`;
+        ? ui`此帳號目前可用 ${item.balance_compute_units.toFixed(1)} 點。`
+        : selected?'此帳號目前尚未就緒。':ui`${rows.filter(item=>item.authenticated).length} 個已連接帳號；自動安排時仍會檢查餘額。`;
     }
     function renderPreview(data){
       const rows=Array.isArray(data.candidates)?data.candidates.filter(item=>Object.hasOwn(lanes,item.lane)):[];
       window.CastleComputeParity?.render(placement,rows);
-      for(const option of placement.options){const row=rows.find(item=>item.lane===option.value);if(!row)continue;option.textContent=lanes[row.lane]+(row.recipe_mode_label?' · '+row.recipe_mode_label:'');if(row.preview){option.textContent+=' · Preview / 試演模式';option.title=previewNote;option.disabled=row.eligible!==true;}else if(!row.recipe_mode_label){option.disabled=false;option.title='';}}
+      for(const option of placement.options){const row=rows.find(item=>item.lane===option.value);if(!row)continue;option.textContent=lanes[row.lane]+(row.recipe_mode_label?ui` · ${row.recipe_mode_label}`:'');if(row.preview){option.textContent+=ui` · ${'Preview / 試演模式'}`;option.title=previewNote;option.disabled=row.eligible!==true;}else if(!row.recipe_mode_label){option.disabled=false;option.title='';}}
       const chosen=rows.find(item=>item.lane===data.selected_lane && item.eligible===true && (placement.value==='auto'||item.lane===placement.value));
       availability={placement:placement.value,loading:false,eligible:!!chosen,selected_lane:chosen?.lane||null,candidates:rows,error:''};
       notice.textContent=pending?'上一筆提交仍待確認，會沿用原請求識別碼。':chosen
-        ? `預計使用${lanes[chosen.lane]}；提交時會再次檢查可用條件。`
+        ? ui`預計使用${lanes[chosen.lane]}；提交時會再次檢查可用條件。`
         : '目前無法用所選方式執行；請查看支援條件或調整設定。';
       candidates.replaceChildren(...Object.entries(lanes).map(([lane,label])=>{
         const item=rows.find(row=>row.lane===lane);
         const eligible=item?.eligible===true;
         const manualOnly=eligible&&item.auto_eligible===false;
-        const queue=Number.isInteger(item?.queue_depth)&&item.queue_depth>=0?` · 排隊 ${item.queue_depth}`:'';
-        const cost=Number.isFinite(item?.estimated_cost)?` · ${lane==='autoip'&&isParity?'報價上限':'估計'} ${item.estimated_cost} ${{credits:'credits',compute_units:'CU',runninghub_points:'POINT',comfy_credits:'credits',local:'本機'}[item.currency]||''}`:'';
-        const why=manualOnly?reasons.auto_not_verified:eligible?'':(item?.reasons?.length?item.reasons:['operation_unavailable']).map(code=>Object.hasOwn(reasons,code)?reasons[code]:'目前不符合此方式的執行條件').join('；');
+        const queue=Number.isInteger(item?.queue_depth)&&item.queue_depth>=0?ui` · 排隊 ${item.queue_depth}`:'';
+        const cost=Number.isFinite(item?.estimated_cost)?ui` · ${lane==='autoip'&&isParity?'報價上限':'估計'} ${item.estimated_cost} ${{credits:'credits',compute_units:'CU',runninghub_points:'POINT',comfy_credits:'credits',local:'本機'}[item.currency]||''}`:'';
+        const why=manualOnly?reasons.auto_not_verified:eligible?'':join((item?.reasons?.length?item.reasons:['operation_unavailable']).map(code=>Object.hasOwn(reasons,code)?reasons[code]:'目前不符合此方式的執行條件'),'；');
         const actions=[];
-        if(isParity&&lane==='colab')actions.push(el('span',{class:'compute-reason',text:item?.session?.phase==='ready'?`將使用已開啟工作階段 · ${item.session.gpu_name||item.session.gpu}`:item?.session?.phase&&item.session.phase!=='closed'?'將等候目前工作階段配置完成':'將開啟新的工作階段 · A100 → H100 → G4'}));
+        if(isParity&&lane==='colab')actions.push(el('span',{class:'compute-reason',text:item?.session?.phase==='ready'?ui`將使用已開啟工作階段 · ${item.session.gpu_name||item.session.gpu}`:item?.session?.phase&&item.session.phase!=='closed'?'將等候目前工作階段配置完成':'將開啟新的工作階段 · A100 → H100 → G4'}));
         if(isParity&&['colab','runninghub'].includes(lane)&&(item?.reasons?.includes('lane_stopped')||(lane==='runninghub'&&['dance','video-replace'].includes(feature.id))))actions.push(button('修正後重新驗證',async event=>{
-          if(!window.confirm(`修正已部署後，授權重新驗證 ${label}？失敗歷史保留，每案三次上限不重設。`))return;
+          if(!window.confirm(window.WebComfyI18n?.t(ui`修正已部署後，授權重新驗證 ${label}？失敗歷史保留，每案三次上限不重設。`)??ui`修正已部署後，授權重新驗證 ${label}？失敗歷史保留，每案三次上限不重設。`))return;
           const action=event.currentTarget;action.disabled=true;
           try{await api('/api/compute/parity/revalidate',{method:'POST',body:JSON.stringify({lane,authorize:true})});await preview();}
           catch(_){notice.textContent='重新驗證尚未開放；請先確認修正版與原任務狀態。';}
           finally{action.disabled=false;}
         }));
-        return el('li',{'data-compute-lane':lane,'aria-disabled':String(!eligible)},[el('strong',{text:label+(item?.recipe_mode_label?' · '+item.recipe_mode_label:'')}),...previewElements(item),...(item?.recipe_difference?[el('span',{class:'compute-reason',text:item.recipe_difference})]:[]),el('span',{class:'compute-execution-status',text:eligible?'可執行'+(manualOnly?'（手動）':'')+queue+cost:(item?.recipe_mode_label==='不支援'?'不支援':'目前不可執行')}),...(isParity?[el('span',{class:'compute-reason compute-quality-status',text:item?.identity_style_calibrated===true?'身份／畫風已校準':'身份／畫風尚未校準'})]:[]),...(why?[el('span',{class:'compute-reason',text:why})]:[]),...actions]);
+        return el('li',{'data-compute-lane':lane,'aria-disabled':String(!eligible)},[el('strong',{text:ui`${label}${item?.recipe_mode_label?ui` · ${item.recipe_mode_label}`:''}`}),...previewElements(item),...(item?.recipe_difference?[el('span',{class:'compute-reason',text:item.recipe_difference})]:[]),el('span',{class:'compute-execution-status',text:eligible?ui`${'可執行'}${manualOnly?'（手動）':''}${queue}${cost}`:(item?.recipe_mode_label==='不支援'?'不支援':'目前不可執行')}),...(isParity?[el('span',{class:'compute-reason compute-quality-status',text:item?.identity_style_calibrated===true?'身份／畫風已校準':'身份／畫風尚未校準'})]:[]),...(why?[el('span',{class:'compute-reason',text:why})]:[]),...actions]);
       }));
       const selectedRecipe=chosen && data.recipes?.[chosen.lane];
-      recipe.textContent=typeof selectedRecipe==='string'?`工作流：${selectedRecipe.slice(0,160)}`:'';recipe.hidden=!recipe.textContent;
+      recipe.textContent=typeof selectedRecipe==='string'?ui`工作流：${selectedRecipe.slice(0,160)}`:'';recipe.hidden=!recipe.textContent;
       const warnings=chosen?.warnings?.length?chosen.warnings:chosen?.lane==='colab'?data.colab_warnings:chosen?.lane==='autoip'?data.autoip_warnings:[];
       differences.replaceChildren(...(Array.isArray(warnings)?warnings:[]).filter(value=>typeof value==='string').slice(0,8).map(text=>el('li',{text:text.slice(0,360)})));
       differences.hidden=!differences.children.length;
@@ -260,7 +263,7 @@
           const preferred=preferences?.feature_placements?.[raw.featureId]??preferences?.default_placement;
           placement.value=preferred==='auto'||Object.hasOwn(lanes,preferred)?preferred:'';
           appliedFeature=raw.featureId;
-          preferenceNote.textContent=preferences?`個人預設：${placement.value==='auto'?'自動安排':lanes[placement.value]||'尚未選擇'}；本次可更改。`:'未能讀取個人預設，請選擇執行位置。';
+          preferenceNote.textContent=preferences?ui`個人預設：${placement.value==='auto'?'自動安排':lanes[placement.value]||'尚未選擇'}；本次可更改。`:'未能讀取個人預設，請選擇執行位置。';
           preferenceNote.hidden=false;
         }
         const request=metadata(withPlacementOptions(raw));
@@ -297,20 +300,20 @@
         if(job.result_url && !outputs.some(item=>item.url===job.result_url))outputs.push({name:'查看成果',url:job.result_url});
         for(const [index,output] of outputs.entries()) {
           const url=safeLink(output.url);if(!url)continue;
-          actions.append(el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:String(output.name||`成果 ${index+1}`).slice(0,120)}));
+          actions.append(el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:String(output.name||ui`成果 ${index+1}`).slice(0,120)}));
         }
         if(!terminal.has(job.state))actions.append(button('更新這筆任務',()=>refreshOne(job.request_id)));
         if(job.lane==='local'&&job.state==='submission_uncertain'&&job.downstream_id&&!job.case_id)actions.append(button('以結果未知結案',async()=>{
-          if(!window.confirm('授權查核此原任務並以執行結果未知結案？不會宣稱未執行，也不會重送。首次查核後至少等 60 秒再操作一次。'))return;
+          if(!window.confirm(window.WebComfyI18n?.t('授權查核此原任務並以執行結果未知結案？不會宣稱未執行，也不會重送。首次查核後至少等 60 秒再操作一次。')??'授權查核此原任務並以執行結果未知結案？不會宣稱未執行，也不會重送。首次查核後至少等 60 秒再操作一次。'))return;
           try{accept(await api('/api/compute/jobs/'+job.request_id+'/close-unknown',{method:'POST',body:JSON.stringify({authorize:true,downstream_id:job.downstream_id})}));jobNotice.textContent='查核已記錄；尚未結案時請至少 60 秒後再次查核。';}
           catch(_){jobNotice.textContent='查核尚未符合結案條件，已保留原任務。';}
         }));
         if(!terminal.has(job.state) && job.cancel_supported!==false)actions.append(button('停止任務',()=>cancel(job.request_id)));
         jobList.append(el('article',{class:'compute-job','data-compute-request':job.request_id},[
           el('div',{class:'compute-job-heading'},[el('strong',{text:states[job.state]}),el('span',{class:'compute-note',text:lanes[job.lane]})]),
-          ...(job.diagnostics?.stage==='speaker_gate'?[el('p',{class:'compute-note',text:`音色相似度 ${Number(job.diagnostics.best_similarity).toFixed(3)}，未達 ${Number(job.diagnostics.threshold).toFixed(3)}（${job.diagnostics.attempts} 次候選）`})]:[]),
-          ...(job.gpu?[el('p',{class:'compute-note',text:`GPU：${job.gpu_name||job.gpu}${job.session_id?' · 工作階段 '+job.session_id.slice(0,8):''}`})]:[]),
-          ...(job.estimated_cost?[el('p',{class:'compute-note',text:`報價${job.estimated_cost.upper_bound?'上限':''} ${job.estimated_cost.amount} ${job.estimated_cost.unit} · 實扣 ${job.actual_cost?job.actual_cost.amount+' '+job.actual_cost.unit:'待對帳'}${Number.isFinite(job.actual_minus_quote)?' · 實扣−報價 '+job.actual_minus_quote:''}${job.lane==='autoip'?'；離峰折扣可能適用，非保證':''}`})]:[]),
+          ...(job.diagnostics?.stage==='speaker_gate'?[el('p',{class:'compute-note',text:ui`音色相似度 ${Number(job.diagnostics.best_similarity).toFixed(3)}，未達 ${Number(job.diagnostics.threshold).toFixed(3)}（${job.diagnostics.attempts} 次候選）`})]:[]),
+          ...(job.gpu?[el('p',{class:'compute-note',text:ui`GPU：${job.gpu_name||job.gpu}${job.session_id?ui` · 工作階段 ${job.session_id.slice(0,8)}`:''}`})]:[]),
+          ...(job.estimated_cost?[el('p',{class:'compute-note',text:ui`報價${job.estimated_cost.upper_bound?'上限':''} ${job.estimated_cost.amount} ${job.estimated_cost.unit} · 實扣 ${job.actual_cost?job.actual_cost.amount+' '+job.actual_cost.unit:'待對帳'}${Number.isFinite(job.actual_minus_quote)?ui` · 實扣−報價 ${job.actual_minus_quote}`:''}${job.lane==='autoip'?'；離峰折扣可能適用，非保證':''}`})]:[]),
           ...(uncertain.has(job.state)?[el('p',{class:'compute-note',text:'請先更新這筆任務；不會自動改用另一個服務。'})]:[]),actions,
         ]));
       }

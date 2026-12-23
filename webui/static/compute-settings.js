@@ -1,6 +1,9 @@
 /* Session-owned connections. Credential inputs are write-only and never persisted. */
 (() => {
   'use strict';
+  const ui=(parts,...values)=>window.WebComfyEnglishPhrase?.(parts,...values)??String.raw({raw:parts},...values);
+  const join=(values,separator)=>window.WebComfyEnglishPhrase?.join(values,separator)??values.join(separator);
+
   const sessions=new Set();
   const providers={
     local:{name:'本機',line:'使用這台主機的 GPU，依共用佇列排隊。'},
@@ -15,7 +18,7 @@
   }node.append(...children);return node;};
   const button=(text,action,attrs={})=>el('button',{type:'button',class:'ghost small',text,onclick:action,...attrs});
   const label=(text,input)=>el('label',{class:'field'},[el('span',{text}),input]);
-  const stamp=value=>value?new Date(value*1000).toLocaleString('zh-TW',{hour12:false}):'尚未查詢';
+  const stamp=value=>value?(window.WebComfyEnglishPhrase?.date(new Date(value*1000),{hour12:false})??new Date(value*1000).toLocaleString('zh-TW',{hour12:false})):'尚未查詢';
   const errorText=error=>({revision_conflict:'設定已更新，請重新整理後再試。',test_rate_limited:'請稍候 30 秒再測試。',forbidden:'目前帳號沒有這項操作權限。',provider_unavailable:'平台暫時無法使用。',invalid_request:'設定格式不正確；金鑰請勿包含空白或換行。',connection_in_use:'仍需此連線確認原任務，完成後可移除。',migration_required:'舊金鑰等待安全遷移，無須重新輸入。'}[error?.errorCode]||'操作未完成，請重新整理後再試。');
   function open(opener,{api,openSheet,isAdmin=false}){
     let disposed=false,busy=false,snapshot=null,order=[],features=null,colabSession=null,sessionTimer=null;
@@ -50,8 +53,8 @@
       const phase=data?.phase||'unknown',closing=phase!=='closed'&&(data?.close_requested||['closing','stopping','released_unsettled'].includes(phase)),opening=known&&!closing&&!['closed','ready'].includes(phase);
       let status=known?'未開啟':'工作階段狀態暫時無法確認';
       if(closing)status='關閉中';
-      else if(opening)status=`搶機中：第 ${data.attempts||0} 次，下一次 ${data.retry_at?new Date(data.retry_at*1000).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false}):'確認配置中'}`;
-      else if(phase==='ready')status=`可用：${data.gpu_name||data.gpu} · 本次已用 ${Number(data.units_observed||0).toFixed(2)} CU · ${data.active_job?'工作執行中':`閒置倒數 ${Math.ceil((data.idle_seconds||0)/60)} 分鐘`}`;
+      else if(opening)status=ui`搶機中：第 ${data.attempts||0} 次，下一次 ${data.retry_at?new Date(data.retry_at*1000).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false}):'確認配置中'}`;
+      else if(phase==='ready')status=ui`可用：${data.gpu_name||data.gpu} · 本次已用 ${Number(data.units_observed||0).toFixed(2)} CU · ${data.active_job?'工作執行中':ui`閒置倒數 ${Math.ceil((data.idle_seconds||0)/60)} 分鐘`}`;
       const post=(action,body={})=>run(async()=>{colabSession=await api('/api/colab/session/'+action,{method:'POST',body:JSON.stringify(body)});},'工作階段設定已更新。');
       const idle=el('input',{type:'number',min:10,max:60,step:1,value:settings.idle_minutes,'aria-label':'閒置逾時（分鐘）'});
       const cap=el('input',{type:'number',min:1,step:1,value:settings.max_units,'aria-label':'每階段 CU 上限'});
@@ -64,7 +67,7 @@
         el('details',{},[el('summary',{text:'閒置時間與 CU 上限'}),label('閒置逾時（10–60 分鐘）',idle),label('每階段 CU 上限',cap),
           button('儲存工作階段設定',()=>{if(idle.reportValidity()&&cap.reportValidity())post('settings',{idle_minutes:Number(idle.value),max_units:Number(cap.value)});}),
           el('p',{class:'console-meta',text:'最長 6 小時。關閉工作階段會等目前工作結束；閒置或達到上限會釋放 GPU。'})]),
-        el('p',{class:'console-meta',text:`工作階段帳目（準備與閒置）：已觀測 ${total.toFixed(2)} CU${unknown?` · ${unknown} 筆待對帳`:''}；各工作另列。`})]);
+        el('p',{class:'console-meta',text:ui`工作階段帳目（準備與閒置）：已觀測 ${total.toFixed(2)} CU${unknown?ui` · ${unknown} 筆待對帳`:''}；各工作另列。`})]);
     }
     async function run(action,message='已儲存。'){
       if(busy)return;busy=true;notice.textContent='處理中…';root.setAttribute('aria-busy','true');
@@ -79,26 +82,26 @@
       admin.textContent='正在讀取平台管理…';
       try{const data=await api('/api/compute/platform-admin');if(!live())return;
         admin.replaceChildren(el('h3',{text:'本機使用權與連線'}),el('p',{text:'查看誰已連接平台；每人自行管理金鑰與雲端費用。'}),
-          ...data.users.map(user=>{const input=el('input',{type:'checkbox',checked:user.local_allowed,'aria-label':`${user.email} 本機使用權`});
+          ...data.users.map(user=>{const input=el('input',{type:'checkbox',checked:user.local_allowed,'aria-label':ui`${user.email} 本機使用權`});
             input.addEventListener('change',async()=>{input.disabled=true;try{await api('/api/compute/platform-admin/local-grant',{method:'PATCH',body:JSON.stringify({email:user.email,allowed:input.checked})});await load();await loadAdmin();notice.textContent='本機使用權已更新。';}catch(error){input.checked=!input.checked;input.disabled=false;notice.textContent=errorText(error);}});
-            return el('article',{class:'console-admin-row'},[el('strong',{text:user.email}),label('本機使用權',input),el('p',{text:user.connections.filter(c=>c.credential_present).map(c=>`${providers[c.provider].name}${c.use_enabled?' · 使用中':''}`).join('、')||'尚未連接雲端平台'})]);}));
+            return el('article',{class:'console-admin-row'},[el('strong',{text:user.email}),label('本機使用權',input),el('p',{text:join(user.connections.filter(c=>c.credential_present).map(c=>ui`${providers[c.provider].name}${c.use_enabled?ui` · ${'使用中'}`:''}`),'、')||'尚未連接雲端平台'})]);}));
       }catch(error){if(live())admin.textContent=errorText(error);}
     }
     function render(){
       if(!snapshot)return;
       clearSecrets();const prefs=snapshot.preferences;order=[...prefs.auto_order];
       main.replaceChildren(el('p',{class:'console-intro',text:'連接自己的帳號，再選擇要使用的平台。'}),
-        el('p',{text:'這些連線只供你的帳號使用；雲端費用由各平台向你收取。'}),el('p',{class:'console-meta',text:`Castle 帳號：${snapshot.owner}`}),routing(prefs),
+        el('p',{text:'這些連線只供你的帳號使用；雲端費用由各平台向你收取。'}),el('p',{class:'console-meta',text:ui`Castle 帳號：${snapshot.owner}`}),routing(prefs),
         el('section',{class:'console-grid','aria-label':'五個運算平台'},snapshot.connections.map(card)),exceptions(prefs));
     }
     function routing(prefs){
       const choices=el('select',{'aria-label':'新任務預設'},[el('option',{value:'',text:'尚未選擇',disabled:true}),el('option',{value:'auto',text:'自動安排'}),
-        ...snapshot.connections.map(c=>el('option',{value:c.provider,disabled:!c.use_enabled||!c.can_enable,text:providers[c.provider].name+(!c.use_enabled||!c.can_enable?' · '+(c.disabled_reason||'尚未開啟使用'):'')}))]);
+        ...snapshot.connections.map(c=>el('option',{value:c.provider,disabled:!c.use_enabled||!c.can_enable,text:ui`${providers[c.provider].name}${!c.use_enabled||!c.can_enable?ui` · ${c.disabled_reason||'尚未開啟使用'}`:''}`}))]);
       choices.value=prefs.default_placement||'';
       const orderList=el('ol',{class:'console-order','aria-label':'自動安排順序'});
-      function drawOrder(){orderList.replaceChildren(...order.map((id,index)=>el('li',{},[el('span',{text:`${index+1}. ${providers[id].name}`}),
-        button('↑',()=>move(index,-1),{disabled:index===0,'aria-label':`${providers[id].name} 上移`}),
-        button('↓',()=>move(index,1),{disabled:index===order.length-1,'aria-label':`${providers[id].name} 下移`})])));
+      function drawOrder(){orderList.replaceChildren(...order.map((id,index)=>el('li',{},[el('span',{text:ui`${index+1}. ${providers[id].name}`}),
+        button('↑',()=>move(index,-1),{disabled:index===0,'aria-label':ui`${providers[id].name} 上移`}),
+        button('↓',()=>move(index,1),{disabled:index===order.length-1,'aria-label':ui`${providers[id].name} 下移`})])));
         if(!order.length)orderList.append(el('li',{text:'先開啟你要使用的平台。'}));}
       function move(index,delta){const id=order[index];[order[index],order[index+delta]]=[order[index+delta],order[index]];drawOrder();
         orderList.querySelector(`[aria-label="${providers[id].name} ${delta<0?'上移':'下移'}"]`)?.focus();}
@@ -116,22 +119,22 @@
     function card(data){
       const id=data.provider,info=providers[id],reasonId=`console-${id}-reason`,testReasonId=`console-${id}-test-reason`;
       const toggle=button('使用',()=>run(()=>api(`/api/compute/connections/${id}`,{method:'PATCH',body:JSON.stringify({use_enabled:!data.use_enabled,revision:data.revision})}),'使用狀態已更新。'),{
-        class:'ghost small console-toggle',role:'switch','aria-checked':String(data.use_enabled),'aria-label':`使用 ${info.name}`,'aria-describedby':reasonId,disabled:!data.use_enabled&&!data.can_enable});
+        class:'ghost small console-toggle',role:'switch','aria-checked':String(data.use_enabled),'aria-label':ui`使用 ${info.name}`,'aria-describedby':reasonId,disabled:!data.use_enabled&&!data.can_enable});
       const testReason=el('p',{id:testReasonId,class:'console-meta',text:data.test_disabled_reason});
       const test=button('測試連線',()=>run(()=>api(`/api/compute/connections/${id}/test`,{method:'POST',body:JSON.stringify({revision:data.revision})}),'連線檢查完成；請查看平台狀態。'),{disabled:!data.test_available,'aria-describedby':testReasonId});
       const testActions=el('div',{class:'console-actions'},[test]);
       const content=el('article',{class:'console-card','data-provider':id},[
         el('div',{class:'console-card-head'},[el('h3',{text:info.name}),toggle]),el('p',{text:info.line}),
-        el('p',{id:reasonId,class:'console-status',text:data.status_message+(data.disabled_reason&&!data.status_message.includes(data.disabled_reason)&&data.disabled_code!=='recipe_not_ready'?' · '+data.disabled_reason:'')}),
+        el('p',{id:reasonId,class:'console-status',text:ui`${data.status_message}${data.disabled_reason&&!data.status_message.includes(data.disabled_reason)&&data.disabled_code!=='recipe_not_ready'?ui` · ${data.disabled_reason}`:''}`}),
       ]);
       if(data.safe_reason)content.append(el('p',{class:'console-reason',text:data.safe_reason}));
-      if(data.use_enabled&&snapshot.preferences.default_placement===id)content.append(el('p',{class:'console-meta',text:`關閉後，新任務預設改為${snapshot.connections.some(c=>c.provider!==id&&c.use_enabled)?'自動安排':'尚未選擇'}。`}));
+      if(data.use_enabled&&snapshot.preferences.default_placement===id)content.append(el('p',{class:'console-meta',text:ui`關閉後，新任務預設改為${snapshot.connections.some(c=>c.provider!==id&&c.use_enabled)?'自動安排':'尚未選擇'}。`}));
       const controls=el('div',{class:'console-credential'});
       if(id==='local')controls.append(el('p',{text:'不需要帳號或金鑰。'}));
       else if(id==='colab')controls.append(button(data.credential_present?'重新使用 Google 登入':'使用 Google 登入',()=>login(controls)),sessionControls());
       else{
         let editing=!data.credential_present;
-        const key=el('input',{type:'password',autocomplete:'new-password',spellcheck:'false',maxlength:4096,'aria-label':`${info.name} API 金鑰`});
+        const key=el('input',{type:'password',autocomplete:'new-password',spellcheck:'false',maxlength:4096,'aria-label':ui`${info.name} API 金鑰`});
         const inputReason=el('p',{class:'console-meta',text:'請貼上完整金鑰。'});
         const save=button('儲存金鑰',()=>{const credential=key.value;key.value='';return run(()=>api(`/api/compute/connections/${id}/credential`,{method:'PUT',body:JSON.stringify({credential,revision:data.revision,operation_id:crypto.randomUUID()})}),'金鑰已儲存，請測試連線。');},{class:'primary small',disabled:true});
         testActions.prepend(save);
@@ -146,13 +149,13 @@
         }
         showKey();
       }
-      const balances=data.balances?.length?data.balances.map(b=>`${b.value} ${b.unit}（${stamp(b.observed_at)}）`).join('、'):(id==='local'?'不適用':'暫無法取得');
+      const balances=data.balances?.length?join(data.balances.map(b=>ui`${b.value} ${b.unit}（${stamp(b.observed_at)}）`),'、'):(id==='local'?'不適用':'暫無法取得');
       const details=el('details',{},[el('summary',{text:'說明'}),el('p',{text:'測試只確認帳號與餘額，不會生成或配置 GPU。關閉使用不影響已接受的任務。'}),
-        el('p',{text:`最後確認：${stamp(data.checked_at)}`}),el('p',{text:`上次查詢餘額：${balances}`})]);
-      if(data.credential_saved_at||data.legacy_modified_at)details.append(el('p',{text:`${data.credential_saved_at?'金鑰更新':'舊設定最後修改'}：${stamp(data.credential_saved_at||data.legacy_modified_at)}`}));
+        el('p',{text:ui`最後確認：${stamp(data.checked_at)}`}),el('p',{text:ui`上次查詢餘額：${balances}`})]);
+      if(data.credential_saved_at||data.legacy_modified_at)details.append(el('p',{text:ui`${data.credential_saved_at?'金鑰更新':'舊設定最後修改'}：${stamp(data.credential_saved_at||data.legacy_modified_at)}`}));
       if(id==='colab')details.append(el('p',{text:'訂閱方案：未知。使用自己的 Google 帳號；有訂閱也不保證 GPU 可分配。'}),el('a',{href:info.link,target:'_blank',rel:'noopener noreferrer',text:info.linkText}));
-      if(data.account_type)details.append(el('p',{text:`帳號類型：${data.account_type}`}));
-      if(id==='runninghub')controls.append(el('p',{class:'console-meta',text:'金鑰類型：'+(data.key_type_label||'尚未確認金鑰類型')}));
+      if(data.account_type)details.append(el('p',{text:ui`帳號類型：${data.account_type}`}));
+      if(id==='runninghub')controls.append(el('p',{class:'console-meta',text:ui`金鑰類型：${data.key_type_label||'尚未確認金鑰類型'}`}));
       content.append(controls,el('div',{class:'console-test'},[testActions,testReason]),details);return content;
     }
     async function login(target){
@@ -170,14 +173,14 @@
     function exceptions(prefs){
       const details=el('details',{class:'console-exceptions'},[el('summary',{text:'特定功能例外'})]);
       const rows=el('div');details.append(rows);
-      function draw(){rows.replaceChildren(...Object.entries(prefs.feature_placements).map(([id,lane])=>el('p',{},[el('span',{text:`${features?.find(f=>f.id===id)?.title||id}：${lane==='auto'?'自動安排':providers[lane]?.name||lane}${lane!=='auto'&&!snapshot.connections.some(c=>c.provider===lane&&c.use_enabled&&c.can_enable)?' · 待調整':''}`}),...(window.ComputePlacement?.previewElements(features?.find(f=>f.id===id)?.providers?.[lane])||[])])));
+      function draw(){rows.replaceChildren(...Object.entries(prefs.feature_placements).map(([id,lane])=>el('p',{},[el('span',{text:ui`${features?.find(f=>f.id===id)?.title||id}：${lane==='auto'?'自動安排':providers[lane]?.name||lane}${lane!=='auto'&&!snapshot.connections.some(c=>c.provider===lane&&c.use_enabled&&c.can_enable)?' · 待調整':''}`}),...(window.ComputePlacement?.previewElements(features?.find(f=>f.id===id)?.providers?.[lane])||[])])));
         if(!Object.keys(prefs.feature_placements).length)rows.append(el('p',{text:'所有功能沿用新任務預設。'}));}
       draw();details.addEventListener('toggle',async()=>{if(!details.open||details.dataset.loaded)return;
         try{features=(await api('/api/compute/capabilities')).features;if(!live())return;details.dataset.loaded='true';draw();
           const feature=el('select',{'aria-label':'指定功能'},features.map(f=>el('option',{value:f.id,text:f.title})));
           const choice=el('select',{'aria-label':'功能預設平台'},[el('option',{value:'',text:'沿用一般預設'}),el('option',{value:'auto',text:'自動安排'}),...snapshot.connections.map(c=>el('option',{value:c.provider,text:providers[c.provider].name,disabled:!c.use_enabled||!c.can_enable}))]);
           const preview=el('div');
-          function showPreview(){const row=features.find(f=>f.id===feature.value)?.providers?.colab;const option=[...choice.options].find(o=>o.value==='colab');if(option){option.textContent=providers.colab.name+(row?.preview?' · Preview / 試演模式':'');const connection=snapshot.connections.find(c=>c.provider==='colab');option.disabled=!connection?.use_enabled||!connection?.can_enable||row?.reasons?.includes('preview_admin_only');}preview.replaceChildren(...(window.ComputePlacement?.previewElements(row)||[]));if(row?.reasons?.includes('preview_admin_only'))preview.append(el('span',{class:'compute-reason',text:'試演模式僅限管理員使用'}));}
+          function showPreview(){const row=features.find(f=>f.id===feature.value)?.providers?.colab;const option=[...choice.options].find(o=>o.value==='colab');if(option){option.textContent=providers.colab.name+(row?.preview?ui` · ${'Preview / 試演模式'}`:'');const connection=snapshot.connections.find(c=>c.provider==='colab');option.disabled=!connection?.use_enabled||!connection?.can_enable||row?.reasons?.includes('preview_admin_only');}preview.replaceChildren(...(window.ComputePlacement?.previewElements(row)||[]));if(row?.reasons?.includes('preview_admin_only'))preview.append(el('span',{class:'compute-reason',text:'試演模式僅限管理員使用'}));}
           feature.addEventListener('change',showPreview);showPreview();details.append(preview);
           details.append(label('指定功能',feature),label('執行位置',choice),button('儲存例外',()=>{const overrides={...prefs.feature_placements};if(choice.value)overrides[feature.value]=choice.value;else delete overrides[feature.value];return run(()=>api('/api/compute/preferences',{method:'POST',body:JSON.stringify({default_placement:prefs.default_placement,feature_placements:overrides,revision:prefs.revision})}));}));
         }catch(_){notice.textContent='功能列表暫時無法讀取。';}});return details;
