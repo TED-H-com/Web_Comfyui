@@ -267,10 +267,11 @@ def _matches_reconciliation(
         task = store.get_owned_task(locator["owner_user_id"], locator["task_id"])
     except KeyError:
         return False
+    # The poll query normalises both values the same way before it compares them.
     return (
         task["provider_id"] == "autoip"
-        and (account_id is None or task["account_id"] == account_id)
-        and (external_task_id is None or task["external_task_id"] == external_task_id)
+        and (account_id is None or task["account_id"] == str(account_id).strip().lower())
+        and (external_task_id is None or task["external_task_id"] == str(external_task_id).strip())
     )
 
 

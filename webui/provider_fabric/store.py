@@ -4343,10 +4343,21 @@ class ProviderFabricStore:
                         raise
                 else:
                     if applied == set(range(1, SCHEMA_VERSION + 1)):
+                        self._restore_file_mode()
                         return SCHEMA_VERSION
 
         with self._migration_lock():
             return self._apply_migrations()
+
+    def _restore_file_mode(self) -> None:
+        """Re-apply owner-only access after it drifted; a reader that cannot change it continues."""
+        if str(self.path) == ":memory:" or str(self.path).startswith("file:"):
+            return
+        try:
+            if self.path.stat().st_mode & 0o777 != 0o600:
+                self.path.chmod(0o600)
+        except OSError:
+            pass
 
     @contextmanager
     def _migration_lock(self) -> Iterator[None]:

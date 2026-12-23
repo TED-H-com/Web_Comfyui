@@ -83,6 +83,16 @@ def test_current_schema_is_read_only(tmp_path, monkeypatch, mode):
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == mode
 
 
+@pytest.mark.parametrize("refused", [False, True])
+def test_current_schema_restores_file_mode(tmp_path, monkeypatch, refused):
+    store = ProviderFabricStore(tmp_path / "provider.db")
+    store.path.chmod(0o644)
+    if refused:
+        monkeypatch.setattr(Path, "chmod", mock.Mock(side_effect=PermissionError))
+    assert store.initialize() == SCHEMA_VERSION
+    assert store.path.stat().st_mode & 0o777 == (0o644 if refused else 0o600)
+
+
 def test_migration_waits_for_file_lock(tmp_path, monkeypatch):
     store = uninitialized_store(tmp_path / "provider.db")
     attempted = threading.Event()
@@ -405,6 +415,21 @@ def test_supplied_reconciliation(candidate_store, tmp_path, different):
     client.cancel_task.assert_not_called()
     store.transition_owned_task.assert_not_called()
     assert result.status == ("processed" if different is None else "idle")
+
+
+@pytest.mark.parametrize("account,external,matched", [
+    ("Account", "external", True), (" account ", " external ", True), ("account", "External", False)])
+def test_supplied_reconciliation_normalizes_target(candidate_store, tmp_path, account, external, matched):
+    store = candidate_store
+    task = store.get_owned_task.return_value
+    client = mock.Mock()
+    client.poll_task.return_value = TaskReceipt(task["provider_id"], "request", TaskState.RUNNING, task["external_task_id"])
+    result = autoip_reconciliation.run_once(
+        store, mock.Mock(return_value=client), tmp_path, lease_owner="worker", account_id=account,
+        external_task_id=external, polled_tasks=[{"owner_user_id": "owner", "task_id": "task"}],
+    )
+    assert store.claim_owned_reconciliation.call_count == client.poll_task.call_count == int(matched)
+    assert result.status == ("processed" if matched else "idle")
 
 
 def test_lookup_query_only(running_task, monkeypatch):
