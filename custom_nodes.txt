@@ -63,6 +63,16 @@ ComfyUI-Ollama            https://github.com/stavsap/comfyui-ollama 6db7560576e5
 ComfyUI-Frame-Interpolation https://github.com/Fannovel16/ComfyUI-Frame-Interpolation 26545cc2dd95bc3d27f056016300673bdeee78f5
 MiniMax-H3-NativeAudio-MusicVideo-Workflow.disabled https://github.com/Shrek3OnVH5/MiniMax-H3-NativeAudio-MusicVideo-Workflow 11a95f623b98496923714db99da0aecec672cbd4
 
+# Voice cloning: pinned F5-TTS node pack used by the console's voice graphs.
+ComfyUI-F5-TTS             https://github.com/niknah/ComfyUI-F5-TTS da9776ac5ba04f2d0b837f7dc6d5684499f3ba0b
+# Lip sync: exact source verified against scripts/patch_wav2lip.py's hashes.
+ComfyUI_wav2lip            https://github.com/ShmuelRonen/ComfyUI_wav2lip 11ab9543220e70f72d9af248e42852d709bdef6a
+
+# Separately installed components:
+# BreezyVoice needs a local service and its local ComfyUI bridge node.
+# install.sh does not install either; the console reports features needing
+# BreezyVoice as unavailable until both separately installed components are present.
+
 # Disabled/legacy notes:
 # - Gourieff/comfyui-reactor-node is disabled on GitHub; Gourieff/ComfyUI-ReActor
 #   cloned locally but disabled because it auto-downloads a large model and wanted
