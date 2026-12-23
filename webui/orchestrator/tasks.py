@@ -2274,6 +2274,30 @@ def _safe_output_name(name: str, fallback: str = "output.bin") -> str:
     return name or fallback
 
 
+_OUTPUT_PROVENANCE_ISSUER = None
+
+
+def set_output_provenance_issuer(issuer) -> None:
+    """The web process hands over its receipt issuer; a worker never imports the server module."""
+    global _OUTPUT_PROVENANCE_ISSUER
+    _OUTPUT_PROVENANCE_ISSUER = issuer
+
+
+def _atomic_write_private_json(dest: Path, data: dict) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f".{dest.name}.tmp-{os.getpid()}-{time.time_ns()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(tmp, dest)
+    finally:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def _atomic_copy(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.tmp-{os.getpid()}")
@@ -2634,7 +2658,23 @@ def run_castle_voice_speak_guarded(payload: dict, work_dir: Path, cancel_file: P
     if _cancelled(cancel_file):
         raise KeyboardInterrupt()
     _atomic_copy(tmp_output, output)
-    _atomic_copy(tmp_sidecar, sidecar)
+    owner_email = str(payload.get("_output_owner_email") or "").strip()
+    receipt = None
+    if owner_email and _OUTPUT_PROVENANCE_ISSUER is not None:
+        try:
+            receipt = _OUTPUT_PROVENANCE_ISSUER(output, job_id, {
+                "email": owner_email, "jobKind": "castle.voice_speak_guarded",
+            })
+        except Exception as error:
+            receipt = None
+            print(f"voice provenance receipt failed: {type(error).__name__}", flush=True)
+    if receipt:
+        metadata = json.loads(tmp_sidecar.read_text(encoding="utf-8"))
+        metadata["provenance"] = receipt
+        _atomic_write_private_json(sidecar, metadata)
+    else:
+        # Without a receipt the finished audio keeps the job-index ownership it always had.
+        _atomic_copy(tmp_sidecar, sidecar)
     return [
         {
             "path": str(output),

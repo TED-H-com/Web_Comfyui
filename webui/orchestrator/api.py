@@ -744,6 +744,8 @@ def _latest_task_progress(conn: sqlite3.Connection, task_id: str) -> dict | None
 def _run_public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     item = dict(row)
     item["input"] = json_loads(item.pop("input_json", None), {})
+    if isinstance(item["input"], dict):
+        item["input"].pop("_output_owner_email", None)
     tasks = conn.execute(
         "select * from tasks where run_id = ? order by created_at asc",
         (item["id"],),
@@ -787,6 +789,8 @@ def _recompute_reel_status_for_artifact(conn: sqlite3.Connection, artifact: dict
 def _task_public(row: sqlite3.Row | dict, conn: sqlite3.Connection | None = None) -> dict:
     item = dict(row)
     item["input"] = json_loads(item.pop("input_json", None), {})
+    if isinstance(item["input"], dict):
+        item["input"].pop("_output_owner_email", None)
     if item.get("log_uri"):
         item["log_url"] = f"/api/orchestrator/tasks/{item['id']}/log"
     if conn is not None:
@@ -974,6 +978,8 @@ def list_runs_api(limit: int = 30, status: str | None = None) -> dict:
         for row in rows:
             item = dict(row)
             item["input"] = json_loads(item.pop("input_json", None), {})
+            if isinstance(item["input"], dict):
+                item["input"].pop("_output_owner_email", None)
             item["task_counts"] = {
                 r["status"]: r["count"]
                 for r in conn.execute(

@@ -12,6 +12,7 @@ import urllib.parse
 
 
 _NAT64_WELL_KNOWN = ipaddress.IPv6Network('64:ff9b::/96')
+_NAT64_LOCAL = ipaddress.IPv6Network('64:ff9b:1::/48')
 _IPV4_COMPATIBLE = ipaddress.IPv6Network('::/96')
 _IPV4_TRANSLATED = ipaddress.IPv6Network('::ffff:0:0:0/96')
 
@@ -25,9 +26,14 @@ def address_allowed(ip: str) -> bool:
     if isinstance(address, ipaddress.IPv6Address):
         if address.ipv4_mapped is not None:
             address = address.ipv4_mapped
-        elif address in _IPV4_COMPATIBLE or address in _IPV4_TRANSLATED:
-            return False
-        elif address in _NAT64_WELL_KNOWN:
+        elif address in _NAT64_LOCAL:
+            # RFC 6052 /48 layout skips the reserved u octet; local translation gateways may
+            # instead embed in the low 32 bits. Which one applies cannot be known here, so
+            # every non-zero candidate must be a public address.
+            packed = address.packed
+            candidates = [ipaddress.IPv4Address(raw) for raw in (packed[6:8] + packed[9:11], packed[-4:]) if any(raw)]
+            return bool(candidates) and all(item.is_global and not item.is_multicast for item in candidates)
+        elif address in _IPV4_COMPATIBLE or address in _IPV4_TRANSLATED or address in _NAT64_WELL_KNOWN:
             address = ipaddress.IPv4Address(address.packed[-4:])
     return address.is_global and not address.is_multicast
 

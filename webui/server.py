@@ -2176,7 +2176,7 @@ def fetch_video_url(url: str, slot: str, *, shared_cookies: bool) -> dict:
     format_selector = "mp4/best[ext=mp4]/best"
     argv = [binary]
     if not shared_cookies:
-        argv.append("--ignore-config")
+        argv += ["--ignore-config", "--no-plugins", "--no-cache-dir"]
         format_selector = GUEST_VIDEO_FORMAT
     argv += [
         "--no-playlist",
@@ -5681,7 +5681,7 @@ def orchestrator_job_snapshot() -> list[dict]:
     return jobs
 
 
-def start_guarded_voice_job(settings: dict) -> dict:
+def start_guarded_voice_job(settings: dict, *, owner_email: str = "") -> dict:
     persona = (settings.get("persona") or "").strip()
     if not persona:
         raise ValueError("請從電腦聲音庫選擇一個聲音")
@@ -5700,6 +5700,7 @@ def start_guarded_voice_job(settings: dict) -> dict:
         "idempotency_key": f"voice-speak-{int(time.time())}-{secrets.token_hex(8)}",
         "input": {
             "persona": persona,
+            "_output_owner_email": normalize_email(owner_email),
             "chunks": chunks,
             "output_path": str(output),
             "sidecar_path": str(sidecar),
@@ -9627,16 +9628,23 @@ def normalize_output_provenance_receipt(receipt, require_signature: bool = True)
         "contentSha256": str(receipt.get("contentSha256") or "").strip().lower(),
         "issuedAt": issued_at,
     }
+    voice_only = (
+        normalized["featureId"] == "voice-speak"
+        and not any(normalized[field] for field in ("characterId", "characterName", "actionId", "actionLabel", "variantId"))
+        and normalized["visualClass"] == "unknown"
+    )
     if (
         normalized["schema"] != OUTPUT_PROVENANCE_SCHEMA
         or normalized["authority"] != OUTPUT_PROVENANCE_AUTHORITY
         or not prompt_id_hint_valid(normalized["promptId"])
         or not normalized["ownerEmail"]
-        or not normalized["characterId"]
-        or normalized["visualClass"] == "unknown"
-        or not normalized["featureId"]
-        or not normalized["actionId"]
-        or not normalized["variantId"]
+        or (not voice_only and (
+            not normalized["characterId"]
+            or normalized["visualClass"] == "unknown"
+            or not normalized["featureId"]
+            or not normalized["actionId"]
+            or not normalized["variantId"]
+        ))
         or not re.fullmatch(r"[0-9a-f]{64}", normalized["contentSha256"])
         or normalized["issuedAt"] <= 0
     ):
@@ -9739,7 +9747,11 @@ def output_provenance_signature(receipt: dict, key: bytes) -> str:
 
 
 def issue_output_provenance_receipt(path: Path, prompt_id: str, indexed: dict) -> dict | None:
-    projection = indexed_output_provenance(prompt_id, {str(prompt_id): indexed})
+    if indexed.get("jobKind") == "castle.voice_speak_guarded":
+        # Ownership only: a voice receipt must never invent character authority.
+        projection = {"provenance": {"featureId": "voice-speak"}}
+    else:
+        projection = indexed_output_provenance(prompt_id, {str(prompt_id): indexed})
     if not projection:
         return None
     provenance = projection["provenance"]
@@ -9765,6 +9777,11 @@ def issue_output_provenance_receipt(path: Path, prompt_id: str, indexed: dict) -
         return None
     receipt["signature"] = output_provenance_signature(receipt, key)
     return receipt
+
+
+# The orchestrator worker runs inside this process. Hand it the issuer so a task never has to
+# import this module a second time under another name.
+castle_orchestrator.tasks.set_output_provenance_issuer(issue_output_provenance_receipt)
 
 
 def issue_minimax_h3_output_provenance_receipt(
@@ -23114,7 +23131,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if bool(settings.get("qualityGate")):
                 self._compute_dispatch_started = True
-                result = start_guarded_voice_job(settings)
+                result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                 record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voice-speak", action_id, variant_id)
                 return ({**result, **({"variantId": variant_id} if variant_id else {})})
                 return
@@ -23125,7 +23142,7 @@ class Handler(BaseHTTPRequestHandler):
             if engine == "breezy":
                 if bool(settings.get("qualityGate")):
                     self._compute_dispatch_started = True
-                    result = start_guarded_voice_job(settings)
+                    result = start_guarded_voice_job(settings, owner_email=str((submitted_by or {}).get("email") or ""))
                     record_job_attribution(result.get("prompt_id") or result.get("promptId") or result.get("run_id"), submitted_by, character_id, "voxcpm-tts", action_id, variant_id)
                     return (result)
                     return

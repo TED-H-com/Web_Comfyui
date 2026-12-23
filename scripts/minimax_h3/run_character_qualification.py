@@ -35,6 +35,7 @@ for candidate in (str(HERE), str(REPO_ROOT), str(WEBUI_ROOT)):
         sys.path.insert(0, candidate)
 
 import run_native as guarded  # noqa: E402
+from provider_fabric.h3_worker import H3_UPLOAD_KEY_NAME, h3_upload_basename, load_or_create_upload_name_key  # noqa: E402
 import run_provider_graph as provider_graph  # noqa: E402
 from scripts.minimax_h3.artifacts import load_manifest  # noqa: E402
 from scripts.minimax_h3.authorization import (  # noqa: E402
@@ -132,6 +133,7 @@ def _contract_parts(contract_id: str) -> tuple[Any, Any, str, str]:
 def build_contract(
     *, contract_id: str, source_path: str | os.PathLike[str], prompt: str,
     motion: str | None, aspect: str | None, quality: str, seed: int, run_id: str,
+    state_root: str | os.PathLike[str] = STATE_ROOT,
 ) -> tuple[dict[str, Any], Mapping[str, Mapping[str, object]]]:
     contract, variant, feature, slot = _contract_parts(contract_id)
     source, evidence, suffix = _image_evidence(source_path)
@@ -141,7 +143,7 @@ def build_contract(
         raise guarded.RunnerError("option_invalid", "Motion or aspect is invalid for this visual class.")
     if quality != "quality" or guarded.SAFE_RUN_ID.fullmatch(run_id) is None:
         raise guarded.RunnerError("option_invalid", "Qualification quality or run identifier is invalid.")
-    upload = f"castle_h3_{str(evidence['sha256'])[:32]}{suffix}"
+    upload = h3_upload_basename(load_or_create_upload_name_key(Path(state_root).expanduser().absolute() / H3_UPLOAD_KEY_NAME), str(evidence["sha256"]), suffix)
     output_prefix = f"Castle/minimax-h3/{contract.mode}/{run_id}"
     graph = compile_product_prompt(
         feature_id=feature,
@@ -245,6 +247,7 @@ def _worker(spec_path: Path) -> int:
         contract_id=spec["contract_id"], source_path=spec["source_path"],
         prompt=spec["prompt"], motion=spec["motion"], aspect=spec["aspect"],
         quality=spec["quality"], seed=spec["seed"], run_id=spec["run_id"],
+        state_root=spec["state_root"],
     )
     if hashlib.sha256(_canonical(graph)).hexdigest() != spec["graph_sha256"] or graph != spec["graph"]:
         raise guarded.RunnerError("worker_graph_mismatch", "Character qualification graph changed.")
@@ -485,7 +488,7 @@ def run(argv: Sequence[str] | None = None) -> int:
         request, graph = build_contract(
             contract_id=args.contract, source_path=args.source_image, prompt=prompt,
             motion=args.motion, aspect=args.aspect, quality=args.quality, seed=seed,
-            run_id=run_id,
+            run_id=run_id, state_root=args.state_dir,
         )
         summary = sanitized_summary(request, graph, run_id)
         if not args.execute:
