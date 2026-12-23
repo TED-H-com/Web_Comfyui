@@ -70,8 +70,12 @@ def test_project_homepage_and_demo_entry(tmp_path):
     playwright = pytest.importorskip('playwright.sync_api')
     output = tmp_path / 'Web_Comfyui'
     build(ROOT, output)
+    served = []
     class Handler(SimpleHTTPRequestHandler):
         def log_message(self, *args): pass
+        def do_GET(self):
+            served.append(urlsplit(self.path).path)
+            super().do_GET()
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(tmp_path)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}/Web_Comfyui/'
@@ -84,6 +88,7 @@ def test_project_homepage_and_demo_entry(tmp_path):
                     with browser.new_context(viewport={'width': width, 'height': 900}) as context:
                         page = context.new_page(); errors = []; requests = []
                         page.on('pageerror', lambda error, *, errors=errors: errors.append(str(error)))
+                        page.on('console', lambda message, *, errors=errors: errors.append(message.text) if message.type == 'error' else None)
                         page.on('request', lambda request, *, requests=requests: requests.append(request.url))
                         page.goto(base); page.wait_for_selector('h1')
                         assert page.evaluate('innerWidth') == width
@@ -154,5 +159,7 @@ def test_project_homepage_and_demo_entry(tmp_path):
                     page.goto(base + '#/studio/text2img?guide=1')
                     page.wait_for_selector('.app-feature-guide')
                     assert urlsplit(page.url).path == '/Web_Comfyui/demo/'
+        # A page that declares no icon makes the browser ask the host root for one.
+        assert '/favicon.ico' not in served
     finally:
         server.shutdown(); server.server_close()

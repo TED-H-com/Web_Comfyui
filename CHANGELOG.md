@@ -4,6 +4,13 @@ Notable changes to Web_Comfyui are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The guide and demo pages declare a site icon. Browsers no longer request a missing
+  `/favicon.ico` and log a 404 on every page view.
+
 ## [1.0.0] - 2026-12-23
 
 First formal release: a local Web UI for a separately installed ComfyUI, with Traditional Chinese
@@ -101,4 +108,5 @@ WSL2, and end-to-end runs on a real GPU for this exact release.
 - Approving the Colab runner changes every bundle id. Local measurements are kept. RunningHub,
   Comfy Cloud and AutoIP readiness and quote records need to be confirmed again.
 
+[Unreleased]: https://github.com/TED-H-com/Web_Comfyui/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0
