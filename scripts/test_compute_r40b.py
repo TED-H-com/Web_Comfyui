@@ -1,5 +1,5 @@
 """Admission and transport boundaries; real locks, fake provider, no network."""
-import json,time,uuid
+import json,time,uuid,threading
 import pytest
 from review_r38_fixture import rig as rig,session,submit
 from colab_service import BridgeError
@@ -37,6 +37,29 @@ def test_admission_unknown_or_contradiction_counted(rig,field,value):
     r.b.hook=hook;result=submit(r);row=r.j.get(r.owner,result['request_id']);record=states(r.s.root/'state.sqlite3',r.owner)[row['request_id']]
     assert admission_only(row,record)
     row[field]=value;assert not admission_only(row,record)
+
+
+def test_real_bridge_lock_contention_preserves_verified_admission(rig,monkeypatch):
+    from scripts.colab_bridge import account_lock,BridgeError as RemoteError
+    from types import SimpleNamespace
+    from scripts import colab_bridge
+    budget=[0.]
+    monkeypatch.setattr(colab_bridge,'time',SimpleNamespace(monotonic=lambda:budget[0],sleep=lambda seconds:budget.__setitem__(0,budget[0]+seconds)))
+    r=rig;verified(r);locked=threading.Event();release=threading.Event()
+    def hold():
+        with account_lock(r.s.account_dir(r.account)):
+            locked.set();release.wait(30)
+    thread=threading.Thread(target=hold);thread.start();assert locked.wait(10)
+    def hook(op,kw):
+        if op=='account_status':
+            try:
+                with account_lock(r.s.account_dir(r.account)):pass
+            except RemoteError as error:raise BridgeError(error.code) from error
+    r.b.hook=hook
+    try:
+        result=submit(r)
+        assert 5<=budget[0]<5.2 and r.s.job(r.owner,result['request_id'])['phase']=='queued'
+    finally:release.set();thread.join(2)
 
 
 def test_private_diagnostic_never_public(rig):

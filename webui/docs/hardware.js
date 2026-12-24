@@ -16,6 +16,7 @@
     const requirement = data?.features[id], current = profile();
     if (!requirement || !current) return {allowed: false, reason: '尚未提供硬體規劃。', reason_en: 'No hardware planning data is available.'};
     const capacity = Math.max(0, ...(current.cards_gb || []));
+    if (requirement.estimated_vram_gb === null) return {allowed:false, unqualified:true, requirement, reason:requirement.basis, reason_en:requirement.basis_en};
     const allowed = Boolean(current.cloud_simulation || capacity >= requirement.estimated_vram_gb);
     let reason, reason_en;
     if (current.cloud_simulation) {
@@ -56,7 +57,7 @@
       simulationHint.className = 'hardware-simulation-hint';
       host.append(simulationHint);
     }
-    simulationHint.hidden = result.allowed || !result.requirement;
+    simulationHint.hidden = result.allowed || !result.requirement || result.unqualified;
     label(simulationHint,
       '只想看預先準備的成果？在本頁硬體選單選「AutoIP · 雲端示範」，不用註冊或扣點。',
       'Just want to see a prepared result? Choose “AutoIP · cloud demo” in this page’s hardware menu. No signup or credits needed.');
@@ -73,7 +74,7 @@
     label(cloudLink.querySelector('.hardware-cloud-prefix'), '考慮雲端服務（推薦連結）：', 'Consider cloud services (referral):');
     label(cloudLink.querySelector('.hardware-cloud-autoip'), 'AutoIP', 'AutoIP');
     label(cloudLink.querySelector('.hardware-cloud-runninghub'), 'RunningHub', 'RunningHub');
-    cloudLink.hidden = result.allowed;
+    cloudLink.hidden = result.allowed || result.unqualified;
     let details = host.querySelector('details');
     if (!details) {
       details = document.createElement('details'); const summary = document.createElement('summary');
@@ -125,7 +126,7 @@
       let badge = card.querySelector(':scope > .hardware-availability');
       if (!badge) {badge = document.createElement('small');badge.className='hardware-availability';card.append(badge);}
       badge.hidden = result.allowed;
-      label(badge, '估計不足 · 生成停用', 'Below estimate · generation off');
+      label(badge, result.unqualified ? '尚未驗證 · 生成停用' : '估計不足 · 生成停用', result.unqualified ? 'Unverified · generation off' : 'Below estimate · generation off');
     }
     const select = document.getElementById('hardwareSelect');
     if (select) {

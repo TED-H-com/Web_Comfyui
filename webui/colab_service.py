@@ -217,12 +217,13 @@ class Bridge:
 
 
 class ColabService:
-    def __init__(self, root, bridge=None, clock=time.time):
+    def __init__(self, root, bridge=None, clock=time.time, *, monotonic=time.monotonic):
         self.root = Path(root).expanduser()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.root, 0o700)
         self.bridge = bridge or Bridge(os.environ.get("WEB_COMFYUI_COLAB_PYTHON", os.environ.get("CASTLE_COLAB_PYTHON", "")))
         self.clock = clock
+        self.monotonic = monotonic
         self._thread = None
         self._start_lock = threading.Lock()
         self._yield_marker_unreadable_logged = False
@@ -416,9 +417,9 @@ class ColabService:
 
     def admission_account(self,owner,account_id,deadline=None):
         """Two read-only bridge calls share one 8-second deadline. No RPC retry."""
-        deadline=deadline if deadline is not None else time.monotonic()+8
+        deadline=deadline if deadline is not None else self.monotonic()+8
         def remaining():
-            value=deadline-time.monotonic()
+            value=deadline-self.monotonic()
             if value<=0:raise BridgeError('account_busy')
             return value
         try:
@@ -521,11 +522,11 @@ class ColabService:
             return self.public_job(json.loads(existing["state"]))
         if _native is not None:
             require_match([_native['bundle']])
-            self.sessions.require_shipped_for_admission(owner,_native['bundle'])
+            admission_session=self.sessions.require_shipped_for_admission(owner,_native['bundle'])
         else:
             catalog=self.root.parent/'compute-parity/bundles-r29'
             if catalog_expected(catalog):require_match(self.sessions.approved_catalog_bundles())
-        admission_deadline=time.monotonic()+8
+        admission_deadline=self.monotonic()+8
         self.claim_request(owner,job_id)
         if not self.bridge.installed:
             raise BridgeError("not_installed")
@@ -608,8 +609,8 @@ class ColabService:
             for name, raw in raw_files:
                 target = Path(temporary) / Path(name).name
                 private_write(target, raw, root=self.root)
-                if time.monotonic()>=admission_deadline:raise BridgeError("timeout")
-                validate_media(target,timeout=max(.001,admission_deadline-time.monotonic()))
+                if self.monotonic()>=admission_deadline:raise BridgeError("timeout")
+                validate_media(target,timeout=max(.001,admission_deadline-self.monotonic()))
         status,identity = self.admission_account(owner,account_id,admission_deadline)
         subject_key = identity.get("subject_key")
         if not identity.get("bound") or not isinstance(subject_key, str) or len(subject_key) != 64 or any(c not in "0123456789abcdef" for c in subject_key):
@@ -660,7 +661,7 @@ class ColabService:
             private_write(staging / "watchdog.py", watchdog, root=self.root)
             state["watchdog_sha256"] = digest(watchdog)
             with self.db() as db:
-                if _native is not None:self.sessions.begin_admission(db,owner,_native['bundle'])
+                if _native is not None:self.sessions.begin_admission(db,owner,_native['bundle'],sources_checked=True,checked_session=admission_session)
                 else:db.execute("BEGIN IMMEDIATE")
                 duplicate = db.execute("SELECT owner,request_hash,state FROM jobs WHERE id=?", (job_id,)).fetchone()
                 if duplicate:

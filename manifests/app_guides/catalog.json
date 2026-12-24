@@ -529,6 +529,75 @@
           "role": "官方參考模板；表單使用 Python compile_prompt"
         }
       ]
+    },
+    "music-minimax3": {
+      "source": "webui/server.py",
+      "symbol": "minimax_music3_prompt",
+      "source_files": [
+        "webui/music_studio.py"
+      ],
+      "summary": "文字描述與選用歌詞送入 MiniMax-Music3，本機生成音訊；本站尚無此模型的公開實測成品。",
+      "steps": [
+        "確認模型與節點已安裝；本頁只提供來源說明，不啟動任何模型。",
+        "在本機表單填入必要輸入，明確選擇模型後提交一次。",
+        "檢查自己帳號的工作結果與音訊；未完成的工作不顯示成品。"
+      ],
+      "techniques": [
+        "Explicit model selection",
+        "Owner-scoped output history"
+      ],
+      "requirements": [
+        "尚無可公開的此模型執行收據；不顯示替代音訊，也不提供託管平台配方。"
+      ],
+      "model_directories": {
+        "minimax_music3_dit_fp16.safetensors": "diffusion_models",
+        "minimax_music3_text_encoder_pruned_int8_convrot.safetensors": "text_encoders",
+        "minimax_music3_dav.safetensors": "vae"
+      }
+    },
+    "music-yue2": {
+      "source": "webui/server.py",
+      "symbol": "yue2_music_prompt",
+      "source_files": [
+        "webui/music_studio.py"
+      ],
+      "summary": "文字描述與選用歌詞送入 YuE2，本機生成音訊；本站尚無此模型的公開實測成品。",
+      "steps": [
+        "確認模型與節點已安裝；本頁只提供來源說明，不啟動任何模型。",
+        "在本機表單填入必要輸入，明確選擇模型後提交一次。",
+        "檢查自己帳號的工作結果與音訊；未完成的工作不顯示成品。"
+      ],
+      "techniques": [
+        "Explicit model selection",
+        "Owner-scoped output history"
+      ],
+      "requirements": [
+        "尚無可公開的此模型執行收據；不顯示替代音訊，也不提供託管平台配方。"
+      ],
+      "model_directories": {
+        "yue2_3b_int8_convrot.safetensors": "checkpoints"
+      }
+    },
+    "index-tts25": {
+      "source": "webui/server.py",
+      "symbol": "index_tts25_prompt",
+      "source_files": [
+        "webui/index_tts.py"
+      ],
+      "summary": "使用有權使用的參考聲音與文字，在獨立離線環境執行 IndexTTS 2.5；安裝檢查不代表推論已驗證。",
+      "steps": [
+        "確認模型與節點已安裝；本頁只提供來源說明，不啟動任何模型。",
+        "在本機表單填入必要輸入，明確選擇模型後提交一次。",
+        "檢查自己帳號的工作結果與音訊；未完成的工作不顯示成品。"
+      ],
+      "techniques": [
+        "Explicit model selection",
+        "Owner-scoped output history"
+      ],
+      "requirements": [
+        "尚無可公開的此模型執行收據；不顯示替代音訊，也不提供託管平台配方。"
+      ],
+      "model_directories": {}
     }
   }
 }

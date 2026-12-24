@@ -1,7 +1,8 @@
-"""Native graph/form parity and deterministic mapping tests; no runtime imports."""
+"""Form parity and reviewed graph mapping, including the frozen hosted SCAIL baseline."""
 import ast
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -89,13 +90,17 @@ def test_every_template_matches_actual_form_defaults_and_file_arity(template):
 def isolated_builder(name, input_root=None):
     """Run only a reviewed pure builder AST, never import/execute server.py."""
     tree = ast.parse((ROOT / 'webui/server.py').read_text())
-    definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
+    names = {name}
+    if name == 'scail_dance_prompt':
+        names.update({'bounded_motion_video_size', 'motion_video_length', 'finish_motion_graph'})
+    definitions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    assert {node.name for node in definitions} == names
     namespace = {'clamp_int': lambda v, d, low, high: max(low, min(high, int(d if v is None else v))),
                  'clamp_float': lambda v, d, low, high: max(low, min(high, float(d if v is None else v))),
                  'normalize_seed': lambda _v: 73, 'output_prefix': lambda *_a: 'test-output',
                  'ZIMAGE_DEFAULT_PROMPT': 'unused', 'ZIMAGE_DEFAULT_NEGATIVE': C.Z_NEGATIVE,
-                 'WAN_DEFAULT_NEGATIVE': C.WAN_NEGATIVE, 'COMFY_INPUT': input_root}
-    module = ast.fix_missing_locations(ast.Module(body=[definition], type_ignores=[]))
+                 'WAN_DEFAULT_NEGATIVE': C.WAN_NEGATIVE, 'COMFY_INPUT': input_root, 'Path': Path, 'math': math}
+    module = ast.fix_missing_locations(ast.Module(body=definitions, type_ignores=[]))
     exec(compile(module, '<isolated native builder>', 'exec'), namespace)
     return namespace[name]
 
@@ -309,7 +314,15 @@ def test_adapted_video_graph_only_changes_loader_and_prefix(tmp_path, tid, build
     template = TEMPLATES[tid]
     submitted = request(template)
     uploads = {slot: slot + ('.mp4' if slot == 'video' else '.wav' if slot == 'voice' else '.png') for slot in submitted['files']}
-    expected = isolated_builder(builder, tmp_path)(submitted['settings'], uploads)
+    if builder == 'scail_dance_prompt':
+        baseline = json.loads((ROOT / 'tests/fixtures/scail-native-baseline-0836b10.json').read_text())
+        assert baseline['revision'] == '0836b10f783886df7c5193e8d7ba129d5fea6ddb'
+        assert baseline['source'] == 'webui/server.py#scail_dance_prompt'
+        assert baseline['source_sha256'] == '0783dd4922565dd7322a0e99c8fdd5011d8a55ee4480aa9645b37bdbc344d3d2'
+        assert submitted['settings'] == baseline['settings'] and uploads == baseline['uploads']
+        expected = baseline['graph']
+    else:
+        expected = isolated_builder(builder, tmp_path)(submitted['settings'], uploads)
     for node in expected.values():
         if node['class_type'] == 'VHS_LoadVideoPath':
             node['class_type'] = 'VHS_LoadVideo'
@@ -360,3 +373,18 @@ def test_video_loop_preserves_source_fps_and_intentional_no_audio():
     assert graph['3']['inputs']['frame_rate'] == ['2', 5]
     assert graph['3']['inputs']['loop_count'] == 7 and graph['3']['inputs']['pingpong'] is True
     assert 'audio' not in graph['3']['inputs']
+
+
+def test_current_native_motion_limits_are_distinct_from_reviewed_hosted_baseline(tmp_path):
+    baseline = json.loads((ROOT / 'tests/fixtures/scail-native-baseline-0836b10.json').read_text())
+    current = isolated_builder('scail_dance_prompt', tmp_path)(baseline['settings'], baseline['uploads'])
+    expected = copy.deepcopy(baseline['graph'])
+    # Hosted recipes keep their reviewed graph identity. The current local
+    # builder additionally bounds decoding and tracks one person. A missing
+    # source uses its bounded portrait preview; actual media is probed locally.
+    assert expected['15']['inputs']['custom_width'] == expected['15']['inputs']['custom_height'] == 0
+    assert expected['19']['inputs']['max_objects'] == expected['20']['inputs']['max_objects'] == 0
+    expected['15']['inputs'].update(custom_width=432, custom_height=768,
+                                   video=str((tmp_path/'video.mp4').resolve()))
+    expected['19']['inputs']['max_objects'] = expected['20']['inputs']['max_objects'] = 1
+    assert current == expected

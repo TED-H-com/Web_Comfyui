@@ -6,6 +6,12 @@ Notable changes to Web_Comfyui are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- MiniMax-Music3 and YuE2 creation forms and local workflow adapters.
+- Pinned local Qwen text and IndexTTS adapters, with console dispatch disabled until runtime qualification is complete. Installed files alone do not enable inference.
+
+
 ### Fixed
 
 - The guide and demo pages declare a site icon. Browsers no longer request a missing

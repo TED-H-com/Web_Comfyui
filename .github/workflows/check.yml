@@ -1,5 +1,8 @@
 name: Source and privacy checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -61,7 +64,7 @@ jobs:
       - name: Install media validation dependency
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap
       - run: python scripts/check_public_release.py
       - run: python scripts/community_workflows.py validate
       - run: python scripts/build_docs.py && python scripts/check_public_release.py --root .site

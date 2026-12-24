@@ -34,7 +34,7 @@ def edges(graph):return {(x['from'],x['to'],x.get('from_slot'),x.get('to_slot'))
 def test_all_features_have_valid_bilingual_diagrams(registry):
     output=graphs(ROOT,registry)
     assert set(output)=={f['id'] for f in registry['features']}|{'character-create'}
-    assert len(output)==24
+    assert len(output)==27
     for id,g in output.items():
         assert g['kind'] in {'comfyui','process'}
         assert g['source'].startswith('webui/')

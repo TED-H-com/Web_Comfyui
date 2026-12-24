@@ -121,12 +121,13 @@ def test_job_unbound_at_crash_opens_second_session(rig,monkeypatch):
     import compute_parity.private_assets as assets
     s,b,clock,account,state=rig
     allocated(rig)
-    # Snapshot contains no catalog/materials: mock validation only; execute real
-    # admission, session binding, SQL commit and restart code with the original fault.
+    # Use the approved fixture plan, while omitting media/schema dependencies.
+    # Admission, session binding, SQL commit and restart execute the original fault.
     monkeypatch.setattr(schema,'validate_native_manifest',lambda m,*a,**kw:m)
     monkeypatch.setattr(assets,'freeze_private_models',lambda *a:[])
     body={'request_id':uid(),'account_id':account,'gpu':'A100','max_minutes':60,'quote_amount':15,'files':[]}
-    spec={'type':'video','engine':'castle_native_p1','bundle':{'models':[]}}
+    bundle=json.loads((s.root.parent/'compute-parity/bundles-r29/demo.json').read_text())
+    spec={'type':'video','engine':'castle_native_p1','bundle':bundle}
     real_db=s.db
     class DB:
         def __init__(self,db):self.db=db

@@ -95,7 +95,7 @@
     // No fallthrough to native fetch: unknown calls fail closed in memory.
     switch (url.pathname) {
       case '/api/auth/status': return reply({configured: true, authenticated: true, lane: 'local', user: {email: 'documentation@example.invalid', displayName: '說明模式', role: 'admin', operator: true}});
-      case '/api/features': return reply({studios: registry.studios, features: registry.features.map(feature => ({...feature, ready: true, runnable: !['storage', 'gated'].includes(feature.kind), missingModels: [], missingNodes: [], documentationOnly: true}))});
+      case '/api/features': return reply({studios: registry.studios, features: registry.features.map(feature => ({...feature, ready: registry.demos?.[feature.id]?.output?.kind !== 'unavailable', runtimeReason: registry.demos?.[feature.id]?.output?.kind === 'unavailable' ? registry.demos[feature.id].output.reason : '', runnable: !['storage', 'gated'].includes(feature.kind), missingModels: [], missingNodes: [], documentationOnly: true}))});
       case '/api/characters': {
         window.WebComfyCharacterSession?.install?.(registry);
         const listed = window.WebComfyCharacterSession?.listedCharacters?.() || [];

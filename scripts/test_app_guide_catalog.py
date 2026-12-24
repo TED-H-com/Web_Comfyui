@@ -22,10 +22,16 @@ def fixture_root(tmp_path):
 
 def test_actual_forms_and_builder_models():
     result=catalog(ROOT)
-    assert len(result['studios'])==4
-    assert len(result['features'])==len(result['guides'])==23
+    assert {studio['id'] for studio in result['studios']} == {'image', 'video', 'voice', 'text', 'music'}
+    assert len(result['studios']) == 5
+    assert len(result['features']) == len(result['guides']) == 26
+    assert {feature['id'] for feature in result['features']} == {guide['id'] for guide in result['guides']}
     features={f['id']:f for f in result['features']}
     guides={g['id']:g for g in result['guides']}
+    assert {'music-minimax3','music-yue2','index-tts25'} <= features.keys()
+    assert {m['name'] for m in guides['music-minimax3']['models']} == set(features['music-minimax3']['requiredModels'])
+    assert guides['music-yue2']['models'][0]['name'] == 'yue2_3b_int8_convrot.safetensors'
+    assert 'tts/indextts-2.5/gpt.pth' in features['index-tts25']['requiredPaths']
     z=guides['text2img']
     assert z['templates']==[{'path':'webui/server.py#zimage_prompt','role':'實際程式圖建構器；不從社群 JSON 載入'}]
     assert z['builder_symbol']=='zimage_prompt'

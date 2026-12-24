@@ -209,7 +209,8 @@ def test_workspace_recheck_without_inline_submit(language_page):
     assert warning.count()==0
     page.get_by_role('button',name='更新可用狀態',exact=True).click()
     page.wait_for_function('window.rechecked')
-    assert warning.count()==0
+    from playwright.sync_api import expect
+    expect(warning).to_contain_text('TestModel')
     assert not errors
 
 
@@ -344,3 +345,21 @@ def test_media_counters(language_page):
     check_rendered_labels(language_page,{'5 媒體':'5 media items','1,234 媒體':'1,234 media items','0 件素材':'0 items','2,345 件素材':'2,345 items',
         '52 件素材 · 49–52':'52 items · 49–52','2,345 件素材 · 1,009–1,056':'2,345 items · 1,009–1,056',
         '第 1 頁':'Page 1','第 1,234 頁':'Page 1,234'})
+
+
+def test_composed_punctuation_and_spaces(language_page):
+    page,errors=language_page
+    values=page.evaluate("""() => [
+      WebComfyI18n.toEnglish(WebComfyEnglishPhrase`「${'本機'}」`),
+      WebComfyI18n.toEnglish(WebComfyEnglishPhrase` ${'本機'} （${'使用中'}）`)
+    ]""")
+    assert values==['“Local”',' Local (In use)']
+    assert errors==[]
+
+
+def test_preferences_entry_focuses_default_choice(language_page):
+    from playwright.sync_api import expect
+    page,errors=language_page
+    page.evaluate("ComputeSettings.open(null,{api,openSheet,initialSection:'preferences'})")
+    expect(page.get_by_label('新任務預設',exact=True)).to_be_focused()
+    assert errors==[]

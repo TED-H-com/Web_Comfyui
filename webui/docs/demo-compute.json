@@ -691,6 +691,84 @@
           "title": "AI 指令改圖"
         },
         {
+          "id": "music-minimax3",
+          "providers": {
+            "autoip": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "colab": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "comfy_cloud": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            },
+            "local": {
+              "reason": "已接上既有執行流程；模型與節點會在送出前檢查",
+              "status": "implemented"
+            },
+            "runninghub": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            }
+          },
+          "title": "MiniMax-Music3 音樂"
+        },
+        {
+          "id": "music-yue2",
+          "providers": {
+            "autoip": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "colab": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "comfy_cloud": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            },
+            "local": {
+              "reason": "已接上既有執行流程；模型與節點會在送出前檢查",
+              "status": "implemented"
+            },
+            "runninghub": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            }
+          },
+          "title": "YuE2 音樂"
+        },
+        {
+          "id": "index-tts25",
+          "providers": {
+            "autoip": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "colab": {
+              "reason": "尚未提供相容的執行契約",
+              "status": "unsupported"
+            },
+            "comfy_cloud": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            },
+            "local": {
+              "reason": "已接上既有執行流程；模型與節點會在送出前檢查",
+              "status": "implemented"
+            },
+            "runninghub": {
+              "reason": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+              "status": "unsupported"
+            }
+          },
+          "title": "IndexTTS 2.5 語音"
+        },
+        {
           "id": "character-photoshoot",
           "providers": {
             "autoip": {
@@ -3120,6 +3198,197 @@
         },
         {
           "characterOnly": false,
+          "description": "文字描述與歌詞 → 本機音訊",
+          "fields": [
+            {
+              "default": "",
+              "id": "prompt",
+              "label": "音樂描述",
+              "maxLength": 4000,
+              "placeholder": "描述曲風、樂器、情緒與演唱方式",
+              "required": true,
+              "rows": 4,
+              "type": "textarea"
+            },
+            {
+              "default": "",
+              "id": "lyrics",
+              "label": "歌詞（可留空）",
+              "maxLength": 6000,
+              "rows": 5,
+              "type": "textarea"
+            },
+            {
+              "default": 30,
+              "id": "maxDuration",
+              "label": "最長秒數",
+              "max": 120,
+              "min": 1,
+              "step": 1,
+              "type": "number"
+            },
+            {
+              "default": 30,
+              "id": "steps",
+              "label": "步數",
+              "max": 60,
+              "min": 1,
+              "step": 1,
+              "type": "slider"
+            },
+            {
+              "default": 1.7,
+              "id": "cfg",
+              "label": "CFG",
+              "max": 10,
+              "min": 0,
+              "step": 0.1,
+              "type": "slider"
+            },
+            {
+              "default": -1,
+              "id": "seed",
+              "label": "種子（-1 隨機）",
+              "max": 9007199254740991,
+              "min": -1,
+              "step": 1,
+              "type": "number"
+            }
+          ],
+          "id": "music-minimax3",
+          "label": "MiniMax-Music3 音樂",
+          "operatorOnly": false,
+          "output_kind": null,
+          "studio": "music",
+          "uploads": []
+        },
+        {
+          "characterOnly": false,
+          "description": "文字描述與歌詞 → 本機音訊",
+          "fields": [
+            {
+              "default": "",
+              "id": "prompt",
+              "label": "音樂描述",
+              "maxLength": 4000,
+              "placeholder": "描述曲風、樂器、情緒與演唱方式",
+              "required": true,
+              "rows": 4,
+              "type": "textarea"
+            },
+            {
+              "default": "",
+              "id": "lyrics",
+              "label": "歌詞（可留空）",
+              "maxLength": 6000,
+              "rows": 5,
+              "type": "textarea"
+            },
+            {
+              "default": 30,
+              "id": "maxDuration",
+              "label": "最長秒數",
+              "max": 120,
+              "min": 1,
+              "step": 1,
+              "type": "number"
+            },
+            {
+              "default": 32,
+              "id": "steps",
+              "label": "步數",
+              "max": 60,
+              "min": 1,
+              "step": 1,
+              "type": "slider"
+            },
+            {
+              "default": 1.0,
+              "id": "cfg",
+              "label": "CFG",
+              "max": 10,
+              "min": 0,
+              "step": 0.1,
+              "type": "slider"
+            },
+            {
+              "default": -1,
+              "id": "seed",
+              "label": "種子（-1 隨機）",
+              "max": 9007199254740991,
+              "min": -1,
+              "step": 1,
+              "type": "number"
+            }
+          ],
+          "id": "music-yue2",
+          "label": "YuE2 音樂",
+          "operatorOnly": false,
+          "output_kind": null,
+          "studio": "music",
+          "uploads": []
+        },
+        {
+          "characterOnly": false,
+          "description": "參考聲音與多語文字",
+          "fields": [
+            {
+              "default": "",
+              "id": "text",
+              "label": "要生成的文字",
+              "maxLength": 1000,
+              "required": true,
+              "rows": 5,
+              "type": "textarea"
+            },
+            {
+              "default": "ZH",
+              "id": "language",
+              "label": "語言",
+              "options": [
+                {
+                  "label": "中文",
+                  "value": "ZH"
+                },
+                {
+                  "label": "English",
+                  "value": "EN"
+                },
+                {
+                  "label": "日本語",
+                  "value": "JA"
+                },
+                {
+                  "label": "Español",
+                  "value": "ES"
+                },
+                {
+                  "label": "العربية",
+                  "value": "AR"
+                }
+              ],
+              "type": "select"
+            }
+          ],
+          "id": "index-tts25",
+          "label": "IndexTTS 2.5 語音",
+          "operatorOnly": false,
+          "output_kind": null,
+          "studio": "voice",
+          "uploads": [
+            {
+              "accept": "audio/*",
+              "id": "voice",
+              "label": "參考聲音",
+              "media_kinds": [
+                "audio"
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "characterOnly": false,
           "description": "角色原圖 × 場景、穿著與姿勢",
           "fields": [
             {
@@ -4757,7 +5026,277 @@
     },
     "status": 200
   },
+  "POST /api/compute/preview index-tts25": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
   "POST /api/compute/preview lipsync": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview music-minimax3": {
+    "body": {
+      "accounts": [],
+      "autoip_warnings": [],
+      "candidates": [
+        {
+          "active_requests": 0,
+          "auto_eligible": true,
+          "available_slots": null,
+          "currency": "local",
+          "eligible": false,
+          "estimated_cost": 0,
+          "lane": "local",
+          "queue_depth": 0,
+          "reasons": [
+            "local_not_ready"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "compute_units",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "colab",
+          "queue_depth": 0,
+          "reasons": [
+            "login_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "autoip",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "comfy_credits",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "comfy_cloud",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        },
+        {
+          "active_requests": 0,
+          "auto_eligible": false,
+          "available_slots": null,
+          "currency": "runninghub_coins",
+          "eligible": false,
+          "estimated_cost": null,
+          "lane": "runninghub",
+          "queue_depth": 0,
+          "reasons": [
+            "credential_required"
+          ],
+          "warnings": []
+        }
+      ],
+      "execution_started": false,
+      "ok": true,
+      "placement": "local",
+      "recipes": {
+        "autoip": "AutoIP 服務配方",
+        "colab": "PRISM / P-H3（不同於本機原工作流程）",
+        "comfy_cloud": "Comfy Cloud 已部署工作流",
+        "local": "本機既有工作流程",
+        "runninghub": "RunningHub 已發布工作流"
+      },
+      "selected_lane": null
+    },
+    "status": 200
+  },
+  "POST /api/compute/preview music-yue2": {
     "body": {
       "accounts": [],
       "autoip_warnings": [],

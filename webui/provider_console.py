@@ -102,7 +102,10 @@ class ProviderConsole:
     def _legacy_path(self, provider):
         from safe_paths import contained_path
         self._provider(provider)
-        return Path(contained_path(self.root / 'hosted-compute', self.root / 'hosted-compute' / hashlib.sha256(self.owner.encode()).hexdigest() / provider / 'config.json'))
+        try:
+            return Path(contained_path(self.root / 'hosted-compute', self.root / 'hosted-compute' / hashlib.sha256(self.owner.encode()).hexdigest() / provider / 'config.json'))
+        except (OSError, ValueError):
+            fail('connection_unavailable')
 
     def _raw(self, provider, db):
         row = db.execute('SELECT value FROM connections WHERE owner=? AND provider=?', (self.owner, provider)).fetchone()

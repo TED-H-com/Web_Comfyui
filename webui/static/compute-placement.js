@@ -256,6 +256,7 @@
     async function preview(){
       if(!live())return;
       const current=++turn;
+      const refresh=fresh;fresh=false;
       availability={...availability,placement:placement.value,loading:true,eligible:false,error:''};publish();
       if(!pending)notice.textContent='正在確認執行條件…';
       try {
@@ -268,9 +269,17 @@
           preferenceNote.textContent=preferences?ui`個人預設：${placement.value==='auto'?'自動安排':lanes[placement.value]||'尚未選擇'}；本次可更改。`:'未能讀取個人預設，請選擇執行位置。';
           preferenceNote.hidden=false;
         }
-        const refresh=fresh;fresh=false;
         const request=metadata(withPlacementOptions(raw));
-        const data=await api('/api/compute/preview',{method:'POST',body:JSON.stringify({request,placement:placement.value,limits:getLimits(),...(refresh?{refresh:true}:{})})});
+        let data=await api('/api/compute/preview',{method:'POST',body:JSON.stringify({request,placement:placement.value,limits:getLimits(),...(refresh?{refresh:true}:{})})});
+        if(!live()||current!==turn)return;
+        // A stored default may predate a feature's permission boundary. Only
+        // adjust an untouched default, never a user's explicit choice or a retry.
+        if(!placementTouched&&!pending&&!inFlight&&data.candidates?.some(row=>row.lane===placement.value&&row.reasons?.includes('preview_admin_only'))){
+          const order=[...(preferences?.auto_order||[]),'local'];
+          placement.value=order.find(lane=>data.candidates.some(row=>row.lane===lane&&row.eligible===true&&!row.preview))||'';
+          preferenceNote.textContent='此功能不能使用原預設平台；已選擇可用方式，請確認後送出。';
+          if(placement.value)data=await api('/api/compute/preview',{method:'POST',body:JSON.stringify({request,placement:placement.value,limits:getLimits()})});
+        }
         if(live() && current===turn)renderPreview(data);
       } catch(_) {
         if(!live() || current!==turn)return;

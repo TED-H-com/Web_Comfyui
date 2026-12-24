@@ -173,7 +173,7 @@ def test_guarded_voice_refusal_precedes_dispatch(tmp_path, monkeypatch, feature)
     assert not h._compute_dispatch_started
 
 
-def test_only_experimental_creation_reserves_wardrobe_names(tmp_path, monkeypatch):
+def test_all_character_creation_reserves_wardrobe_names(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "wardrobe_aliases", lambda: {"sample": "t01"})
     monkeypatch.setattr(server, "_official_seed_map", lambda: {"official": {}})
     monkeypatch.setattr(server, "CHARACTER_USER_ASSET_ROOT", tmp_path)
@@ -190,8 +190,8 @@ def test_only_experimental_creation_reserves_wardrobe_names(tmp_path, monkeypatc
     h = handler()
     photo = {"dataUrl": "data:image/png;base64,iVBORw0KGgo="}
     h.read_json = lambda *args: {"name": "sample", "gender": "female", "photos": [photo]}
-    assert server.upsert_character({"name": "sample"})["id"] == "sample"
     assert server.upsert_character({"name": "sample"})["id"] == "sample-2"
+    assert server.upsert_character({"name": "sample"})["id"] == "sample-3"
     entries.clear()
     h.api_character_experimental_create()
     assert h.send_json.call_args.args[0]["character"]["id"] == "sample-2"

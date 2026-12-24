@@ -8,12 +8,12 @@ A local Web UI for a separately installed ComfyUI. Manage characters, media, wor
 
 - **Images:** Z-Image and Qwen 2.1 text-to-image, instruction editing, character portraits, angle references and subject-preserving background compositing. Each path needs its documented models and nodes.
 - **Video:** image-to-video, first/last-frame video, dance, face replacement, lip sync, loops and H3 native-audio video forms.
-- **Voice:** local speech generation, voice cloning, presentation narration and a voice library; optional voice runtimes must be installed separately.
-- **Music:** the workflow library indexes music sources such as StarCandyMusic. Source-only entries are references, not bundled executable graphs; model and runtime licenses remain separate.
+- **Voice:** local speech generation, voice cloning, presentation narration and a voice library; the IndexTTS 2.5 adapter remains gated pending inference qualification. Optional voice runtimes must be installed separately.
+- **Music:** explicit MiniMax-Music3 and YuE2 local forms, plus workflow-library sources such as StarCandyMusic. Models and runtimes are installed separately; the three new audio tools have guides but no public recorded demos. See [sources and qualification](docs/audio-model-integration.md).
 - **Characters:** reference photos, character workspaces, portrait composition and user-managed media collections. Creating a character record does not train a model.
 - **Compute placement / hosted lanes:** Local, Google Colab, AutoIP, Comfy Cloud and RunningHub. Availability depends on the feature, recipe, account and backend readiness. Estimates and job journals track submissions; a listed provider does not qualify every workflow.
 - **Workflow library:** 248 entries with 46 downloadable graphs, plus recipes and upstream references. Inspect source revisions, models, nodes, licenses and validation level before use.
-- **Guides:** 23 source-backed tool guides, plus character creation, with node graphs or explicitly labelled service-process diagrams.
+- **Guides:** 26 source-backed tool guides, plus character creation, with node graphs or explicitly labelled service-process diagrams. Guide-only tools clearly disable generation demos.
 
 The [static demo](https://ted-h-com.github.io/Web_Comfyui/demo/) contains 107 prepared cases. It uses the app's forms, a simulated Demo Disk and labelled progress; it never queues generation, reads your local files or calls providers. Recorded runs and prepared interface examples are labelled separately. Prepared media does not verify the displayed workflow. [Provenance](webui/docs/examples/provenance.json) records the actual engine and CPU/GPU device. The hardware selector is a planning estimate, not a benchmark; two GPUs do not pool their VRAM.
 
@@ -107,6 +107,19 @@ The scene-art service remains off by default and requires its separate worker ac
 ## Your configuration and data
 
 Persistent state defaults to `~/.local/share/web-comfyui`, cache to `~/.cache/web-comfyui`, and temporary files to the cache's `tmp` directory on disk. `WEB_COMFYUI_DATA_DIR`, `WEB_COMFYUI_CACHE_DIR` and `WEB_COMFYUI_TMP_DIR` override them. Generated media goes to ComfyUI's configured output directory. Keep `.env`, credentials, databases and personal character/voice/media assets out of Git. The reviewed, hash-pinned public documentation examples are a limited exception, not a runtime-data directory exception.
+
+Optional local runtimes use explicit settings. Leave the commented empty IndexTTS examples in `.env.example` commented unless supplying a real path; an active empty path does not select its default. These settings do not install models, start a runtime or prove inference quality.
+
+| Variable | Purpose and unset/empty behavior |
+| --- | --- |
+| `WEB_COMFYUI_LOCAL_TEXT_URL` | Explicit loopback Ollama HTTP origin, such as `http://127.0.0.1:18134`; unset or empty disables probes and local-text requests. Requires the pinned `qwen3.8:27b-q4_K_M` model on an already-running service. |
+| `WEB_COMFYUI_INDEXTTS_PYTHON` | Absolute executable path for a separate IndexTTS Python environment; unset leaves IndexTTS unavailable. |
+| `WEB_COMFYUI_INDEXTTS_SOURCE_DIR` | Absolute path to the clean source checkout pinned in `webui/index_tts.py`; unset leaves IndexTTS unavailable. |
+| `WEB_COMFYUI_INDEXTTS_MODEL_DIR` | Absolute directory containing the files and receipt pinned by `webui/index_tts_lock.json`; unset uses `~/comfyui/models/tts/indextts-2.5`. Missing or changed files leave the runtime unavailable. |
+| `WEB_COMFYUI_INDEXTTS_WORKER` | Optional absolute worker-script override; unset uses this checkout's `scripts/indextts_worker.py`. Normally leave it unset. |
+| `WEB_COMFYUI_REEL_VOICE_LAB_ROOT` | Optional existing directory containing the Reel voice runtime and `refs.json`; unset or empty follows the configured video source link's parent. It does not resume a schedule by itself. |
+
+IndexTTS runs through the separately installed `comfy_nodes/castle_indextts` node and requires Linux bubblewrap plus its isolated dependencies. Configure the same paths for the ComfyUI process using the corresponding `CASTLE_INDEXTTS_*` names; `run.py` translates public aliases for the UI process, but does not reconfigure an independently running ComfyUI. The internal offline-worker launch marker is set by the parent process, not a user activation option. A ready installation remains distinct from a verified speech-generation run.
 
 For daily use, start ComfyUI and run `.venv/bin/python run.py` from this checkout. Preserve your environment and data when updating; follow the [Git and ZIP upgrade instructions](docs/installation.md#daily-use-and-updates).
 

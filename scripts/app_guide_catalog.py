@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_FILES = (
-    'webui/server.py', 'webui/minimax_h3_native.py',
+    'webui/server.py', 'webui/music_studio.py', 'webui/index_tts.py', 'webui/minimax_h3_native.py',
     'webui/minimax_h3_product.py', 'webui/qwen_image21.py',
     'manifests/app_guides/catalog.json',
     'workflows/minimax_h3/official/video_minimax_h3_t2v.json',
@@ -200,6 +200,10 @@ def registry(root):
     for item in h3.name('H3_FEATURES',{}):
         features.append({**item,'builder':h3_builders[item['id']]})
     features.extend(qwen.call('feature_definitions'))
+    music=StaticSource(source_path(root,'webui/music_studio.py'),functions=('_feature',))
+    voice=StaticSource(source_path(root,'webui/index_tts.py'))
+    features.extend(music.name('FEATURES',{}))
+    features.extend(voice.name('FEATURES',{}))
     server.call('_enrich_features')
     return server.name('STUDIOS',{}),features,server,native
 

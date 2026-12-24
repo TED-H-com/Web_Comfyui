@@ -18,6 +18,7 @@ NON_SECRET_TUNING_ENV = {
     'WEB_COMFYUI_DATA_DIR', 'WEB_COMFYUI_TMP_DIR',
     'PYTEST_DISK_TMP_ROOT',  # developer test runner scratch root (scripts/dev)
     'CPU_SUITE_TIMEOUT_SECONDS',  # developer test runner partition timeout
+    'WEB_COMFYUI_INDEXTTS_OFFLINE_SANDBOX',  # child-only launch marker; bwrap enforces the network namespace
     'CHAMPION', 'COMFYUI_BROWSER_URL', 'COMFYUI_INPUT_DIR',
     'COMFYUI_MODELS_DIR', 'COMFYUI_OUTPUT_DIR', 'COMFYUI_TEMP_DIR',
     'COMFYUI_URL', 'COMFY_HOME', 'FFMPEG_BIN',

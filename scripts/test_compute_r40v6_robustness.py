@@ -1015,7 +1015,7 @@ def test_session_input_paths_proven_before_file_access(tmp_path, monkeypatch, ru
 
 
 def test_binding_rechecks_catalog_after_close_race(tmp_path, monkeypatch):
-    svc, _clock, owner, account = service(tmp_path, empty_catalog=True)
+    svc, _clock, owner, account = service(tmp_path)
     patch_native_manifest(monkeypatch)
     monkeypatch.setattr(private_assets, 'freeze_private_models', lambda *a, **kw: [])
     state = svc.sessions.new_state(owner, account, SUBJECT, svc.sessions.settings(owner))
@@ -1023,7 +1023,8 @@ def test_binding_rechecks_catalog_after_close_race(tmp_path, monkeypatch):
     admission = svc.admission_account
     def close_between_checks(*args, **kwargs):
         svc.sessions.save(state['id'], phase='closed', released=True)
-        (tmp_path / 'compute-parity/bundles-r29').rmdir()
+        import shutil
+        shutil.rmtree(tmp_path / 'compute-parity/bundles-r29')
         return admission(*args, **kwargs)
     monkeypatch.setattr(svc, 'admission_account', close_between_checks)
     checks = []

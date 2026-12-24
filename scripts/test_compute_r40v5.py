@@ -107,24 +107,28 @@ def test_busy_expired_lease_closes(rig):
  r=rig;st=session(r);r.t[0]+=300;r.s.sessions.operation(st,'heartbeat');r.s.sessions.record_fault(st,BridgeError('account_busy'))
  assert r.s.sessions.get(st['id'])['phase']=='closing'
 
-def test_real_bridge_lock_busy_admission_fallback(rig):
- import threading,time
+def test_real_bridge_lock_busy_admission_fallback(rig, monkeypatch):
+ import threading
+ from types import SimpleNamespace
+ from scripts import colab_bridge
  from scripts.colab_bridge import account_lock
+ budget=[0.]
+ monkeypatch.setattr(colab_bridge, "time", SimpleNamespace(monotonic=lambda:budget[0], sleep=lambda seconds:budget.__setitem__(0,budget[0]+seconds)))
  r=rig;st=snapshot(r,session(r));status(r);r.s.sessions.observe(st)
  locked=threading.Event();done=threading.Event();path=r.s.account_dir(r.account)
  def holder():
-  with account_lock(path):locked.set();time.sleep(9)
- t=threading.Thread(target=holder);t.start();assert locked.wait(3)
+  with account_lock(path):locked.set();done.wait(30)
+ t=threading.Thread(target=holder);t.start();assert locked.wait(10)
  from scripts.colab_bridge import BridgeError as RemoteError
  def bridge(op,account,**kw):
   try:
    with account_lock(account):raise AssertionError('provider must not be reached')
   except RemoteError as e:raise BridgeError(e.code)
- bridge.installed=True;r.s.bridge=bridge;before=time.monotonic()
+ bridge.installed=True;r.s.bridge=bridge
  try:
-  result=submit(r);elapsed=time.monotonic()-before
-  assert elapsed<8 and r.s.job(r.owner,result['request_id'])['phase']=='queued'
- finally:done.set();t.join()
+  result=submit(r)
+  assert 5<=budget[0]<5.2 and r.s.job(r.owner,result['request_id'])['phase']=='queued'
+ finally:done.set();t.join(5)
 
 
 @pytest.mark.parametrize('stage',['observe','heartbeat','upload','bootstrap_probe','job_probe'])

@@ -1510,7 +1510,7 @@ function renderAccountMenuContent({ managementOnly = false, opener } = {}) {
     wrap.appendChild(shellMenuButton("工作流監控", () => navigate({ view: "orchestrator" })));
     wrap.appendChild(h("a", { class: "shell-menu-row", href: "/admin", text: "管理中心" }));
     wrap.appendChild(shellMenuButton("使用者管理", () => navigate({ view: "admin-users" })));
-    if (window.WebComfyColab) wrap.appendChild(shellMenuButton("Google Colab 帳號", () => openColabAccounts(window.matchMedia("(max-width: 767px)").matches ? $("moreMenuBtn") : $("managementMenuBtn"))));
+    if (window.WebComfyColab) wrap.appendChild(shellMenuButton("Google Colab 帳號", () => openColabAccounts(opener)));
   }
   if (!managementOnly) {
     wrap.appendChild(h("hr", { class: "shell-menu-divider" }));
@@ -8649,7 +8649,7 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
     const reason = missing ? computePhrase`請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
       : missingTheme ? "請先選擇角色造型" : missingScene ? "請先選擇動漫場景" : !customReady ? "請完成必要輸入" : "";
     btn.disabled = !placement.eligible || Boolean(reason);
-    btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? (target.kind === "audio" ? "生成語音" : "開始生成") : "請選擇可用的執行方式");
+    btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? ({dance: "依影片動作生成", "video-replace": "開始替換人物"}[target.id] || (target.studio === "music" ? "生成音樂" : target.kind === "audio" ? "生成語音" : "開始生成")) : "請選擇可用的執行方式");
   };
   form.computeSync = sync;
   let prerequisiteTurn = 0;
@@ -8668,6 +8668,7 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
         const submit = form.querySelector('button[type="submit"]');
         if (previous) previous.replaceWith(renderMissing(latest));
         else if (submit) submit.before(renderMissing(latest));
+        else form.appendChild(renderMissing(latest));
       }
       form.getBoundingClientRect();
       for (const [node, top, left] of scroll) { node.scrollTop = top; node.scrollLeft = left; }
@@ -10498,6 +10499,7 @@ function renderMissing(feature) {
       h("span", { dataset: { i18nIgnore: "" }, text: missingNodes.join("、") }),
     ]));
   }
+  if (!box.childElementCount) box.appendChild(h("div", {text: reason || "工具目前尚未就緒"}));
   return box;
 }
 
@@ -10627,6 +10629,17 @@ function renderTextForm(feature, capability = null) {
     sisterField,
   ]);
 
+  const localProvider = (feature.textProviders || []).find(provider => provider.id === "ollama");
+  const providerSel = localProvider && !exactRolePost ? h("select", {"aria-label": "文字執行方式"}, [
+    h("option", {value: "auto", text: "沿用既有文字服務"}),
+    h("option", {value: localProvider.id, text: localProvider.label, disabled: localProvider.ready !== true}),
+  ]) : null;
+  if (providerSel) {
+    providerSel.value = "auto";
+    shared.appendChild(labeledField("文字執行方式", providerSel));
+    if (localProvider.ready !== true && localProvider.reason) shared.appendChild(renderHint(localProvider.reason));
+  }
+
   function setMode(next) {
     mode = next;
     quickBtn.classList.toggle("active", next === "quick");
@@ -10645,6 +10658,7 @@ function renderTextForm(feature, capability = null) {
     length: lengthSel.value,
     platform: platformSel.value,
     sister: sisterSel.value,
+    ...(providerSel ? {provider: providerSel.value} : {}),
   });
 
   const form = h("form", { class: "gen-form", onsubmit: (e) => onGeneratePost(e, feature, collect) });

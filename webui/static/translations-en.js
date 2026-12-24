@@ -2,6 +2,57 @@
 (() => {
   'use strict';
   const pairs = `
+依影片動作生成|Generate with reference motion
+這個工作流尚未完成可公開的實測，暫不展示成品。流程與模型說明仍可查看。|This workflow has no publishable recorded run yet. No result is shown; its workflow and model guide remain available.
+本機文字服務尚未完成執行驗證|Local text runtime verification is incomplete
+IndexTTS 2.5 語音|IndexTTS 2.5 speech
+參考聲音|Reference audio
+參考聲音與多語文字|Reference audio and multilingual text
+IndexTTS 獨立執行環境尚未就緒|The isolated IndexTTS runtime is not ready
+使用你有權使用的參考聲音，建議 3–20 秒清楚的人聲。每次獨立載入模型，完成後釋放 GPU。|Use reference audio you are authorized to use, preferably 3–20 seconds of clear speech. The model loads for each request and releases the GPU when finished.
+MiniMax-Music3 音樂|MiniMax-Music3 music
+YuE2 音樂|YuE2 music
+文字描述與歌詞 → 本機音訊|Description and lyrics → local audio
+MiniMax-Music3 · YuE2 · 音訊成果|MiniMax-Music3 · YuE2 · Audio results
+留空歌詞可製作純音樂。秒數是上限，模型可能提前結束；完成後可在工作紀錄查看與下載音訊。|Leave lyrics empty for instrumental music. Duration is an upper limit; the model may end earlier. View and download completed audio from job history.
+音樂描述|Music description
+描述曲風、樂器、情緒與演唱方式|Describe the genre, instruments, mood and vocal style
+歌詞（可留空）|Lyrics (optional)
+最長秒數|Maximum seconds
+本機文字服務不接受重新導向|The local text service does not accept redirects
+文字服務必須使用 loopback HTTP 位址|The text service requires a loopback HTTP address
+文字服務位址無效|Invalid text-service address
+本機文字服務回應超過上限|The local text-service response exceeds the limit
+本機文字服務尚未就緒|The local text service is not ready
+本機文字服務暫時無法連線|The local text service cannot be reached temporarily
+本機文字服務回應格式無效|Invalid local text-service response format
+本機文字服務回應失敗|The local text service returned a failure
+本機文字服務模型清單無效|Invalid local text-service model list
+Qwen3.8 27B 尚未安裝|Qwen3.8 27B is not installed
+Qwen3.8 27B 版本與核准記錄不符|Qwen3.8 27B does not match the approved revision
+無法確認 GPU 佇列狀態|The GPU queue state cannot be verified
+GPU 正在處理其他工作，請稍後再試|The GPU is processing another job. Try again later
+無法確認 GPU 可用容量|Available GPU capacity cannot be verified
+GPU 可用容量不足，請稍後再試|Insufficient available GPU capacity. Try again later
+文字內容格式無效|Invalid text input format
+文字內容超過本機模型上限|Text input exceeds the local model limit
+GPU 佇列鎖定尚未就緒或有工作執行中|The GPU queue lock is unavailable or another job is running
+本機文字生成未完整完成，未改用其他模型|Local text generation did not finish; no other model was used
+本機文字生成結果無效或超過上限|Local text output is invalid or exceeds the limit
+音樂生成服務暫時無法連線|The music generation service cannot be reached temporarily
+不支援的辨識引擎|Unsupported transcription engine
+此引擎只提供轉錄文字，沒有逐字時間；無法自動建立字幕或裁切。|This engine provides transcript text without word timestamps. It cannot create timed captions or trim media automatically.
+音訊已加入剪輯素材庫；開啟作品後可設為配樂或加入音效。|The audio is now in the editing library. Open a project to use it as a soundtrack or sound effect.
+接續剪輯|Continue editing
+生成音樂|Generate music
+音樂工作室|Music studio
+文字執行方式|Text execution method
+沿用既有文字服務|Use the existing text service
+Qwen3.8 27B（本機）|Qwen3.8 27B (local)
+轉錄引擎|Transcription engine
+轉錄音訊|Transcribe audio
+此引擎提供文字，未提供逐字時間；不會自動產生字幕或裁切|This engine provides text without word timestamps. It will not create captions or trim media automatically.
+此引擎未提供逐字時間，無法依台詞自動安排畫面。|This engine provides no word timestamps, so it cannot arrange shots from narration.
 Colab 執行器與已核准的校準套件版本不符，尚未配置 GPU，也不會扣 CU。請通知管理員核准新版執行器。|The Colab runner does not match the approved calibration bundle. No GPU was allocated and no compute units were charged. Ask the administrator to approve the new runner.
 Colab 執行器尚未經管理員核准，暫不可用（不會配置 GPU）|The Colab runner has not been approved by the administrator yet (no GPU will be allocated)
 角色|Characters
@@ -892,6 +943,8 @@ Preview / 試演模式|Preview mode
 試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。|Preview mode: the Colab voice lane has not passed qualification yet. Admin only.
 試演模式僅限管理員使用|Preview mode is available to admins only
 動作參考|Motion reference
+開始替換人物|Replace the person
+此功能不能使用原預設平台；已選擇可用方式，請確認後送出。|The saved default is unavailable for this feature. Review the available selection before submitting.
 AutoIP 比例|AutoIP aspect ratio
 AutoIP 秒數|AutoIP seconds
 AutoIP 解析度|AutoIP resolution
@@ -904,6 +957,7 @@ Local wall；測量時間：|Local wall time; measured at:\x20
 /|/
 ：|:\x20
 。|.
+「|“
 （| (
 ）|)
 · Preview / 試演模式|· Preview mode
@@ -1670,7 +1724,9 @@ SCAIL 原權重；影片 loader 改上傳型，須先收藏模型|Original SCAIL
   const fragments = new Map([['來源',' source'],['檔案',' file'],['成果類型',' output type']]);
   const fragment = part => {
     const core=part.trim();
-    return part.replace(core,fragments.get(core)??composed.get(core)??core);
+    if(!core)return part;
+    const translated=fragments.get(core)??composed.get(core)??core;
+    return part.replace(core,/^\s/.test(part)&&/^\s/.test(translated)?translated.trimStart():translated);
   };
   const english = value => {
     const text=String(value??'');

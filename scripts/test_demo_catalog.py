@@ -24,7 +24,7 @@ def app():
 def test_every_real_feature_and_character_creation_has_bilingual_content(app):
     examples = demos(app)
     assert set(examples) == {row['id'] for row in app['features']} | {'character-create'}
-    assert len(examples) == 24
+    assert len(examples) == 27
     guides = {row['id']: row for row in app['guides']}
     for identifier, example in examples.items():
         assert identifier == example['id']
@@ -60,6 +60,11 @@ def test_recorded_outputs_need_evidence_and_prepared_examples_are_distinct(app):
             assert example['inputs'][0]['slot'] == 'photos'
             assert example['inputs'][0]['src'].removeprefix('./assets/examples/') in ledger
             assert 'nothing is saved' in example['note_en']
+            continue
+        if identifier in {'music-minimax3','music-yue2','index-tts25'}:
+            assert output['kind'] == 'unavailable' and output['images'] == []
+            assert example['evidence'] == {'kind':'not-recorded'}
+            assert output['reason'] and output['reason_en'] and not output.get('audio')
             continue
         assert output['kind'] != 'unavailable', identifier
         if example.get('evidence', {}).get('kind') == 'prepared-example':

@@ -332,7 +332,7 @@ def _make_valid_final_set(base_app_guide: dict):
             for mid in mids
         ]
 
-    covered = {'image-blend', 'lipsync'}
+    covered = {'image-blend', 'lipsync'} | demo_catalog.UNRECORDED_FEATURES
     for key in base_app_guide['demos']:
         if key in covered:
             continue
@@ -444,6 +444,27 @@ def test_placeholder_demo_set_passes_structural_validation():
     data['status'] = 'placeholder'
     assert demo_set.validate_demo_set(data, **ctx) == []
     assert demo_set.validate_demo_set(data, **dict(ctx, app_guide=None)) == []
+
+
+def test_reviewed_guide_only_entries_require_unavailable_evidence_and_no_result():
+    ctx = _real_inputs()
+    data = demo_set.load_demo_set(ROOT)
+    expected = {'music-minimax3', 'music-yue2', 'index-tts25'}
+    assert demo_catalog.UNRECORDED_FEATURES == expected
+    assert not expected & {case['feature_id'] for case in data['cases']}
+    assert demo_set.validate_demo_set(data, **ctx) == []
+    for identifier in expected:
+        for mutation in ('reason', 'media', 'evidence'):
+            changed = copy.deepcopy(ctx)
+            demo = changed['app_guide']['demos'][identifier]
+            if mutation == 'reason':
+                demo['output']['reason_en'] = ''
+            elif mutation == 'media':
+                demo['output']['audio'] = {'src': './unrelated.wav'}
+            else:
+                demo['evidence'] = {'kind': 'prepared-example'}
+            assert demo_set.validate_demo_set(data, **changed) == [
+                f'final status missing displayed case for demo {identifier!r}']
 
 
 def test_old_set_removal_counts():

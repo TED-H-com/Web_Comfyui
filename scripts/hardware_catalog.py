@@ -48,6 +48,10 @@ COMMUNITY_MEASUREMENTS = {
 }
 
 ESTIMATES = {
+    'music-minimax3': (None, '尚未建立此模型的公開硬體規劃與實測，僅提供流程說明。', 'No public hardware plan or recorded run is available for this model; only its workflow guide is provided.'),
+    'music-yue2': (None, '尚未建立此模型的公開硬體規劃與實測，僅提供流程說明。', 'No public hardware plan or recorded run is available for this model; only its workflow guide is provided.'),
+    'index-tts25': (None, '尚未建立此模型的公開硬體規劃與實測，僅提供流程說明。', 'No public hardware plan or recorded run is available for this model; only its workflow guide is provided.'),
+
     'text2img': (24, 'Z-Image BF16 與 Qwen 4B 編碼器；預設大圖需留採樣／解碼空間。', 'Z-Image BF16 plus the Qwen 4B encoder; the large default image needs sampling and decoding headroom.'),
     'img2img': (24, 'Flux Kontext FP8、T5 編碼器及原圖 latent；預留編輯採樣空間。', 'Flux Kontext FP8, T5 and an input-image latent; allow headroom for editing and sampling.'),
     'anime-scene-card': (0, '已核准圖片的 alpha 合成，沒有擴散 checkpoint；仍需 ComfyUI 與素材。', 'Alpha compositing of approved images has no diffusion checkpoint; ComfyUI and assets are still required.'),
@@ -126,6 +130,6 @@ def can_use(data, feature_id, profile_id):
     """Demo availability only; never grants native/provider execution permission."""
     profile = next((p for p in data['profiles'] if p['id'] == profile_id), None)
     feature = data['features'].get(feature_id)
-    if not profile or not feature:
+    if not profile or not feature or feature['estimated_vram_gb'] is None:
         return False
     return bool(profile.get('cloud_simulation') or max(profile['cards_gb'], default=0) >= feature['estimated_vram_gb'])

@@ -182,6 +182,8 @@ ASSERT = r'''(async () => {
   const search=document.querySelector('[aria-label="搜尋工作流"]');search.value='no-such-workflow-xyz';search.dispatchEvent(new Event('input'));
   assert(document.querySelectorAll('.workflow-card').length===0,'empty search');search.value='';search.dispatchEvent(new Event('input'));
   const features=(await(await fetch('/api/features')).json()).features;
+  const guideOnly=new Set(['music-minimax3','music-yue2','index-tts25']);
+  assert(features.length===26 && features.filter(entry=>!entry.ready).length===guideOnly.size,'source catalog and unavailable readiness');
   const originalMatchMedia=window.matchMedia;
   window.matchMedia=query=>query.includes('prefers-reduced-motion')?{matches:true,addEventListener(){},removeEventListener(){}}:originalMatchMedia(query);
   for(const entry of features) {
@@ -205,10 +207,19 @@ ASSERT = r'''(async () => {
       continue;
     }
     assert(form.querySelector('.app-demo').hidden&&!form.querySelector('.demo-output img,.demo-output video'),'every tool waits for Generate '+entry.id);
-    const generate=form.querySelector('.generate-btn,button[type=submit]');assert(generate&&!generate.disabled,'demo action ready '+entry.id);
+    const generate=form.querySelector('.generate-btn,button[type=submit]');
+    const example=WebComfyTour.demoFor(entry.id);
+    if(guideOnly.has(entry.id)) {
+      assert(entry.ready===false && entry.runtimeReason && example.output.kind==='unavailable' && example.evidence.kind==='not-recorded','explicit guide-only status '+entry.id);
+      assert(generate?.disabled && !WebComfyHardware.canUse(entry.id),'unrecorded generation disabled '+entry.id);
+      assert(await WebComfyTour.start(form)===false,'direct unrecorded demo blocked '+entry.id);
+      assert(!form.querySelector('.demo-output img,.demo-output video,.demo-output audio'),'no substitute media '+entry.id);
+      assert(form.querySelector('.hardware-reason').textContent.includes('尚未建立'),'visible unavailable hardware reason '+entry.id);
+      continue;
+    }
+    assert(generate&&!generate.disabled,'demo action ready '+entry.id);
     generate.click();await until(()=>form.querySelector('.app-demo')?.dataset.state==='complete');
     assert(!form.querySelector('.demo-output').hidden,'all options produce a prepared result '+entry.id);
-    const example=WebComfyTour.demoFor(entry.id);
     if(entry.id==='image-blend') {
       const blend=form.querySelector('.demo-comparison');
       assert(blend?.querySelectorAll('img').length===2,'subject blend shows original and composite');
@@ -260,7 +271,7 @@ ASSERT = r'''(async () => {
   await chooseHardware('vram-24');assert(WebComfyHardware.canUse('text2img')&&!WebComfyHardware.canUse('dance'),'24 GB planning threshold');
   assert(hardwareForm.querySelector('.hardware-cloud-option').hidden,'hardware referrals hidden when allowed');
   await chooseHardware('dual-24');assert(!WebComfyHardware.canUse('dance'),'dual GPUs do not pool VRAM');
-  await chooseHardware('autoip');assert(features.every(entry=>WebComfyHardware.canUse(entry.id)),'AutoIP opens every demonstration');
+  await chooseHardware('autoip');assert(features.every(entry=>WebComfyHardware.canUse(entry.id)===!guideOnly.has(entry.id)),'AutoIP preserves guide-only limits');
   assert(!hardwareForm.querySelector('.generate-btn').disabled&&hardwarePrompt.value==='Preserve this hardware-switch input','mode switch restores action and preserves inputs');
   await chooseHardware('vram-32');
   const blocked=await fetch('/api/generate',{method:'POST',body:'PRIVATE_TEST_INPUT'});assert(blocked.status===405,'writes blocked in memory');

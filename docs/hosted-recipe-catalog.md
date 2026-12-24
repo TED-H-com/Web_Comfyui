@@ -65,6 +65,10 @@ Comfy v2 的 `core/ASSET` 參考放在原本檔名的位置；RunningHub 的 `fi
 
 Wav2Lip 的內部 checkpoint 與人臉偵測依賴沒有在本專案 registry 中固定版本；它們必須由遠端部署者明確安裝及驗證。此配方接受已授權解析的 `voice` 素材，包含直接上傳，以及 WebUI 先核對擁有者後從聲音庫解析的音檔。WebUI 會移除僅供本機使用的 `voiceId`，不將聲音庫識別碼送往遠端；直接呼叫配方而仍帶非空 `voiceId` 時會拒絕。SCAIL 的 Replace 分段分支及非 81 幀 context 尚未納入，不會自動切換成 Animate。
 
+Hosted SCAIL 保留公開版本 `0836b10f783886df7c5193e8d7ba129d5fea6ddb` 已審核的圖，不會隨本機預設值變動。中立測試資料 `tests/fixtures/scail-native-baseline-0836b10.json` 記錄來源版本、函式 SHA-256 與合成輸入；回歸測試只允許上傳 loader／路徑與輸出前綴的轉換。新版本機 builder 另有解碼尺寸上限與 SAM3 `max_objects=1`，與 hosted 的原始解碼尺寸及 `max_objects=0` 刻意不同。這是固定配方契約的驗證，不宣稱與目前本機執行圖相同，也不建立新的供應商執行資格。
+
+The hosted SCAIL recipe retains the reviewed graph from public revision `0836b10f783886df7c5193e8d7ba129d5fea6ddb`. Its neutral fixture records source provenance and synthetic inputs, and tests allow only the upload-loader/path and output-prefix adaptation. Current native generation additionally bounds decoded dimensions and sets SAM3 `max_objects=1`; the hosted graph retains its original decode dimensions and `max_objects=0`. These contract checks do not establish parity with the current native runtime or new provider execution qualification.
+
 ## 來源、依賴與未提供功能
 
 本目錄的原生建構器來源基準為 `01850c166af1356e2d13348a6bdfb628eeedc0ab`。Z-Image、Kontext、Wan 與三份影片改編的圖有測試對照選定的純函式 AST；測試不匯入 HTTP server，不執行其初始化或讀取使用者資料。Qwen、H3 圖則直接呼叫無副作用的 [Qwen 編譯器](../webui/qwen_image21.py)、[H3 原生建構器](../webui/minimax_h3_native.py)，提示詞再使用 [H3 產品契約](../webui/minimax_h3_product.py)。各範本回傳來源檔案、模型名、節點名及圖 SHA-256。

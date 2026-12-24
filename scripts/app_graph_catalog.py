@@ -299,6 +299,9 @@ def process(source,symbol,rows,edges,notes=(),required=()):
 
 def process_graphs(server,js):
     out={}
+    out['music-minimax3']=process(server,'minimax_music3_prompt',[('input', 'input', '選擇模型與輸入'), ('validate', 'validation', '檢查本機依賴與輸入'), ('model', 'music-minimax3', '明確選用的模型'), ('output', 'SaveAudio', '儲存帳號音訊成果')],[('input','validate'),('validate','model'),('model','output')])
+    out['music-yue2']=process(server,'yue2_music_prompt',[('input', 'input', '選擇模型與輸入'), ('validate', 'validation', '檢查本機依賴與輸入'), ('model', 'music-yue2', '明確選用的模型'), ('output', 'SaveAudio', '儲存帳號音訊成果')],[('input','validate'),('validate','model'),('model','output')])
+    out['index-tts25']=process(server,'index_tts25_prompt',[('input', 'input', '選擇模型與輸入'), ('validate', 'validation', '檢查本機依賴與輸入'), ('model', 'index-tts25', '明確選用的模型'), ('output', 'SaveAudio', '儲存帳號音訊成果')],[('input','validate'),('validate','model'),('model','output')])
     out['voice-speak']=process(server,'voice_speak_prompt',[
         ('input','input','文字與已設定的聲音'),('route','branch','角色聲音或聲音庫克隆'),
         ('persona','CastleBreezyVoiceTTS','角色聲音分段生成'),('clone','voice_clone_prompt','聲音庫 F5 / BreezyVoice 克隆'),
@@ -405,6 +408,9 @@ ENGLISH_NOTES = {
  '此入口的生成 API 目前停用，圖表不代表可執行。': 'Generation is disabled for this entry point. The diagram does not mean it can be run.',
 }
 PROCESS_TITLES_EN = {
+ 'music-minimax3': ['Select the model and inputs','Check local dependencies and inputs','Explicitly selected model','Save account-owned audio'],
+ 'music-yue2': ['Select the model and inputs','Check local dependencies and inputs','Explicitly selected model','Save account-owned audio'],
+ 'index-tts25': ['Select the model and inputs','Check local dependencies and inputs','Explicitly selected model','Save account-owned audio'],
  'voice-speak': ['Text and configured voice','Choose character voice or library cloning','Generate character speech in chunks','F5 / BreezyVoice library cloning','Concatenate and save audio'],
  'voice-clone': ['Reference audio and transcript','Split the target speech text','F5 language-model branch','Taiwanese Mandarin service branch','Concatenate chunks and save'],
  'voxcpm-tts': ['Text, mode and local profile','Create a locally queued job','Run the voice worker','Return audio or a job error'],
