@@ -5,6 +5,7 @@ import json
 from functools import lru_cache
 import hashlib
 import os
+from typing import TYPE_CHECKING
 from pathlib import Path
 import re
 import shutil
@@ -168,6 +169,13 @@ def verify_source(root: Path) -> None:
         raise ValueError("IndexTTS 原始碼版本與核准記錄不符") from error
 
 
+def binding(config: dict[str, Path]) -> dict:
+    interpreter = config["python"].stat()
+    return {**{k: str(v.absolute()) for k, v in config.items() if k != "worker"}, "worker": hashlib.sha256(config["worker"].read_bytes()).hexdigest(),
+            "python_id": [interpreter.st_dev, interpreter.st_ino, interpreter.st_mtime_ns],
+            "revision": MODEL_COMMIT}
+
+
 def runtime_readiness() -> dict:
     """Installation checks are not evidence of a successful speech execution."""
     config = runtime()
@@ -180,6 +188,13 @@ def runtime_readiness() -> dict:
     except (OSError, ValueError):
         return {"ready": False, "installation_ready": False, "qualified": False,
                 "reason": "runtime_unavailable"}
+    if TYPE_CHECKING or __package__:
+        from .runtime_evidence import verified
+    else:
+        from runtime_evidence import verified
+    if verified("index-tts25", binding(config)):
+        return {"ready": True, "installation_ready": True, "qualified": True,
+                "reason": "", "model": "IndexTTS-2.5", "revision": MODEL_COMMIT}
     return {"ready": True, "installation_ready": True, "qualified": False,
             "reason": "", "qualification_reason": "inference_not_verified",
             "model": "IndexTTS-2.5", "revision": MODEL_COMMIT}

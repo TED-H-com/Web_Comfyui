@@ -99,6 +99,14 @@ def _require_model(base_url: str) -> None:
         raise LocalTextError("model_pin_mismatch", "Qwen3.8 27B 版本與核准記錄不符")
 
 
+def binding(base_url: str) -> dict:
+    _require_model(base_url)
+    version = _request(base_url, "/api/version").get("version")
+    if not isinstance(version, str) or not version.strip() or len(version) > 80:
+        raise LocalTextError("missing_version", "無法核對本機模型版本")
+    return {"endpoint": _origin(base_url), "model": MODEL_TAG, "digest": MODEL_DIGEST, "version": version}
+
+
 def readiness(base_url: str = DEFAULT_URL) -> dict:
     """Report installation separately from the still-pending inference qualification."""
     try:
@@ -106,6 +114,16 @@ def readiness(base_url: str = DEFAULT_URL) -> dict:
     except LocalTextError as error:
         return {"ready": False, "installation_ready": False, "qualified": False,
                 "reason": error.code, "message": str(error), "model": MODEL_TAG}
+    if TYPE_CHECKING or __package__:
+        from .runtime_evidence import location, verified
+    else:
+        from runtime_evidence import location, verified
+    try:
+        if location("ollama").is_file() and verified("ollama", binding(base_url)):
+            return {"ready": True, "installation_ready": True, "qualified": True,
+                    "reason": "", "model": MODEL_TAG, "digest": MODEL_DIGEST}
+    except (LocalTextError, OSError):
+        pass
     return {"ready": True, "installation_ready": True, "qualified": False,
             "reason": "", "qualification_reason": "inference_not_verified",
             "model": MODEL_TAG, "digest": MODEL_DIGEST}
