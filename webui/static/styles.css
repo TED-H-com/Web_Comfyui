@@ -4490,3 +4490,19 @@ body:not([data-view="studio"]) .workspace {
   .dance-template-card:hover { transform: none; }
   .dance-template-skeleton { animation: none; }
 }
+
+/* The editor shares the console's panels, button treatments and type scale. */
+.local-edit { display:block; padding:clamp(12px,2vw,28px); color:var(--ink); min-width:0; overflow-wrap:anywhere; }
+.local-edit .edit-columns { display:grid; gap:16px; grid-template-columns:minmax(0,3fr) minmax(0,4fr) minmax(0,3fr); margin-top:16px; align-items:start; }
+.local-edit section { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; }
+.local-edit h3 { margin:0 0 14px; font-size:16px; }
+.local-edit article { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-block:14px; margin-top:10px; border-top:1px solid var(--line); }
+.local-edit strong, .local-edit textarea, .local-edit article video, .local-edit article audio, .local-edit article img { width:100%; min-width:0; max-height:240px; object-fit:contain; border-radius:8px; }
+.local-edit .edit-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-block:8px; }
+.local-edit :is(input,select,textarea) { box-sizing:border-box; max-width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:inherit; font:inherit; }
+.local-edit input[type=number] { width:5.4em; }
+.local-edit small, .local-edit p { color:var(--muted); }
+.local-edit .edit-error { color:var(--red); }
+.local-edit [disabled] { opacity:.5; cursor:default; }
+.local-edit a { color:var(--blue-dark); padding:6px; }
+@media(max-width:1000px) { .local-edit .edit-columns { grid-template-columns:minmax(0,1fr); } }

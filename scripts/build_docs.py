@@ -48,6 +48,7 @@ ASSETS = {
     'webui/docs/explorers.css': 'assets/explorers.css',
     'webui/docs/character-session.js': 'assets/character-session.js',
     'webui/docs/tour.js': 'assets/tour.js',
+    'webui/static/local-edit.js': 'assets/local-edit.js',
     'webui/static/app.js': 'assets/app.js',
     'webui/static/i18n.js': 'assets/i18n.js',
     'webui/static/i18n.css': 'assets/i18n.css',

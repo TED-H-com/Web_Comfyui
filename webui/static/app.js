@@ -642,6 +642,7 @@ function parseRoute() {
     return { view: "library", characterId, kind };
   }
   if (parts[0] === "dance-library") return { view: "dance-library" };
+  if (parts[0] === "edit" && !window.WebComfyDocs) return { view: "edit" };
   if (parts[0] === "projects") return { view: "projects" };
   if (parts[0] === "workflows") return { view: "workflows" };
   if (window.WebComfyDocs && parts[0] === "workflow" && parts[1]) return { view: "workflows" };
@@ -718,6 +719,7 @@ function routePath(route) {
     return route.characterId || kindPart ? `#/manage/${characterPart}${kindPart}` : "#/manage";
   }
   if (route.view === "dance-library") return "#/dance-library";
+  if (route.view === "edit") return "#/edit";
   if (route.view === "projects") return "#/projects";
   if (route.view === "workflows") return "#/workflows";
   if (route.view === "resources") return "#/resources";
@@ -874,7 +876,7 @@ function applyRoute() {
   currentView = ["studio", "projects", "library", "resources", "workflows", "dance-library", "orchestrator", "admin-users", "admin"].includes(currentRoute.view)
     ? currentRoute.view
     : "characters";
-  if (currentRoute.view === "compute-production") currentView = "studio";
+  if (["compute-production", "edit"].includes(currentRoute.view)) currentView = "studio";
   const routeCharacterId = routeCharacterContextId(currentRoute);
   activeCharacterId = routeCharacterId;
   if (routeCharacterId) selectedCharacterId = routeCharacterId;
@@ -2216,6 +2218,11 @@ function statusDot(feature) {
 function renderSidebar() {
   const wrap = $("sidebarGroups");
   clear(wrap);
+  if (!window.WebComfyDocs && (isOperator() || isAdmin())) wrap.appendChild(h("button", {
+    class: "side-tool" + (currentRoute.view === "edit" ? " active" : ""), type: "button",
+    text: document.documentElement.lang === "en" ? "Edit & export" : "剪輯與成片",
+    onclick: () => navigate({view: "edit"}),
+  }));
   if (window.ComputePipeline) wrap.appendChild(h("button", {class: `side-tool${currentRoute.view === "compute-production" ? " active" : ""}`, type: "button", text: "多步製作", onclick: () => navigate({view:"compute-production"})}));
   for (const studio of studios) {
     const list = studioFeatures(studio.id);
@@ -2297,6 +2304,10 @@ function renderWorkspace() {
   else if (currentRoute.view === "character-library") renderCharacterLibraryRoute();
   else if (currentRoute.view === "character-wardrobe") renderCharacterWardrobeRoute();
   else if (currentRoute.view === "character-settings") renderCharacterSettingsRoute();
+  else if (currentRoute.view === "edit") {
+    if (!isOperator() && !isAdmin()) return renderOperatorRequiredView();
+    if (!$("workspace").querySelector("local-edit-studio")) beginWorkspaceRender().append(h("local-edit-studio"));
+  }
   else if (currentRoute.view === "compute-production" && window.ComputePipeline) {
     if ($("workspace").querySelector('.compute-production[data-compute-pipeline-mounted="true"]')) return;
     const host = beginWorkspaceRender();
@@ -3763,6 +3774,24 @@ function renderResultDetailSurface(item, options = {}) {
       },
     }),
   ]);
+  if (isHistoryItem && !window.WebComfyDocs && (isAdmin() || isOperator()) && ["audio","video","image"].includes(item.kind)) {
+    actions.append(h("button", {class:"ghost small", type:"button",
+      text:document.documentElement.lang === "en" ? "Continue editing" : "接續剪輯",
+      onclick: async event => {
+        const button = event.currentTarget;
+        const origin = location.hash;
+        button.disabled = true;
+        try {
+          await api("/api/production-studio/import-history", {method:"POST",body:JSON.stringify({
+            filename:item.filename, subfolder:item.subfolder || "", type:item.type || "output", promptId:item.promptId || item.prompt_id || "",
+          })});
+          if (!button.isConnected || origin !== location.hash) return;
+          dismissTopSheet();
+          navigate({view:"edit"});
+        } catch(error) { if (button.isConnected) showAlert(error.message, true); }
+        finally { button.disabled = false; }
+      }}));
+  }
   const nodesBox = isHistoryItem ? h("div", { class: "detail-nodes" }) : null;
   const generationSummary = isHistoryItem ? h("section", { class: "generation-summary" }) : null;
   const extras = isHistoryItem ? h("details", { class: "result-detail-more" }, [
@@ -14487,7 +14516,7 @@ async function startAppData() {
 function primeRouteBeforePaint() {
   currentRoute = parseRoute();
   currentView = ["studio", "projects", "library", "resources", "workflows", "dance-library", "orchestrator", "admin-users", "admin"].includes(currentRoute.view) ? currentRoute.view : "characters";
-  if (currentRoute.view === "compute-production") currentView = "studio";
+  if (["compute-production", "edit"].includes(currentRoute.view)) currentView = "studio";
   activeCharacterId = routeCharacterContextId(currentRoute);
   if (activeCharacterId) selectedCharacterId = activeCharacterId;
   if (currentRoute.view === "studio" && currentRoute.featureId) currentFeatureId = currentRoute.featureId;

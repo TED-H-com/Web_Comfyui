@@ -130,3 +130,11 @@ IndexTTS 透過另行安裝的 `comfy_nodes/castle_indextts` 節點執行，需�
 ## 授權
 
 WebUI 原始碼採 GPL-3.0：[LICENSE](LICENSE)。第三方工作流、模型權重、自訂節點及執行環境保留各自授權。詳見 [NOTICE.md](NOTICE.md)、[工作流來源範圍](docs/workflow-coverage.md) 及釘選來源清單。工作庫連結不代表獲得重散布許可。
+
+### 本機剪輯與轉錄
+
+以管理員或操作員登入後，開啟「剪輯與成片」`#/edit`。需安裝支援 H.264、AAC、libass 的 FFmpeg 及 ffprobe。上傳素材、逐鏡裁切、選片、加入 SRT／VTT 字幕並輸出 MP4。每次輸出先核對儲存版本，資料只留在設定的本機資料夾，沒有連接對外發布服務。
+
+- `WEB_COMFYUI_STUDIO_DAILY_RENDER_SECONDS` 設定每日輸出秒數，未設定時不限。
+- `WEB_COMFYUI_STUDIO_ASR_PYTHON` 指定獨立的 Python 3.11+、OpenAI Whisper、CPU PyTorch 環境。`WEB_COMFYUI_STUDIO_ASR_CACHE` 指向預先下載的權重資料夾，`WEB_COMFYUI_STUDIO_ASR_MODEL` 選 tiny、base、small 或 medium。含時間資訊的台詞可預覽為字幕。
+- `WEB_COMFYUI_STUDIO_QWEN_ASR_PYTHON` 和 `WEB_COMFYUI_STUDIO_QWEN_ASR_MODEL_DIR` 分別指定獨立的 Qwen ASR 執行環境與已驗證模型資料夾。僅提供無時間軸逐字稿。詳見[本機處理說明](docs/local-editing.md)，未用的設定請保持註解。

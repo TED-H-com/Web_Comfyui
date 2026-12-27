@@ -17741,6 +17741,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.handle_legacy_entrypoint():
             return
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/production-studio"):
+            from production_studio.api import handle
+            if handle(self, "GET", parsed.path, parsed.query):
+                return
         if workflow_library.handle_get(self, parsed.path, parsed.query):
             return
         if parsed.path.startswith("/api/integrations/presenter-voice/jobs/") and parsed.path.endswith("/audio"):
@@ -18205,6 +18209,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Forbidden origin"}, 403)
             return
         path = parsed.path
+        if path.startswith("/api/production-studio"):
+            from production_studio.api import handle
+            if handle(self, "POST", path, parsed.query):
+                return
         if not parsed.query and workflow_library.handle_post(self, path):
             return
         if path == "/api/productions" and not parsed.query:

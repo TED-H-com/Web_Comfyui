@@ -130,3 +130,11 @@ Use `make lint`, `make typecheck`, `make test` and `make check` as the standard 
 ## License
 
 WebUI source is GPL-3.0: [LICENSE](LICENSE). Third-party workflows, model weights, custom nodes and runtimes retain their own licenses. See [NOTICE.md](NOTICE.md), [workflow source coverage](docs/workflow-coverage.md) and the pinned source manifests. Do not infer redistribution permission from a catalog link.
+
+### Local editor and transcription
+
+After signing in as an administrator or operator, open **Edit & export** at `#/edit`. Use FFmpeg and ffprobe with H.264/AAC and libass. Upload local media, choose shots, trim and approve them, add SRT/VTT captions and export MP4. Each saved revision is checked before rendering. Data stays under the configured data directory. No publication service is connected.
+
+- `WEB_COMFYUI_STUDIO_DAILY_RENDER_SECONDS` sets the local render allowance in seconds (unset means uncapped).
+- `WEB_COMFYUI_STUDIO_ASR_PYTHON` selects a separate Python 3.11+ environment with OpenAI Whisper and CPU PyTorch. Set `WEB_COMFYUI_STUDIO_ASR_CACHE` to the pre-downloaded weights folder and `WEB_COMFYUI_STUDIO_ASR_MODEL` to tiny, base, small or medium. Timestamped speech can be previewed as subtitles.
+- `WEB_COMFYUI_STUDIO_QWEN_ASR_PYTHON` and `WEB_COMFYUI_STUDIO_QWEN_ASR_MODEL_DIR` select the isolated Qwen ASR runtime and verified model directory. This engine returns untimed text only. See [local processing](docs/local-editing.md). Leave unused settings commented out.

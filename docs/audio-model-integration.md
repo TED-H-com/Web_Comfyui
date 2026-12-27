@@ -12,4 +12,4 @@ IndexTTS currently reports `qualified: false`. Installation readiness cannot ena
 
 This repository distributes adapter source, not these upstream model weights or runtime source checkouts. Its license does not grant redistribution rights for those separate artifacts. Review the licenses at each pinned upstream source before installation or redistribution. The IndexTTS lock requires its upstream `LICENSE` file; hashing that file establishes its identity, not a legal permission or a complete review of dependency terms. Music weight licenses and immutable weight revisions are not established by these adapter tests, so no broader license or reproducibility claim is made.
 
-The public app retains completed audio in its existing job history for viewing and downloading. It does not include the private editing-workbench or ASR integration.
+Completed audio can be downloaded or imported into the local editor. See [local editing](local-editing.md) for runtime and privacy boundaries.
