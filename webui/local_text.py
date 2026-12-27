@@ -6,6 +6,7 @@ GPU residency occurs here. The caller handles its normal account/job admission.
 from __future__ import annotations
 
 import http.client
+import time
 import json
 from pathlib import Path
 import subprocess
@@ -151,15 +152,27 @@ def generate_text(system: str, user: str, *, base_url: str = DEFAULT_URL,
         with lock:
             _require_model(base_url)
             _require_idle_gpu(comfy_url)
+            lock.mark_inference(True)
             result = _request(base_url, "/api/chat", {
                 "model": MODEL_TAG, "stream": False, "think": False, "keep_alive": 0,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "options": {"num_ctx": CONTEXT_TOKENS, "num_predict": OUTPUT_TOKENS, "temperature": .7},
             }, timeout=120)
+            if result.get("done") is True and result.get("model") == MODEL_TAG:
+                # A completed response precedes unload. A connection error,
+                # malformed completion or persistent residency leaves a fence
+                # across process restarts, even if the network client is gone.
+                for attempt in range(21):
+                    if _request(base_url, "/api/ps", timeout=2).get("models") == []:
+                        lock.mark_inference(False)
+                        break
+                    if attempt == 20:
+                        raise LocalTextError("pending_unload", "模型仍在使用 GPU，已保留工作鎖")
+                    time.sleep(.25)
             _require_model(base_url)
     except LocalTextError:
         raise
-    except RuntimeError as error:
+    except (OSError, RuntimeError) as error:
         raise LocalTextError("gpu_lock_unavailable", "GPU 佇列鎖定尚未就緒或有工作執行中") from error
     message = result.get("message")
     if (result.get("done") is not True or result.get("done_reason") != "stop"

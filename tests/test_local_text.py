@@ -30,6 +30,8 @@ def endpoint():
                 return
             if self.path == "/api/tags":
                 value = {"models": [{"name": local.MODEL_TAG, "digest": state["digest"]}]}
+            elif self.path == "/api/ps":
+                value = {"models": state.get("models", [])}
             elif self.path == "/queue":
                 value = {k: state[k] for k in ("queue_running", "queue_pending")}
             else:
@@ -42,6 +44,9 @@ def endpoint():
             state["posted"].append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
             self.send_response(200)
             self.end_headers()
+            if state.get("disconnect"):
+                self.close_connection = True
+                return
             if state.get("drift"):
                 state["digest"] = "0" * 64
             self.wfile.write(json.dumps(state["chat"]).encode())
@@ -209,3 +214,25 @@ def test_deep_json_is_a_controlled_readiness_failure(monkeypatch):
         def open(self, *args, **kwargs): return Response()
     monkeypatch.setattr(local.urllib.request, "build_opener", lambda *args: Opener())
     assert local.readiness()["reason"] == "invalid_response"
+
+@pytest.mark.parametrize("failure", ["disconnect", "unfinished", "resident"])
+def test_uncertain_inference_fences_another_process(endpoint, lock_path, idle, failure, monkeypatch):
+    import subprocess
+    import sys
+    url, state = endpoint
+    if failure == "disconnect":
+        state["disconnect"] = True
+    elif failure == "resident":
+        state["models"] = [{"name": local.MODEL_TAG}]
+        monkeypatch.setattr(local.time, "sleep", lambda _: None)
+    else:
+        state["chat"]["done"] = False
+    with pytest.raises(local.LocalTextError):
+        local.generate_text("system", "request", base_url=url, comfy_url=url, lock_path=lock_path)
+    assert local.SharedGpuLock(lock_path).pending.is_file()
+    code = ("from pathlib import Path; import sys; from webui.local_text import SharedGpuLock; "
+            "sys.exit(int(SharedGpuLock(Path(sys.argv[1])).try_acquire()))")
+    assert subprocess.call([sys.executable, "-c", code, str(lock_path)]) == 0
+    with pytest.raises(local.LocalTextError):
+        local.generate_text("system", "request", base_url=url, comfy_url=url, lock_path=lock_path)
+    assert len(state["posted"]) == 1
