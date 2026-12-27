@@ -75,6 +75,10 @@ def main():
     args.lock.parent.mkdir(parents=True, exist_ok=True)
     with args.lock.open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        pending = args.lock.with_name(args.lock.name + ".ollama-pending")
+        if pending.is_symlink() or pending.exists():
+            print("[gpu-queue] pending local inference requires reconciliation", flush=True)
+            return 75
         wait_until_ready(base_url, args.min_free_mb, args.max_util, args.interval)
         print('[gpu-queue] running: guarded local worker', flush=True)
         return subprocess.call(command)

@@ -117,7 +117,7 @@ def test_artifact_contains_only_reviewed_graphs_assets_and_licenses(source, tmp_
             assert not row['available'] and 'download_url' not in row
     assert 'sources.json' in (output / 'NOTICE.txt').read_text()
     app = read_json(output / 'app-guide.json')
-    assert len(app['features']) == len(app['guides']) == 23
+    assert len(app['features']) == len(app['guides']) == 26
     assert set(app['graphs']) == set(app['demos']) == {row['id'] for row in app['features']} | {'character-create'}
     assert {row['id'] for row in app['features']} == {row['id'] for row in app['guides']}
     assert not any(relative.endswith('.py') for relative in artifact_files(output))

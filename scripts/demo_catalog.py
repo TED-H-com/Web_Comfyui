@@ -20,6 +20,8 @@ PROMPT_CASES = '先選一個示範案例；表單會填入它實際使用的輸�
 PROMPT_CASES_EN = 'Pick a demo case first; the form is filled with the inputs it really used.'
 # Unverified tools retain editable examples of input text only. Verified runs
 # override these fields with the exact executed settings and recorded outputs.
+UNRECORDED_FEATURES = frozenset(('music-minimax3', 'music-yue2', 'index-tts25'))
+
 CONTENT = {
     'text2img': ('高山茶屋的清晨', 'Morning at a mountain tea house',
         '高山湖畔的木造茶屋，清晨薄霧、暖金色陽光，前景一杯冒著熱氣的茶，電影感構圖。',
@@ -120,6 +122,9 @@ STEPS_EN = {
 }
 
 
+CONTENT.update({'music-minimax3': ('MiniMax-Music3', 'MiniMax-Music3', '請在本機安裝後使用。', 'Install locally to use this model.', 'unavailable', None), 'music-yue2': ('YuE2', 'YuE2', '請在本機安裝後使用。', 'Install locally to use this model.', 'unavailable', None), 'index-tts25': ('IndexTTS 2.5', 'IndexTTS 2.5', '請在本機安裝後使用。', 'Install locally to use this model.', 'unavailable', None)})
+STEPS_EN.update({'music-minimax3': ['Confirm models and nodes are installed; this page only documents source and starts no model.', 'Complete the local form, select the model explicitly and submit once.', 'Inspect your account’s job result and audio; incomplete jobs do not display an output.'], 'music-yue2': ['Confirm models and nodes are installed; this page only documents source and starts no model.', 'Complete the local form, select the model explicitly and submit once.', 'Inspect your account’s job result and audio; incomplete jobs do not display an output.'], 'index-tts25': ['Confirm models and nodes are installed; this page only documents source and starts no model.', 'Complete the local form, select the model explicitly and submit once.', 'Inspect your account’s job result and audio; incomplete jobs do not display an output.']})
+
 def demos(app_catalog, case_features=None):
     """Return fresh examples for exactly the current app registry plus creation."""
     features = {row['id']: row for row in app_catalog['features']}
@@ -163,6 +168,10 @@ def demos(app_catalog, case_features=None):
             row['title_en'] = TITLE_CASES_EN
             row['prompt'] = PROMPT_CASES
             row['prompt_en'] = PROMPT_CASES_EN
-    if any(row['output']['kind'] == 'unavailable' for row in result.values()):
+    for identifier in UNRECORDED_FEATURES:
+        if result[identifier]['output']['kind'] != 'unavailable':
+            raise ValueError('Unrecorded model must not show substitute media')
+        result[identifier]['evidence'] = {'kind':'not-recorded'}
+    if any(row['output']['kind'] == 'unavailable' and identifier not in UNRECORDED_FEATURES for identifier,row in result.items()):
         raise ValueError('Every public tool needs a recorded result or an explicitly labeled prepared example')
     return result

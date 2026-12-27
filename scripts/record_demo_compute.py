@@ -190,7 +190,7 @@ def record():
                 data=None if data is None else json.dumps(data).encode(),
                 headers={'Content-Type': 'application/json', 'Origin': base})
             try:
-                with opener.open(request, timeout=30) as response:
+                with opener.open(request, timeout=90 if path == "/api/compute/preview" else 30) as response:
                     if response.status != 200:
                         raise RuntimeError(f'Recording endpoint {path} returned {response.status}')
                     return {'status': response.status, 'body': json.load(response)}

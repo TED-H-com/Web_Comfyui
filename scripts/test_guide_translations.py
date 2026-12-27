@@ -31,9 +31,11 @@ def test_native_guide_dictionary_matches_source():
 
 
 def test_all_application_guide_prose_has_english():
+    from scripts.app_guide_catalog import registry
     source = json.loads((ROOT / 'manifests/app_guides/catalog.json').read_text())
     mapping = translations()
-    assert len(source['features']) == 23
+    assert len(source['features']) == 26
+    assert set(source['features']) == {feature['id'] for feature in registry(ROOT)[1]}
     assert set(strings(source)) <= mapping.keys()
     assert all(isinstance(key, str) and isinstance(value, str) and value.strip() for key, value in mapping.items())
     assert not [value for value in mapping.values() if CJK.search(value)]

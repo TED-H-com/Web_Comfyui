@@ -2,6 +2,204 @@
 (() => {
   'use strict';
   const pairs = `
+華服禮裝|Formal attire
+正式穿著|Business wear
+日常包覆|Everyday wear
+清涼穿著|Light clothing
+露肩造型|Off the shoulder
+泳裝造型|Swimwear
+素色上衣＋牛仔褲|Solid tee and jeans
+襯衫＋長褲|Shirt and trousers
+針織衫＋長褲|Sweater and trousers
+連帽上衣|Hoodie
+風衣造型|Trench coat
+皮衣造型|Leather jacket
+西裝套裝|Business suit
+正式洋裝|Business dress
+晚禮服|Evening gown
+旗袍|Qipao
+漢服|Hanfu
+和服|Kimono
+亞麻襯衫＋短褲|Linen shirt and shorts
+夏日洋裝|Summer dress
+運動上衣＋運動褲|Tracksuit
+露肩長洋裝|Off-the-shoulder gown
+露肩上衣＋長褲|Off-the-shoulder top and trousers
+連身泳裝|One-piece swimsuit
+泳褲＋泳衣上衣|Swim trunks and rash guard
+咖啡廳窗邊|Café window
+明亮辦公室|Bright office
+簡潔攝影棚|Minimal studio
+城市街道|City street
+城市夜景|City at night
+書店|Bookshop
+美術館|Art gallery
+居家客廳|Living room
+陽台|Balcony
+花園|Garden
+公園|Park
+森林|Forest
+海灘|Beach
+山景|Mountains
+湖畔|Lakeside
+雪景|Snow
+秋日步道|Autumn trail
+櫻花樹下|Cherry blossoms
+宮廷|Palace
+古風庭院|Traditional courtyard
+未來城市|Future city
+太空站|Space station
+人物與場景|Environmental portrait
+正面半身肖像|Front portrait
+自然站姿|Relaxed stance
+慢步行走|Walking slowly
+椅上端坐|Sitting upright
+長椅坐姿|Seated on a bench
+倚牆站姿|Leaning on a wall
+側身回眸|Looking back
+側面肖像|Profile
+雙手交叉|Arms crossed
+雙手插口袋|Hands in pockets
+抬手揮手|Waving
+手持書本|Holding a book
+手持咖啡|Holding coffee
+手捧花束|Holding flowers
+望向遠方|Looking into the distance
+服裝分級|Clothing style
+穿著|Outfit
+場景|Scene
+姿勢|Pose
+咖啡廳日常|Café break
+職場形象|Office portrait
+城市街拍|Street style
+夏日海邊|Summer beach
+花園洋裝|Garden dress
+櫻花和服|Kimono and blossoms
+日常穿搭|Everyday
+秋日穿搭|Autumn
+西裝穿搭|Suits
+春日穿搭|Spring
+夏日穿搭|Summer
+派對禮服|Party dresses
+冬日穿搭|Winter
+內衣|Lingerie
+幻想服飾|Fantasy
+泳裝|Swimwear
+魅力穿搭|Glamour
+坐姿|Seated
+站姿|Standing
+行走與跑步|Walking and running
+蹲姿|Crouching
+跪立|Kneeling
+手勢與表情動作|Gestures and expressions
+扭身|Twisting
+後仰|Leaning back
+側坐與 W 坐姿|Side and W sitting
+臥姿|Lying down
+前傾|Leaning forward
+跪姿與四肢支撐|Kneeling and all fours
+特殊姿勢|Other poses
+胸廓與手臂動作|Torso and arms
+上半身曲線|Upper body
+雙人站姿|Standing together
+靠近與互動|Close interaction
+雙人仰臥構圖|Lying face up together
+背向互動|Facing away
+雙人坐姿|Sitting together
+背向坐姿|Seated facing away
+雙人重疊構圖|Overlapping figures
+雙人側臥|Side by side lying down
+面對面坐姿|Sitting face to face
+站姿相擁|Standing embrace
+坐姿相擁|Seated embrace
+相擁|Embrace
+日常與季節|Everyday and seasonal
+正式與禮服|Business and formal
+傳統與幻想|Traditional and fantasy
+貼身與魅力|Intimate and glamour
+站立與行走|Standing and walking
+坐姿與蹲跪|Seated, crouching and kneeling
+臥姿與伸展|Lying down and stretching
+手勢與上半身|Gestures and upper body
+雙人互動|Pair poses
+快速拍攝搭配|Quick combinations
+不指定|No preference
+穿著大分類|Outfit category
+姿勢大分類|Pose category
+姿勢細分類|Pose subcategory
+穿著細分類|Outfit subcategory
+重新隨機挑選姿勢|Pick another pose
+重新隨機挑選穿著|Pick another outfit
+細分類|Subcategory
+全部細項|All options
+換一個|Shuffle
+清除拍攝選項|Clear presets
+用選項重建提示詞|Rebuild prompt
+還原上次提示詞|Restore previous prompt
+隨機選用|Random
+已固定|Pinned
+拍攝預設|Photo presets
+畫面搭配|Photo composition
+先選大分類，再挑細項；點小圖預覽後套用。|Choose a category and subcategory, then preview a thumbnail to apply it.
+正在從所選分類隨機挑選細項…|Choosing from this category…
+正在從所選細分類隨機挑選…|Choosing from this subcategory…
+已取消此分類。|Category cleared.
+剪輯與成片|Edit & export
+修改分鏡|Edit storyboard
+插入下一鏡|Insert shot after
+開啟空白分鏡|New storyboard
+修改後重新準備試做，不會自動送出。已建立的專案保留原有選片。|Prepare a new plan after editing. Nothing is submitted automatically. Existing projects retain their selected shots.
+依影片動作生成|Generate with reference motion
+這個工作流尚未完成可公開的實測，暫不展示成品。流程與模型說明仍可查看。|This workflow has no publishable recorded run yet. No result is shown; its workflow and model guide remain available.
+本機文字服務尚未完成執行驗證|Local text runtime verification is incomplete
+IndexTTS 2.5 語音|IndexTTS 2.5 speech
+參考聲音|Reference audio
+參考聲音與多語文字|Reference audio and multilingual text
+IndexTTS 獨立執行環境尚未就緒|The isolated IndexTTS runtime is not ready
+使用你有權使用的參考聲音，建議 3–20 秒清楚的人聲。每次獨立載入模型，完成後釋放 GPU。|Use reference audio you are authorized to use, preferably 3–20 seconds of clear speech. The model loads for each request and releases the GPU when finished.
+MiniMax-Music3 音樂|MiniMax-Music3 music
+YuE2 音樂|YuE2 music
+文字描述與歌詞 → 本機音訊|Description and lyrics → local audio
+MiniMax-Music3 · YuE2 · 音訊成果|MiniMax-Music3 · YuE2 · Audio results
+留空歌詞可製作純音樂。秒數是上限，模型可能提前結束；完成後可在工作紀錄查看與下載音訊。|Leave lyrics empty for instrumental music. Duration is an upper limit; the model may end earlier. View and download completed audio from job history.
+音樂描述|Music description
+描述曲風、樂器、情緒與演唱方式|Describe the genre, instruments, mood and vocal style
+歌詞（可留空）|Lyrics (optional)
+最長秒數|Maximum seconds
+本機文字服務不接受重新導向|The local text service does not accept redirects
+文字服務必須使用 loopback HTTP 位址|The text service requires a loopback HTTP address
+文字服務位址無效|Invalid text-service address
+本機文字服務回應超過上限|The local text-service response exceeds the limit
+本機文字服務尚未就緒|The local text service is not ready
+本機文字服務暫時無法連線|The local text service cannot be reached temporarily
+本機文字服務回應格式無效|Invalid local text-service response format
+本機文字服務回應失敗|The local text service returned a failure
+本機文字服務模型清單無效|Invalid local text-service model list
+Qwen3.8 27B 尚未安裝|Qwen3.8 27B is not installed
+Qwen3.8 27B 版本與核准記錄不符|Qwen3.8 27B does not match the approved revision
+無法確認 GPU 佇列狀態|The GPU queue state cannot be verified
+GPU 正在處理其他工作，請稍後再試|The GPU is processing another job. Try again later
+無法確認 GPU 可用容量|Available GPU capacity cannot be verified
+GPU 可用容量不足，請稍後再試|Insufficient available GPU capacity. Try again later
+文字內容格式無效|Invalid text input format
+文字內容超過本機模型上限|Text input exceeds the local model limit
+GPU 佇列鎖定尚未就緒或有工作執行中|The GPU queue lock is unavailable or another job is running
+本機文字生成未完整完成，未改用其他模型|Local text generation did not finish; no other model was used
+本機文字生成結果無效或超過上限|Local text output is invalid or exceeds the limit
+音樂生成服務暫時無法連線|The music generation service cannot be reached temporarily
+不支援的辨識引擎|Unsupported transcription engine
+此引擎只提供轉錄文字，沒有逐字時間；無法自動建立字幕或裁切。|This engine provides transcript text without word timestamps. It cannot create timed captions or trim media automatically.
+音訊已加入剪輯素材庫；開啟作品後可設為配樂或加入音效。|The audio is now in the editing library. Open a project to use it as a soundtrack or sound effect.
+接續剪輯|Continue editing
+生成音樂|Generate music
+音樂工作室|Music studio
+文字執行方式|Text execution method
+沿用既有文字服務|Use the existing text service
+Qwen3.8 27B（本機）|Qwen3.8 27B (local)
+轉錄引擎|Transcription engine
+轉錄音訊|Transcribe audio
+此引擎提供文字，未提供逐字時間；不會自動產生字幕或裁切|This engine provides text without word timestamps. It will not create captions or trim media automatically.
+此引擎未提供逐字時間，無法依台詞自動安排畫面。|This engine provides no word timestamps, so it cannot arrange shots from narration.
 Colab 執行器與已核准的校準套件版本不符，尚未配置 GPU，也不會扣 CU。請通知管理員核准新版執行器。|The Colab runner does not match the approved calibration bundle. No GPU was allocated and no compute units were charged. Ask the administrator to approve the new runner.
 Colab 執行器尚未經管理員核准，暫不可用（不會配置 GPU）|The Colab runner has not been approved by the administrator yet (no GPU will be allocated)
 角色|Characters
@@ -361,6 +559,7 @@ LoRA + 乾淨 reference，不讓模型自由猜聲音|LoRA plus a clean referenc
 真人參考音 + 逐字稿（最像本人）|Reference voice plus transcript for closer voice matching
 自動（依文字內容）|Automatic (based on the text)
 自動 / 保持文字自然口音|Automatic / natural accent for the text
+中文|Chinese
 中文 / Mandarin|Chinese / Mandarin
 美式標準英文|Standard American English
 國際清晰英文|Clear international English
@@ -892,6 +1091,8 @@ Preview / 試演模式|Preview mode
 試演模式：Colab 語音線路尚未通過驗證，僅限管理員試用。|Preview mode: the Colab voice lane has not passed qualification yet. Admin only.
 試演模式僅限管理員使用|Preview mode is available to admins only
 動作參考|Motion reference
+開始替換人物|Replace the person
+此功能不能使用原預設平台；已選擇可用方式，請確認後送出。|The saved default is unavailable for this feature. Review the available selection before submitting.
 AutoIP 比例|AutoIP aspect ratio
 AutoIP 秒數|AutoIP seconds
 AutoIP 解析度|AutoIP resolution
@@ -904,6 +1105,7 @@ Local wall；測量時間：|Local wall time; measured at:\x20
 /|/
 ：|:\x20
 。|.
+「|“
 （| (
 ）|)
 · Preview / 試演模式|· Preview mode
@@ -1670,7 +1872,9 @@ SCAIL 原權重；影片 loader 改上傳型，須先收藏模型|Original SCAIL
   const fragments = new Map([['來源',' source'],['檔案',' file'],['成果類型',' output type']]);
   const fragment = part => {
     const core=part.trim();
-    return part.replace(core,fragments.get(core)??composed.get(core)??core);
+    if(!core)return part;
+    const translated=fragments.get(core)??composed.get(core)??core;
+    return part.replace(core,/^\s/.test(part)&&/^\s/.test(translated)?translated.trimStart():translated);
   };
   const english = value => {
     const text=String(value??'');

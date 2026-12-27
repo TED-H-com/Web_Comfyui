@@ -1102,6 +1102,7 @@ WAN_DEFAULT_NEGATIVE = (
 )
 
 STUDIOS = [
+    {"id": "music", "title": "音樂工作室", "icon": "🎵", "tagline": "MiniMax-Music3 · YuE2 · 音訊成果"},
     {"id": "image", "title": "AI 圖片工作室", "icon": "🖼️", "tagline": "文生圖 · 指令改圖 · 參考融合 · 真人臉多角度"},
     {"id": "video", "title": "AI 影像工作室", "icon": "🎬", "tagline": "圖生影片 · 跳舞 · 真人對嘴 · 影片循環"},
     {"id": "voice", "title": "聲音工作室", "icon": "🎙️", "tagline": "聲音生成 · 簡報配音 · 聲音庫"},
@@ -1728,6 +1729,10 @@ for _h3_feature in minimax_h3_feature_definitions():
     FEATURES.append(_h3_feature)
 
 FEATURES.extend(qwen21_feature_definitions())
+from music_studio import FEATURES as MUSIC_FEATURES, build_prompt as build_music_prompt
+FEATURES.extend(MUSIC_FEATURES)
+from index_tts import FEATURES as INDEX_TTS_FEATURES, build_prompt as build_index_tts_prompt
+FEATURES.extend(INDEX_TTS_FEATURES)
 FEATURES.append(qwen21_character_feature())
 FEATURE_BY_ID = {feature["id"]: feature for feature in FEATURES}
 
@@ -1741,6 +1746,7 @@ FEATURE_ICONS = {
     "video-loop": "🔁",
     "voice-speak": "🗣️", "voice-clone": "🎙️", "voice-library": "🎵", "post-generator": "✍️",
     "voxcpm-tts": "🌐",
+    "index-tts25": "🎙️", "music-minimax3": "🎵", "music-yue2": "🎵",
     "h3-text-video": "🎥", "h3-image-video": "🎞️", "h3-reference-video": "🎬",
 }
 
@@ -1904,6 +1910,8 @@ def request_json(path: str, payload: dict | None = None, method: str | None = No
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=30) as response:
         raw = response.read()
+    if not raw and (path == "/object_info" or path.startswith("/object_info/")):
+        raise ValueError("ComfyUI returned an empty node catalogue")
     return json.loads(raw.decode("utf-8")) if raw else {}
 
 
@@ -2862,8 +2870,7 @@ def dance_library_probe_video(path: Path) -> dict:
             [
                 ffprobe,
                 "-v", "error",
-                "-select_streams", "v:0",
-                "-show_entries", "stream=codec_name,width,height,duration:format=duration",
+                "-show_entries", "stream=codec_type,codec_name,width,height,duration:format=duration",
                 "-of", "json",
                 str(path),
             ], check=False,
@@ -2877,7 +2884,7 @@ def dance_library_probe_video(path: Path) -> dict:
         if not isinstance(data, dict):
             raise ValueError("invalid dance probe")
         stream = next(
-            (item for item in (data.get("streams") or []) if isinstance(item, dict)),
+            (item for item in (data.get("streams") or []) if isinstance(item, dict) and item.get("codec_type", "video") == "video"),
             {},
         )
         format_data = data.get("format")
@@ -2891,6 +2898,7 @@ def dance_library_probe_video(path: Path) -> dict:
             "width": max(0, int(stream.get("width") or 0)),
             "height": max(0, int(stream.get("height") or 0)),
             "duration": max(0.0, round(duration, 3)),
+            "hasAudio": any(isinstance(item, dict) and item.get("codec_type") == "audio" for item in data.get("streams", [])),
         }
     except (OSError, ValueError, TypeError, OverflowError, RecursionError, subprocess.TimeoutExpired):
         return {"codec": "", "width": 0, "height": 0, "duration": 0.0}
@@ -6876,9 +6884,12 @@ def require_minimax_h3_contract(feature_id: str, visual_class: str | None) -> st
     return contract_id
 
 
-def feature_status(snapshot: dict | None = None) -> list[dict]:
+_UNSET_NODE_SNAPSHOT: dict = {}
+
+
+def feature_status(snapshot: dict | None = _UNSET_NODE_SNAPSHOT) -> list[dict]:
     """Readiness of every feature, judged on the given node catalogue answer or on the shared one."""
-    if snapshot is None:
+    if snapshot is _UNSET_NODE_SNAPSHOT:
         snapshot = object_info_snapshot()
     comfy_available = bool(snapshot)
     object_info = snapshot or {}
@@ -6893,6 +6904,11 @@ def feature_status(snapshot: dict | None = None) -> list[dict]:
         is_voice_batch = feature.get("id") == "voice-batch"
         runnable = feature.get("builder") is not None or is_voice_batch
         runtime_ready, runtime_reason = voiceover_environment_readiness() if is_voice_batch else (True, "")
+        if feature.get("id") == "index-tts25":
+            from index_tts import runtime_readiness
+            runtime_state = runtime_readiness()
+            runtime_ready = bool(runtime_state.get("ready") and runtime_state.get("qualified"))
+            runtime_reason = "" if runtime_ready else "IndexTTS 獨立執行環境尚未就緒"
         if not comfy_available and feature.get("builder") not in (None, "voxcpm_direct"):
             runtime_ready = False
             runtime_reason = "影像生成服務暫時無法連線，請稍後再試。"
@@ -6922,6 +6938,13 @@ def feature_status(snapshot: dict | None = None) -> list[dict]:
             "runtimeReason": runtime_reason,
             "ready": ready if runnable else (feature.get("kind") in ("storage", "text") and ready),
         }
+        if feature.get("id") == "post-generator":
+            from local_text import readiness
+            local_url = os.environ.get("CASTLE_LOCAL_TEXT_URL", "").strip()
+            local_state = readiness(local_url) if local_url else {"ready": False, "qualified": False}
+            status["textProviders"] = [{"id": "ollama", "label": "Qwen3.8 27B（本機）",
+                                      "ready": bool(local_state.get("ready") and local_state.get("qualified")),
+                                      "reason": local_state.get("message") or ("" if local_state.get("qualified") else "本機文字服務尚未完成執行驗證")}]
         minimum_uploads = feature.get("minimumUploads")
         if type(minimum_uploads) is int and minimum_uploads > 0:
             status["minimumUploads"] = minimum_uploads
@@ -7085,6 +7108,75 @@ def wan_flf_prompt(settings: dict, uploads: dict[str, str] | None = None) -> dic
     }
 
 
+def bounded_motion_video_size(path: Path, *, probe: dict | None = None) -> tuple[int, int]:
+    """Bound decoding before SAM3 expands tracks into full-resolution masks."""
+    if probe is None and not path.is_file():
+        # Offline workflow previews have placeholder paths; they still get a
+        # bounded graph. Live uploads are checked before the builder runs.
+        return 432, 768
+    info = probe if probe is not None else dance_library_probe_video(path)
+    width, height = info.get("width", 0), info.get("height", 0)
+    if width <= 0 or height <= 0:
+        raise ValueError("無法讀取動作影片尺寸，請重新選擇影片")
+    scale = min(1.0, 768 / max(width, height), (524288 / (width * height)) ** 0.5)
+    return max(8, int(width * scale) // 8 * 8), max(8, int(height * scale) // 8 * 8)
+
+
+
+def motion_video_length(settings: dict, path: Path, fps: int, *, probe: dict | None = None) -> int:
+    """Full-source mode rounds UP to 4n+1; explicit shorter limits are preserved."""
+    requested = clamp_int(settings.get("length"), 0, 0, 20 * fps)
+    if probe is not None or path.is_file():
+        info = probe if probe is not None else dance_library_probe_video(path)
+        duration = info.get("duration", 0)
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("無法讀取動作影片長度，請重新選擇影片")
+        available = math.ceil(duration * fps)
+    elif requested:
+        available = 20 * fps
+    else:
+        raise ValueError("找不到動作影片，無法依素材計算長度")
+    if requested:
+        return ((min(requested, available) - 1) // 4) * 4 + 1
+    frames = ((available - 1 + 3) // 4) * 4 + 1
+    if frames > 4096:
+        raise ValueError("完整來源超過模型支援幀數；請明確選擇較短素材")
+    return frames
+
+
+
+def finish_motion_graph(graph, settings, path, fps, length, *, probe=None):
+    """Pad the LAST source frame for model alignment, then remove model padding.
+
+    The output and source decoder share N/duration fps, so video and the
+    original source audio end on the source timebase (not the 4n+1 grid).
+    Uses existing KJ/core nodes; no custom-node deployment is required.
+    """
+    if isinstance(probe, dict) and probe.get("hasAudio") is False:
+        graph["25"]["inputs"].pop("audio", None)
+    if clamp_int(settings.get("length"), 0, 0, 20 * fps):
+        return graph
+    duration = (probe if probe is not None else dance_library_probe_video(path))["duration"]
+    frames = math.ceil(duration * fps)
+    rate = frames / duration
+    graph["15"]["inputs"].update(force_rate=rate, frame_load_cap=length)
+    # Use IDs above all continuation chunks. Six copies also cover decoder
+    # endpoint rounding; the following exact range discards surplus padding.
+    first = max(int(k) for k in graph) + 1
+    last, repeat, batch, padded, trimmed = map(str, range(first, first + 5))
+    for node in graph.values():
+        for field, value in list(node['inputs'].items()):
+            if value == ['15', 0]:node['inputs'][field] = [padded, 0]
+    graph[last] = {'class_type':'GetImageRangeFromBatch','inputs':{'images':['15',0],'start_index':-1,'num_frames':1}}
+    graph[repeat] = {'class_type':'RepeatImageBatch','inputs':{'image':[last,0],'amount':6}}
+    graph[batch] = {'class_type':'BatchImagesNode','inputs':{'images.image0':['15',0],'images.image1':[repeat,0]}}
+    graph[padded] = {'class_type':'GetImageRangeFromBatch','inputs':{'images':[batch,0],'start_index':0,'num_frames':length}}
+    graph[trimmed] = {'class_type':'GetImageRangeFromBatch','inputs':{'images':graph['25']['inputs']['images'],'start_index':0,'num_frames':frames}}
+    graph['25']['inputs'].update(images=[trimmed,0],frame_rate=rate)
+    return graph
+
+
+
 def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) -> dict:
     uploads = uploads or {}
     reference = uploads.get("reference") or uploads.get("image")
@@ -7093,9 +7185,12 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         raise ValueError("請上傳角色參考圖片")
     if not video:
         raise ValueError("請上傳動作驅動影片")
-    length = clamp_int(settings.get("length"), 133, 9, 257)
     steps = clamp_int(settings.get("steps"), 6, 1, 40)
     fps = clamp_int(settings.get("fps"), 16, 1, 60)
+    video_path = str((COMFY_INPUT / video).resolve())
+    source_path = Path(video_path)
+    probe = dance_library_probe_video(source_path) if source_path.is_file() else None
+    length = motion_video_length(settings, source_path, fps, probe=probe)
     shift = clamp_float(settings.get("shift"), 5.0, 0.0, 20.0)
     cfg = clamp_float(settings.get("cfg"), 1.0, 0.0, 12.0)
     pose_strength = clamp_float(settings.get("poseStrength"), 1.0, 0.0, 10.0)
@@ -7105,15 +7200,12 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
     seed = normalize_seed(settings.get("seed"))
     sampler = settings.get("sampler") or "euler"
     scheduler = settings.get("scheduler") or "simple"
-    positive = (settings.get("positive") or "").strip() or "a person dancing, full body, natural motion"
+    positive = (settings.get("positive") or "").strip() or "a person following the reference video's motion, full body, natural movement"
     negative = (settings.get("negative") or WAN_DEFAULT_NEGATIVE).strip()
     prefix = output_prefix(settings, "dance")
-    # VHS_LoadVideoPath takes an absolute path, sidestepping the input-dir combo
-    # validation that the upload-widget loader applies to API-posted names.
-    video_path = str((COMFY_INPUT / video).resolve())
+    # VHS_LoadVideoPath uses the absolute path resolved above.
+    decode_width, decode_height = bounded_motion_video_size(source_path, probe=probe)
     if (settings.get("mode") or "animate") == "replace":
-        length = clamp_int(settings.get("length"), 133, 81, 157)
-        length = ((length - 1) // 4) * 4 + 1
         steps = clamp_int(settings.get("steps"), 6, 1, 40)
         fps = clamp_int(settings.get("fps"), 16, 1, 60)
         shift = clamp_float(settings.get("shift"), 5.0, 0.0, 20.0)
@@ -7121,7 +7213,6 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         pose_strength = clamp_float(settings.get("poseStrength"), 1.0, 0.0, 10.0)
         lora_strength = clamp_float(settings.get("loraStrength"), 0.8, 0.0, 2.0)
         seed = normalize_seed(settings.get("seed"))
-        (seed + 1) % (2**64)
 
         graph: dict[str, dict] = {
             "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors", "weight_dtype": "default"}},
@@ -7136,15 +7227,15 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
             "10": {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": "clip_vision_h.safetensors"}},
             "11": {"class_type": "LoadImage", "inputs": {"image": reference}},
             "12": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["11", 0], "resize_type": "scale total pixels", "resize_type.megapixels": 1.0, "scale_method": "nearest-exact"}},
-            "13": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["12", 0], "resize_type": "scale to multiple", "resize_type.multiple": 32, "scale_method": "nearest-exact"}},
+            "13": {"class_type": "ImageResizeKJv2", "inputs": {"image": ["12", 0], "width": ["16", 1], "height": ["16", 2], "upscale_method": "lanczos", "keep_proportion": "pad", "pad_color": "0, 0, 0", "crop_position": "center", "divisible_by": 32, "device": "cpu"}},
             "14": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["10", 0], "image": ["13", 0], "crop": "none"}},
-            "15": {"class_type": "VHS_LoadVideoPath", "inputs": {"video": video_path, "force_rate": float(fps), "custom_width": 0, "custom_height": 0, "frame_load_cap": length, "skip_first_frames": 0, "select_every_nth": 1}},
-            "16": {"class_type": "ImageResizeKJv2", "inputs": {"image": ["15", 0], "width": 1280, "height": 704, "upscale_method": "lanczos", "keep_proportion": "crop", "pad_color": "0, 0, 0", "crop_position": "center", "divisible_by": 16, "device": "cpu"}},
+            "15": {"class_type": "VHS_LoadVideoPath", "inputs": {"video": video_path, "force_rate": float(fps), "custom_width": decode_width, "custom_height": decode_height, "frame_load_cap": length, "skip_first_frames": 0, "select_every_nth": 1}},
+            "16": {"class_type": "ImageResizeKJv2", "inputs": {"image": ["15", 0], "width": 1280, "height": 704, "upscale_method": "lanczos", "keep_proportion": "total_pixels", "pad_color": "0, 0, 0", "crop_position": "center", "divisible_by": 32, "device": "cpu"}},
             "17": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sam3.1_multiplex_fp16.safetensors"}},
             "18": {"class_type": "CLIPTextEncode", "inputs": {"text": "people", "clip": ["17", 1]}},
-            "19": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["16", 0], "model": ["17", 0], "detection_threshold": 0.3, "max_objects": 2, "detect_interval": 1, "conditioning": ["18", 0]}},
-            "20": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["13", 0], "model": ["17", 0], "detection_threshold": 0.3, "max_objects": 2, "detect_interval": 1, "conditioning": ["18", 0]}},
-            "21": {"class_type": "SCAIL2ColoredMask", "inputs": {"driving_track_data": ["19", 0], "ref_track_data": ["20", 0], "object_indices": "", "sort_by": "left_to_right", "replacement_mode": True}},
+            "19": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["16", 0], "model": ["17", 0], "detection_threshold": 0.3, "max_objects": 1, "detect_interval": 1, "conditioning": ["18", 0]}},
+            "20": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["13", 0], "model": ["17", 0], "detection_threshold": 0.3, "max_objects": 1, "detect_interval": 1, "conditioning": ["18", 0]}},
+            "21": {"class_type": "SCAIL2ColoredMask", "inputs": {"driving_track_data": ["19", 0], "ref_track_data": ["20", 0], "object_indices": "", "sort_by": "area", "replacement_mode": True}},
             "22": {"class_type": "WanSCAILToVideo", "inputs": {"positive": ["7", 0], "negative": ["8", 0], "vae": ["9", 0], "width": ["16", 1], "height": ["16", 2], "length": min(length, 81), "batch_size": 1, "pose_strength": pose_strength, "pose_start": 0.0, "pose_end": 1.0, "video_frame_offset": 0, "previous_frame_count": 5, "pose_video": ["16", 0], "pose_video_mask": ["21", 0], "reference_image": ["13", 0], "reference_image_mask": ["21", 1], "clip_vision_output": ["14", 0], "replacement_mode": True}},
             "23": {"class_type": "SamplerCustom", "inputs": {"model": ["3", 0], "add_noise": True, "noise_seed": seed, "cfg": cfg, "positive": ["22", 0], "negative": ["22", 1], "sampler": ["4", 0], "sigmas": ["5", 0], "latent_image": ["22", 2]}},
             "24": {"class_type": "VAEDecode", "inputs": {"samples": ["23", 0], "vae": ["9", 0]}},
@@ -7178,14 +7269,14 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
             produced += new_frames
             chunk += 1
         graph["25"] = {"class_type": "VHS_VideoCombine", "inputs": {"images": [combined, 0], "audio": ["15", 2], "frame_rate": float(fps), "loop_count": 0, "filename_prefix": prefix, "format": "video/h264-mp4", "pingpong": False, "save_output": True}}
-        return graph
+        return finish_motion_graph(graph, settings, source_path, fps, length, probe=probe)
     # ResizeImageMaskNode is a V3 dynamic-combo node: the chosen resize_type's
     # parameter is serialized as a prefixed sibling key (e.g. resize_type.megapixels).
     graph = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors", "weight_dtype": "default"}},
         "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": "Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors", "strength_model": lora_strength}},
         "3": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": shift}},
-        "4": {"class_type": "WanContextWindowsManual", "inputs": {"model": ["3", 0], "context_length": context_length, "context_overlap": 29, "context_schedule": "standard_static", "context_stride": 1, "closed_loop": False, "fuse_method": "pyramid", "freenoise": True, "retain_first_frame": False, "split_conds_to_windows": False}},
+        "4": {"class_type": "WanContextWindowsManual", "inputs": {"model": ["3", 0], "context_length": context_length, "context_overlap": min(29, max(0, context_length - 5)), "context_schedule": "standard_static", "context_stride": 1, "closed_loop": False, "fuse_method": "pyramid", "freenoise": True, "retain_first_frame": False, "split_conds_to_windows": False}},
         "5": {"class_type": "CLIPLoader", "inputs": {"clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan", "device": "default"}},
         "6": {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": ["5", 0]}},
         "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["5", 0]}},
@@ -7196,12 +7287,12 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         "12": {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["11", 0], "resize_type": "scale to multiple", "resize_type.multiple": 32, "scale_method": "nearest-exact"}},
         "13": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["9", 0], "image": ["12", 0], "crop": "none"}},
         "14": {"class_type": "GetImageSize", "inputs": {"image": ["12", 0]}},
-        "15": {"class_type": "VHS_LoadVideoPath", "inputs": {"video": video_path, "force_rate": float(fps), "custom_width": 0, "custom_height": 0, "frame_load_cap": length, "skip_first_frames": 0, "select_every_nth": 1}},
+        "15": {"class_type": "VHS_LoadVideoPath", "inputs": {"video": video_path, "force_rate": float(fps), "custom_width": decode_width, "custom_height": decode_height, "frame_load_cap": length, "skip_first_frames": 0, "select_every_nth": 1}},
         "16": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sam3.1_multiplex_fp16.safetensors"}},
         "17": {"class_type": "CLIPTextEncode", "inputs": {"text": "human", "clip": ["16", 1]}},
         "18": {"class_type": "CLIPTextEncode", "inputs": {"text": "human", "clip": ["16", 1]}},
-        "19": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["15", 0], "model": ["16", 0], "detection_threshold": 0.5, "max_objects": 0, "detect_interval": 1, "conditioning": ["17", 0]}},
-        "20": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["12", 0], "model": ["16", 0], "detection_threshold": 0.5, "max_objects": 0, "detect_interval": 1, "conditioning": ["18", 0]}},
+        "19": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["15", 0], "model": ["16", 0], "detection_threshold": 0.5, "max_objects": 1, "detect_interval": 1, "conditioning": ["17", 0]}},
+        "20": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["12", 0], "model": ["16", 0], "detection_threshold": 0.5, "max_objects": 1, "detect_interval": 1, "conditioning": ["18", 0]}},
         "21": {"class_type": "SCAIL2ColoredMask", "inputs": {"driving_track_data": ["19", 0], "ref_track_data": ["20", 0], "object_indices": "", "sort_by": "area", "replacement_mode": False}},
         "22": {"class_type": "WanSCAILToVideo", "inputs": {"positive": ["6", 0], "negative": ["7", 0], "vae": ["8", 0], "width": ["14", 0], "height": ["14", 1], "length": length, "batch_size": 1, "pose_strength": pose_strength, "pose_start": 0.0, "pose_end": 1.0, "video_frame_offset": 0, "previous_frame_count": 5, "pose_video": ["15", 0], "pose_video_mask": ["21", 0], "reference_image": ["12", 0], "reference_image_mask": ["21", 1], "clip_vision_output": ["13", 0], "replacement_mode": False}},
         "23": {"class_type": "KSampler", "inputs": {"model": ["4", 0], "seed": seed, "steps": steps, "cfg": cfg, "sampler_name": sampler, "scheduler": scheduler, "positive": ["22", 0], "negative": ["22", 1], "latent_image": ["22", 2], "denoise": 1.0}},
@@ -7209,7 +7300,8 @@ def scail_dance_prompt(settings: dict, uploads: dict[str, str] | None = None) ->
         "25": {"class_type": "VHS_VideoCombine", "inputs": {"images": ["24", 0], "audio": ["15", 2], "frame_rate": float(fps), "loop_count": 0, "filename_prefix": prefix, "format": "video/h264-mp4", "pingpong": False, "save_output": True}},
     }
 
-    return graph
+    return finish_motion_graph(graph, settings, source_path, fps, length, probe=probe)
+
 
 
 def zimage_prompt(settings: dict, uploads: dict[str, str] | None = None) -> dict:
@@ -11838,7 +11930,7 @@ def upsert_character(
             create_body = dict(body)
             create_body.setdefault("visualClass", "unknown")
             clean = _clean_character(create_body)
-            cid = _available_character_id(clean["id"], set(by_id))
+            cid = _available_character_id(clean["id"], set(by_id), reserve_official=True)
             clean["id"] = cid
             clean["created"] = now
             clean["updated"] = now
@@ -12094,13 +12186,27 @@ def generate_post(
     keywords: str = "",
     *,
     exact_backend: bool = False,
+    provider: str = "auto",
 ) -> dict:
+    if provider not in {"auto", "ollama"}:
+        raise ValueError("不支援的文字引擎")
+    if exact_backend and provider != "auto":
+        raise ValueError("此角色的文字引擎已固定")
     sister = POST_SISTERS.get(sister_id)
     if sister is None:
         raise ValueError(f"不支援的貼文角色模組：{sister_id or '空白'}")
     system = _post_persona_system(sister)
     user = _post_task_prompt(platform, tone, topic, extra, mode, length, keywords)
     backend = sister["backend"]
+    if provider == "ollama":
+        from local_text import generate_text, readiness
+        base_url = os.environ.get("CASTLE_LOCAL_TEXT_URL", "").strip()
+        state = readiness(base_url) if base_url else {"ready": False, "qualified": False}
+        if not state.get("ready") or not state.get("qualified"):
+            raise ValueError("本機文字服務尚未完成執行驗證")
+        result = generate_text(system, user, base_url=base_url,
+                               comfy_url=DEFAULT_COMFY)
+        return {**result, "sister": sister["name"]}
     try:
         if backend == "gemini":
             if not _lab_secret("GEMINI_API_KEY"):
@@ -14118,7 +14224,26 @@ def character_angles_prompt(settings: dict, uploads: dict | None = None) -> dict
                           prefix=output_prefix(settings, "character-angles"))
 
 
+def minimax_music3_prompt(settings: dict, uploads=None) -> dict:
+    return build_music_prompt("music-minimax3", {**settings, "prefix": output_prefix(settings, "music-minimax3")}, object_info_snapshot() or {})
+
+
+def yue2_music_prompt(settings: dict, uploads=None) -> dict:
+    return build_music_prompt("music-yue2", {**settings, "prefix": output_prefix(settings, "music-yue2")}, object_info_snapshot() or {})
+
+
+def index_tts25_prompt(settings: dict, uploads=None) -> dict:
+    from index_tts import runtime_readiness
+    state = runtime_readiness()
+    if not state.get("ready") or not state.get("qualified"):
+        raise ValueError("IndexTTS 獨立執行環境尚未就緒")
+    return build_index_tts_prompt({**settings, "prefix": output_prefix(settings, "index-tts25")}, uploads or {}, object_info_snapshot() or {})
+
+
 BUILDERS = {
+    "index_tts25": index_tts25_prompt,
+    "minimax_music3": minimax_music3_prompt,
+    "yue2": yue2_music_prompt,
     "qwen21_angles": qwen21_angles_prompt,
     "character_angles": character_angles_prompt,
     "qwen21_character": character_photoshoot_prompt,
@@ -17616,6 +17741,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.handle_legacy_entrypoint():
             return
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/production-studio"):
+            from production_studio.api import handle
+            if handle(self, "GET", parsed.path, parsed.query):
+                return
         if workflow_library.handle_get(self, parsed.path, parsed.query):
             return
         if parsed.path.startswith("/api/integrations/presenter-voice/jobs/") and parsed.path.endswith("/audio"):
@@ -18080,6 +18209,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Forbidden origin"}, 403)
             return
         path = parsed.path
+        if path.startswith("/api/production-studio"):
+            from production_studio.api import handle
+            if handle(self, "POST", path, parsed.query):
+                return
         if not parsed.query and workflow_library.handle_post(self, path):
             return
         if path == "/api/productions" and not parsed.query:
@@ -23652,6 +23785,7 @@ class Handler(BaseHTTPRequestHandler):
                 length,
                 keywords,
                 exact_backend=variant_id == "post.ai-sister.provider.v1",
+                **({"provider": settings["provider"]} if settings.get("provider") not in (None, "auto") else {}),
             )
             if character_context:
                 user = self.current_user()

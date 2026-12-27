@@ -95,7 +95,7 @@
     // No fallthrough to native fetch: unknown calls fail closed in memory.
     switch (url.pathname) {
       case '/api/auth/status': return reply({configured: true, authenticated: true, lane: 'local', user: {email: 'documentation@example.invalid', displayName: '說明模式', role: 'admin', operator: true}});
-      case '/api/features': return reply({studios: registry.studios, features: registry.features.map(feature => ({...feature, ready: true, runnable: !['storage', 'gated'].includes(feature.kind), missingModels: [], missingNodes: [], documentationOnly: true}))});
+      case '/api/features': return reply({studios: registry.studios, features: registry.features.map(feature => ({...feature, ready: registry.demos?.[feature.id]?.output?.kind !== 'unavailable', runtimeReason: registry.demos?.[feature.id]?.output?.kind === 'unavailable' ? registry.demos[feature.id].output.reason : '', runnable: !['storage', 'gated'].includes(feature.kind), missingModels: [], missingNodes: [], documentationOnly: true}))});
       case '/api/characters': {
         window.WebComfyCharacterSession?.install?.(registry);
         const listed = window.WebComfyCharacterSession?.listedCharacters?.() || [];
@@ -269,8 +269,11 @@
   function openHelp(opener = document.activeElement) {
     const content = el('div', '', 'workflow-details');
     content.append(el('p', '這是 Web ComfyUI 的互動說明版，使用與本機版相同的頁面、按鈕和表單。', 'workflow-summary'));
-    const release = el('section', '', 'workflow-guide-section');release.dataset.releaseNotes = 'v1.0.0';
-    const releaseTitle = el('h3');releaseTitle.append(label('v1.0.0 · 版本更新', 'v1.0.0 · What’s new'));release.append(releaseTitle);
+    const release = el('section', '', 'workflow-guide-section');release.dataset.releaseNotes = 'v1.1.0';
+    const releaseTitle = el('h3');releaseTitle.append(label('v1.1.0 · 版本更新', 'v1.1.0 · What’s new'));release.append(releaseTitle);
+    const editorNote = el('p');
+    editorNote.append(label('本機剪輯台支援離線字幕、逐鏡採用與 MP4 輸出。', 'The local editor supports offline captions, per-shot review and MP4 export.'));
+    release.append(editorNote);
     {const note = el('p');note.append(label('圖片、影片、本機聲音、角色、運算安排與工作庫整合於本機控制台；音樂條目包含上游參考。', 'Images, video, local voice, characters, compute placement and a workflow library share the local console; music entries include upstream references.'));release.append(note);}
     {const note = el('p');note.append(label('已驗證：原生 Linux 上的自動化 CPU 測試與瀏覽器測試。尚未驗證：WSL2，以及本版本在真實 GPU 上的完整執行。在後續版本說明更新之前，請將這兩項視為未驗證。', 'Verified on native Linux with the automated CPU test suite and browser tests. Not yet verified: WSL2, and end-to-end runs on a real GPU for this exact release. Treat both as unverified until a later release note says otherwise.'));release.append(note);}
     {const note = el('p');note.append(label('Colab 託管 VOICE 為 Preview / 試演模式，尚未通過資格驗證；控制台已標示，僅管理員可使用，不會自行啟動。本機語音生成是一般功能，仍需安裝對應依賴。', 'The Colab-hosted VOICE lane is Preview / 試演模式: it has not passed qualification, is labelled in the console, is available to admins only, and never starts on its own. Local voice generation is a regular feature with its own dependencies.'));release.append(note);}

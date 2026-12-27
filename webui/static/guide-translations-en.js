@@ -550,5 +550,12 @@ window.WebComfyI18n?.register({
   "SAM3 主體分割": "SAM3 subject segmentation",
   "二值遮罩": "Binary mask",
   "需原生 SAM3 節點及 sam3.1_multiplex_fp16.safetensors；不需擴散模型或 IPAdapter。": "Requires native SAM3 nodes and sam3.1_multiplex_fp16.safetensors; no diffusion model or IPAdapter is needed.",
-  "不重畫臉或服裝，不自動補光或生成陰影；去背邊緣需檢查。": "Does not redraw faces or clothing, relight the subject, or generate shadows. Check the cutout edges."
+  "不重畫臉或服裝，不自動補光或生成陰影；去背邊緣需檢查。": "Does not redraw faces or clothing, relight the subject, or generate shadows. Check the cutout edges.",
+  "確認模型與節點已安裝；本頁只提供來源說明，不啟動任何模型。": "Confirm models and nodes are installed; this page only documents source and starts no model.",
+  "在本機表單填入必要輸入，明確選擇模型後提交一次。": "Complete the local form, select the model explicitly and submit once.",
+  "檢查自己帳號的工作結果與音訊；未完成的工作不顯示成品。": "Inspect your account’s job result and audio; incomplete jobs do not display an output.",
+  "尚無可公開的此模型執行收據；不顯示替代音訊，也不提供託管平台配方。": "No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.",
+  "文字描述與選用歌詞送入 MiniMax-Music3，本機生成音訊；本站尚無此模型的公開實測成品。": "Description and optional lyrics are sent to MiniMax-Music3 for local audio generation. This site has no published recorded result for this model.",
+  "文字描述與選用歌詞送入 YuE2，本機生成音訊；本站尚無此模型的公開實測成品。": "Description and optional lyrics are sent to YuE2 for local audio generation. This site has no published recorded result for this model.",
+  "使用有權使用的參考聲音與文字，在獨立離線環境執行 IndexTTS 2.5；安裝檢查不代表推論已驗證。": "Use authorized reference audio and text with IndexTTS 2.5 in an isolated offline runtime. Installation checks do not verify inference."
 });

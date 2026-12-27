@@ -338,3 +338,15 @@ def test_r34_detected_type_is_safe_and_cleared_on_rotation(env,kind,label,reason
  if reason:assert row['disabled_code']==reason and not row['can_enable']
  write(c,secret=('test-' + 'key-not-' + 'secret-0002'))
  assert card(c,'runninghub')['key_type_label']=='尚未確認金鑰類型' and card(c,'runninghub')['account_type'] is None
+
+
+def test_legacy_provider_escape_has_classified_safe_error(env,tmp_path):
+    c=env.console()
+    target=c._legacy_path('runninghub').parent
+    target.parent.mkdir(parents=True)
+    outside=tmp_path/'outside';outside.mkdir()
+    (outside/'config.json').write_text(json.dumps({'api_key':SECRET}))
+    target.symlink_to(outside,target_is_directory=True)
+    with pytest.raises(ComputeRoutingError) as caught:c.snapshot()
+    assert caught.value.code=='connection_unavailable' and caught.value.status==409
+    assert SECRET not in str(caught.value) and str(outside) not in str(caught.value)

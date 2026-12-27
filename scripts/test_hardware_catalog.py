@@ -22,7 +22,8 @@ def hardware():
 
 
 def test_all_actual_features_and_profiles(hardware):
-    assert len(hardware['features']) == 24  # 23 source forms plus character creation
+    assert len(hardware['features']) == 27  # 26 source forms plus character creation
+    assert set(hardware['features']) == {row['id'] for row in app_catalog(ROOT)['features']} | {'character-create'}
     assert {p['id'] for p in hardware['profiles']} == {'none','vram-8','vram-12','vram-16','vram-24','vram-32','dual-24','autoip'}
     assert all(p['effective_vram_gb'] == max(p['cards_gb'],default=0) for p in hardware['profiles'])
     assert hardware['features']['text2img']['model_names'][0] == 'z_image_turbo_bf16.safetensors'
@@ -45,7 +46,7 @@ def test_thresholds_do_not_pool_cards(hardware):
     assert can_use(hardware,'dance','vram-32')
     for fid in hardware['features']:
         assert can_use(hardware,fid,'dual-24') == can_use(hardware,fid,'vram-24')
-        assert can_use(hardware,fid,'autoip')
+        assert can_use(hardware,fid,'autoip') is (hardware['features'][fid]['estimated_vram_gb'] is not None)
     assert not can_use(hardware,'unreviewed','autoip')
     assert not can_use(hardware,'text2img','unreviewed')
 
@@ -102,12 +103,19 @@ BROWSER=r'''<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
  check(form.querySelector('.hardware-reason').textContent.includes('48 GB'),'dual reason');
  form.querySelector('.app-demo').dataset.state='running';generate.disabled=true;h.setProfile('none');h.setProfile('autoip');check(generate.disabled,'running remains disabled');
  form.querySelector('.app-demo').dataset.state='idle';h.decorate('text2img',form);check(!generate.disabled,'finished demo restores allowed generation');
- for(const id of Object.keys(DATA.features))check(h.canUse(id),'cloud simulation coverage '+id);
+ for(const id of Object.keys(DATA.features))check(h.canUse(id)===(DATA.features[id].estimated_vram_gb!==null),'cloud simulation coverage '+id);
  check(form.querySelector('.hardware-reason').textContent.includes('不扣點'),'cloud disclosure');
  WebComfyI18n.setLanguage('en');await wait();check(form.querySelector('.hardware-reason').textContent.includes('actual supported models'),'English provider qualification');
  check(input.value==='my prompt 文生圖'&&file.files[0].name==='reference.png','profile preserves prompts and files');
  check(form.querySelectorAll('.hardware-feature-status').length===1,'idempotent notice');
  check(sessionStorage.getItem('webcomfy.demo.hardware')==='autoip','preference saved locally');
+ for(const id of ['music-minimax3','music-yue2','index-tts25']){
+   const originalId=form.dataset.demoId;form.dataset.demoId=id;
+   for(const p of DATA.profiles){h.setProfile(p.id);check(!h.canUse(id)&&generate.disabled,'unrecorded generation disabled '+id+' '+p.id);}
+   check(form.querySelector('.hardware-simulation-hint').hidden&&form.querySelector('.hardware-cloud-option').hidden,'no substitute cloud claim '+id);
+   check(form.querySelector('.hardware-reason').textContent.includes('No public hardware plan'),'unrecorded hardware explanation '+id);
+   form.dataset.demoId=originalId;
+ }
  check(document.documentElement.scrollWidth<=innerWidth+1,'page overflow');const header=document.getElementById('appTopbar');check(header.scrollWidth<=header.clientWidth+1,'header overflow');
  check(!h.canUse('unknown')&&!h.setProfile('unknown'),'unknown fails closed');
  result.textContent='PASS';

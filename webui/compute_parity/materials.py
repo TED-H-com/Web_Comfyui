@@ -9,6 +9,8 @@ class Materials:
     def __init__(self, web, root): self.web,self.root=web,Path(root)
     def catalog(self):
         try:
+            if self.root.parent.is_symlink() or self.root.is_symlink() or (self.root / 'catalog.json').is_symlink():
+                return {'cases': []}
             raw = json.loads((self.root / 'catalog.json').read_text())
         except (OSError, ValueError, RecursionError):
             return {'cases': []}

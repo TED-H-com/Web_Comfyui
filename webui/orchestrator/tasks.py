@@ -820,8 +820,21 @@ def _reel_qc_host_reaction_report_records(
     return filtered
 
 
+def _reel_voice_lab_root(source_root: Path) -> Path:
+    """Keep the voice runtime beside the configured link, not its data target."""
+    explicit = os.environ.get("CASTLE_REEL_VOICE_LAB_ROOT", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve(strict=True)
+    configured = Path(os.environ.get(
+        "CASTLE_REEL5_SOURCE_ROOT", Path.home() / ".local/share/web-comfyui/integrations/voice/video-mvp",
+    )).expanduser()
+    if configured.resolve() == source_root.resolve():
+        return configured.absolute().parent.resolve()
+    return source_root.absolute().parent.resolve()
+
+
 def _reel_voice_reference_records(source_root: Path) -> list[dict]:
-    voice_lab = source_root.resolve().parent
+    voice_lab = _reel_voice_lab_root(source_root)
     refs_path = voice_lab / "refs.json"
     if refs_path.is_symlink() or not refs_path.is_file():
         raise ValueError("Reel voice reference registry is missing or unsafe")
@@ -857,7 +870,7 @@ def _reel_voice_reference_records(source_root: Path) -> list[dict]:
 
 
 def _reel_breezyvoice_engine_records(source_root: Path) -> list[dict]:
-    engine_root = source_root.resolve().parent / "BreezyVoice"
+    engine_root = _reel_voice_lab_root(source_root) / "BreezyVoice"
     entry = engine_root / "single_inference.py"
     if engine_root.is_symlink() or not engine_root.is_dir() or entry.is_symlink() or not entry.is_file():
         raise ValueError("BreezyVoice inference engine is missing or unsafe")
@@ -891,7 +904,7 @@ def _reel_breezyvoice_engine_records(source_root: Path) -> list[dict]:
         "sha256": _file_sha256(path),
     } for path in sorted(engine_files, key=lambda item: item.relative_to(engine_root).as_posix())]
 
-    voice_lab = source_root.resolve().parent
+    voice_lab = _reel_voice_lab_root(source_root)
     g2pw_roots = [
         path for path in (voice_lab / ".venv/lib").glob("python*/site-packages/g2pw")
         if path.is_dir() and not path.is_symlink()
@@ -924,7 +937,7 @@ def _reel_breezyvoice_engine_records(source_root: Path) -> list[dict]:
 
 def _reel_whisper_implementation_records(source_root: Path) -> list[dict]:
     """Pin the installed OpenAI Whisper code, data files, and package version."""
-    voice_lab = source_root.resolve().parent
+    voice_lab = _reel_voice_lab_root(source_root)
     site_packages = [
         path for path in (voice_lab / ".venv/lib").glob("python*/site-packages")
         if path.is_dir() and not path.is_symlink()
@@ -3862,7 +3875,7 @@ def _reel_runtime_source_roots(source_root: Path) -> dict[str, Path]:
             "CASTLE_REEL_WHISPER_CACHE_ROOT must end in /whisper so OpenAI Whisper consumes it")
     return {
         "video_mvp": source_root.resolve(),
-        "voice_lab": source_root.resolve().parent,
+        "voice_lab": _reel_voice_lab_root(source_root),
         "breezyvoice_cache": Path(os.environ.get(
             "CASTLE_REEL_BREEZYVOICE_CACHE_ROOT",
             Path.home() / ".cache/huggingface/hub/models--MediaTek-Research--BreezyVoice-300M",
@@ -4796,7 +4809,7 @@ def _native_sister_rig_entries(source_root: Path, episode: str, theme: str) -> l
 def _qc_rig_source_records(
     source_root: Path, episode: str, theme: str,
 ) -> list[dict]:
-    voice_lab = source_root.parent.resolve()
+    voice_lab = _reel_voice_lab_root(source_root)
     records = []
     seen = set()
 
@@ -7747,7 +7760,7 @@ def _validate_reel_qc_rig_handoff(
         or not rows
     ):
         raise ValueError("QC rig source manifest identity is invalid")
-    voice_lab = source_root.parent.resolve()
+    voice_lab = _reel_voice_lab_root(source_root)
     seen = set()
     for index, row in enumerate(rows):
         if not isinstance(row, dict):

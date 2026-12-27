@@ -6,6 +6,17 @@ Notable changes to Web_Comfyui are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-27
+
+### Added
+
+- Local media import, shot ordering, trims, offline speech, subtitle preview and reviewed MP4 export. Saved revisions survive restarts.
+- 加入本機素材、鏡頭排序、裁切、離線辨識、字幕預覽與審片後 MP4 輸出。重啟後可讀回歷史版本。
+
+- MiniMax-Music3 and YuE2 creation forms and local workflow adapters.
+- Pinned local Qwen text and IndexTTS adapters, with console dispatch disabled until runtime qualification is complete. Installed files alone do not enable inference.
+
+
 ### Fixed
 
 - The guide and demo pages declare a site icon. Browsers no longer request a missing
@@ -108,5 +119,6 @@ WSL2, and end-to-end runs on a real GPU for this exact release.
 - Approving the Colab runner changes every bundle id. Local measurements are kept. RunningHub,
   Comfy Cloud and AutoIP readiness and quote records need to be confirmed again.
 
-[Unreleased]: https://github.com/TED-H-com/Web_Comfyui/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/TED-H-com/Web_Comfyui/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.1.0
 [1.0.0]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0

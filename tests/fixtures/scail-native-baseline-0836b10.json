@@ -1,0 +1,367 @@
+{
+  "source": "webui/server.py#scail_dance_prompt",
+  "revision": "0836b10f783886df7c5193e8d7ba129d5fea6ddb",
+  "source_sha256": "0783dd4922565dd7322a0e99c8fdd5011d8a55ee4480aa9645b37bdbc344d3d2",
+  "scope": "static graph, synthetic inputs, no model execution",
+  "settings": {
+    "mode": "animate",
+    "positive": "Synthetic person waves beside a blue wall.",
+    "negative": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，杂乱的背景，三条腿，背景人很多，倒着走",
+    "poseStrength": 1.0,
+    "length": 133,
+    "fps": 16,
+    "steps": 6,
+    "seed": -1
+  },
+  "uploads": {
+    "reference": "reference.png",
+    "video": "video.mp4"
+  },
+  "graph": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "wan2.1_14B_SCAIL_2_fp8_scaled.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "lora_name": "Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors",
+        "strength_model": 1.0
+      }
+    },
+    "3": {
+      "class_type": "ModelSamplingSD3",
+      "inputs": {
+        "model": [
+          "2",
+          0
+        ],
+        "shift": 5.0
+      }
+    },
+    "4": {
+      "class_type": "WanContextWindowsManual",
+      "inputs": {
+        "model": [
+          "3",
+          0
+        ],
+        "context_length": 81,
+        "context_overlap": 29,
+        "context_schedule": "standard_static",
+        "context_stride": 1,
+        "closed_loop": false,
+        "fuse_method": "pyramid",
+        "freenoise": true,
+        "retain_first_frame": false,
+        "split_conds_to_windows": false
+      }
+    },
+    "5": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "type": "wan",
+        "device": "default"
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "Synthetic person waves beside a blue wall.",
+        "clip": [
+          "5",
+          0
+        ]
+      }
+    },
+    "7": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，杂乱的背景，三条腿，背景人很多，倒着走",
+        "clip": [
+          "5",
+          0
+        ]
+      }
+    },
+    "8": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "wan_2.1_vae.safetensors"
+      }
+    },
+    "9": {
+      "class_type": "CLIPVisionLoader",
+      "inputs": {
+        "clip_name": "clip_vision_h.safetensors"
+      }
+    },
+    "10": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "reference.png"
+      }
+    },
+    "11": {
+      "class_type": "ResizeImageMaskNode",
+      "inputs": {
+        "input": [
+          "10",
+          0
+        ],
+        "resize_type": "scale total pixels",
+        "resize_type.megapixels": 0.5,
+        "scale_method": "nearest-exact"
+      }
+    },
+    "12": {
+      "class_type": "ResizeImageMaskNode",
+      "inputs": {
+        "input": [
+          "11",
+          0
+        ],
+        "resize_type": "scale to multiple",
+        "resize_type.multiple": 32,
+        "scale_method": "nearest-exact"
+      }
+    },
+    "13": {
+      "class_type": "CLIPVisionEncode",
+      "inputs": {
+        "clip_vision": [
+          "9",
+          0
+        ],
+        "image": [
+          "12",
+          0
+        ],
+        "crop": "none"
+      }
+    },
+    "14": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "12",
+          0
+        ]
+      }
+    },
+    "15": {
+      "class_type": "VHS_LoadVideoPath",
+      "inputs": {
+        "video": "/synthetic-input/video.mp4",
+        "force_rate": 16.0,
+        "custom_width": 0,
+        "custom_height": 0,
+        "frame_load_cap": 133,
+        "skip_first_frames": 0,
+        "select_every_nth": 1
+      }
+    },
+    "16": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "sam3.1_multiplex_fp16.safetensors"
+      }
+    },
+    "17": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "human",
+        "clip": [
+          "16",
+          1
+        ]
+      }
+    },
+    "18": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "human",
+        "clip": [
+          "16",
+          1
+        ]
+      }
+    },
+    "19": {
+      "class_type": "SAM3_VideoTrack",
+      "inputs": {
+        "images": [
+          "15",
+          0
+        ],
+        "model": [
+          "16",
+          0
+        ],
+        "detection_threshold": 0.5,
+        "max_objects": 0,
+        "detect_interval": 1,
+        "conditioning": [
+          "17",
+          0
+        ]
+      }
+    },
+    "20": {
+      "class_type": "SAM3_VideoTrack",
+      "inputs": {
+        "images": [
+          "12",
+          0
+        ],
+        "model": [
+          "16",
+          0
+        ],
+        "detection_threshold": 0.5,
+        "max_objects": 0,
+        "detect_interval": 1,
+        "conditioning": [
+          "18",
+          0
+        ]
+      }
+    },
+    "21": {
+      "class_type": "SCAIL2ColoredMask",
+      "inputs": {
+        "driving_track_data": [
+          "19",
+          0
+        ],
+        "ref_track_data": [
+          "20",
+          0
+        ],
+        "object_indices": "",
+        "sort_by": "area",
+        "replacement_mode": false
+      }
+    },
+    "22": {
+      "class_type": "WanSCAILToVideo",
+      "inputs": {
+        "positive": [
+          "6",
+          0
+        ],
+        "negative": [
+          "7",
+          0
+        ],
+        "vae": [
+          "8",
+          0
+        ],
+        "width": [
+          "14",
+          0
+        ],
+        "height": [
+          "14",
+          1
+        ],
+        "length": 133,
+        "batch_size": 1,
+        "pose_strength": 1.0,
+        "pose_start": 0.0,
+        "pose_end": 1.0,
+        "video_frame_offset": 0,
+        "previous_frame_count": 5,
+        "pose_video": [
+          "15",
+          0
+        ],
+        "pose_video_mask": [
+          "21",
+          0
+        ],
+        "reference_image": [
+          "12",
+          0
+        ],
+        "reference_image_mask": [
+          "21",
+          1
+        ],
+        "clip_vision_output": [
+          "13",
+          0
+        ],
+        "replacement_mode": false
+      }
+    },
+    "23": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "4",
+          0
+        ],
+        "seed": 73,
+        "steps": 6,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "positive": [
+          "22",
+          0
+        ],
+        "negative": [
+          "22",
+          1
+        ],
+        "latent_image": [
+          "22",
+          2
+        ],
+        "denoise": 1.0
+      }
+    },
+    "24": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "23",
+          0
+        ],
+        "vae": [
+          "8",
+          0
+        ]
+      }
+    },
+    "25": {
+      "class_type": "VHS_VideoCombine",
+      "inputs": {
+        "images": [
+          "24",
+          0
+        ],
+        "audio": [
+          "15",
+          2
+        ],
+        "frame_rate": 16.0,
+        "loop_count": 0,
+        "filename_prefix": "test-output",
+        "format": "video/h264-mp4",
+        "pingpong": false,
+        "save_output": true
+      }
+    }
+  }
+}

@@ -143,7 +143,7 @@ def test_project_homepage_and_demo_entry(tmp_path):
                         assert not any('/api/' in url or urlsplit(url).netloc != urlsplit(base).netloc for url in requests)
                         page.locator('#docsHelpButton').click()
                         page.wait_for_selector('[data-guide-index]')
-                        assert page.locator('[data-guide-index] a').count() == 24
+                        assert page.locator('[data-guide-index] a').count() == 27
                         assert 'Not yet verified: WSL2' in page.locator('[data-release-notes]').inner_text()
                         assert 'admins only' in page.locator('[data-release-notes]').inner_text()
                         page.locator('.sheet-close').click()

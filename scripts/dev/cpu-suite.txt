@@ -20,6 +20,7 @@ scripts/test_collector_r35_integration.py
 scripts/test_compute_collector.py
 scripts/test_compute_parity_hosted_h1.py
 scripts/test_compute_parity_p1.py
+scripts/test_compute_admission_followups.py
 scripts/test_compute_r29.py
 scripts/test_compute_r29b.py
 scripts/test_compute_r29c.py

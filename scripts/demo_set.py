@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from scripts.demo_catalog import UNRECORDED_FEATURES
+
 SUBJECT_KEYS = {
     'id', 'name_zh', 'name_en', 'gender', 'age', 'domain', 'listed',
     'role_zh', 'role_en', 'description_zh', 'description_en',
@@ -538,8 +540,22 @@ def validate_demo_set(
                 if case.get('display') is True:
                     displayed_by_feature.setdefault(case['feature_id'], []).append(case)
 
-            # Rule 10: every key of app_guide['demos'] has >= 1 displayed case
-            for demo_key in app_guide.get('demos', {}):
+            # Rule 10: reviewed guide-only entries have no result; all other
+            # demos retain the requirement for at least one displayed case.
+            for demo_key, demo in app_guide.get('demos', {}).items():
+                output = demo.get('output', {})
+                guide_only = (
+                    demo_key in UNRECORDED_FEATURES
+                    and demo.get('evidence') == {'kind': 'not-recorded'}
+                    and set(output) == {'kind', 'images', 'reason', 'reason_en'}
+                    and output['kind'] == 'unavailable' and output['images'] == []
+                    and all(isinstance(output[key], str) and output[key].strip()
+                            for key in ('reason', 'reason_en'))
+                )
+                if guide_only:
+                    if displayed_by_feature.get(demo_key):
+                        errors.append(f'guide-only demo must not claim displayed cases: {demo_key!r}')
+                    continue
                 if not displayed_by_feature.get(demo_key):
                     errors.append(f'final status missing displayed case for demo {demo_key!r}')
 

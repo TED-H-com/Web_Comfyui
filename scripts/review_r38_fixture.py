@@ -44,7 +44,7 @@ def rig(tmp_path,monkeypatch):
     def forbidden(*a,**k):raise AssertionError('Real bridge forbidden')
     monkeypatch.setattr(Bridge,'__call__',forbidden)
     monkeypatch.setattr(ColabService,'start',lambda self:None)
-    clock=[1000000.0];bridge=OfflineBridge();s=ColabService(tmp_path/'colab',bridge,lambda:clock[0]);bridge.clock=lambda:clock[0]
+    clock=[1000000.0];bridge=OfflineBridge();s=ColabService(tmp_path/'colab',bridge,lambda:clock[0],monotonic=lambda:clock[0]);bridge.clock=lambda:clock[0]
     owner='owner-a';account=s.create_account(owner,'offline')['id'];s.account_action(owner,account,'refresh',{})
     from test_compute_parity_p1 import synthetic_material_bundle
     bundle = synthetic_material_bundle(tmp_path)

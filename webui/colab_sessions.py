@@ -167,6 +167,8 @@ class WorkSessions:
                 raise ColabError('工作階段關閉中，請等候釋放')
             if account_id and active['account_id'] != account_id:
                 raise ColabError('已開啟工作階段的帳號與估價不符')
+            self.require_catalog_plan()
+            self._require_current_session(active)
             return active
         self._require_shipped_sources()
         account_id = self.select_account(owner, quote, account_id)
@@ -231,13 +233,20 @@ class WorkSessions:
                 'attempts':0, 'gpu_index':0, 'retry_at':0, 'units_observed':0, 'session_units':0,
                 'job_units':0, 'last_tick':self.s.clock(), 'released':False}
 
-    def begin_admission(self,db,owner,bundle=None):
+    def begin_admission(self,db,owner,bundle=None,*,sources_checked=False,checked_session=None):
         """Verify a replacement outside the write lock, then bind its snapshot."""
         verified=False
         while True:
             db.execute('BEGIN IMMEDIATE')
             rows=[json.loads(r[0]) for r in db.execute('SELECT state FROM work_sessions')]
-            if verified or any(r['phase']!='closed' and r['owner']==owner for r in rows):return
+            active=next((r for r in rows if r['phase']!='closed' and r['owner']==owner),None)
+            if verified or (sources_checked and (active or {}).get('id')==checked_session):return
+            if active:
+                db.rollback()
+                self.require_catalog_plan(bundle)
+                self._require_current_session(active)
+                sources_checked=True;checked_session=active['id']
+                continue
             db.rollback()
             self._require_admission_sources(bundle)
             verified=True
@@ -686,22 +695,42 @@ class WorkSessions:
     def _catalog_bundles(self):
         from colab_service import ColabError
         from compute_parity.contracts import validate_bundle
+        from colab_runner_pins import plain_name
         catalog=self.s.root.parent/'compute-parity/bundles-r29'
         try:
             if catalog.parent.is_symlink() or catalog.is_symlink() or not catalog.is_dir():raise ValueError('catalog_unavailable')
+            paths=sorted(catalog.iterdir())  # An unreadable directory must fail closed.
+            index_path=catalog/'catalog.json'
+            indexed=None
+            if index_path in paths:
+                if index_path.is_symlink() or not index_path.is_file():raise ValueError('catalog_unavailable')
+                index=json.loads(index_path.read_text())
+                if not (isinstance(index,dict) and set(index)=={'schema_version','materials_sha256','cases'}
+                        and index['schema_version']==1 and isinstance(index['materials_sha256'],str) and len(index['materials_sha256'])==64
+                        and all(c in '0123456789abcdef' for c in index['materials_sha256'])
+                        and isinstance(index['cases'],list) and all(isinstance(c,dict) for c in index['cases'])):
+                    raise ValueError('catalog_unavailable')
+                if index['cases']:
+                    indexed={}
+                    for case in index['cases']:
+                        if type(case.get('ready')) is not bool or not plain_name(case.get('case_id')):raise ValueError('catalog_unavailable')
+                        if case['ready']:
+                            name=case['case_id']+'.json'
+                            if name in indexed:raise ValueError('catalog_unavailable')
+                            indexed[name]=case
+                    paths=[catalog/name for name in sorted(indexed)]
             bundles=[]
-            # iterdir, unlike glob, must report an unreadable catalog.
-            for path in sorted(catalog.iterdir()):
-                if path.suffix!='.json':continue
+            for path in paths:
+                if path.suffix!='.json' or path.name=='catalog.json':continue
                 if path.is_symlink() or not path.is_file():raise ValueError('bundle_unavailable')
                 bundle=json.loads(path.read_text())
-                # The catalog index is metadata, not a model bundle.
-                if (path.name=='catalog.json' and isinstance(bundle,dict) and set(bundle)=={'schema_version','materials_sha256','cases'}
-                        and bundle['schema_version']==1 and isinstance(bundle['materials_sha256'],str) and len(bundle['materials_sha256'])==64
-                        and all(c in '0123456789abcdef' for c in bundle['materials_sha256'])
-                        and isinstance(bundle['cases'],list) and all(isinstance(c,dict) for c in bundle['cases'])):continue
                 if not isinstance(bundle,dict) or not bundle.get('bundle_sha256'):raise ValueError('bundle_identity_missing')
-                validate_bundle(bundle);bundles.append(bundle)
+                validate_bundle(bundle)
+                if indexed is not None:
+                    case=indexed[path.name]
+                    if bundle.get('case_id')!=case['case_id'] or bundle['bundle_sha256']!=case.get('bundle_sha256'):
+                        raise ValueError('bundle_identity_changed')
+                bundles.append(bundle)
             return bundles
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             raise ColabError(CATALOG_UNAVAILABLE) from None
@@ -728,10 +757,34 @@ class WorkSessions:
             if plan_id(plan(bundle)) not in {plan_id(plan(b)) for b in bundles}:
                 raise ColabError(CATALOG_UNAVAILABLE)
 
+    def require_catalog_plan(self,bundle=None,*,owner=None):
+        """Check current catalogue pins without weakening an already frozen session."""
+        from colab_service import ColabError
+        from colab_runner_pins import require_match
+        from scripts.colab_session_diagnostics import plan,plan_id
+        bundles=self.approved_catalog_bundles()
+        require_match(bundles)
+        if bundle is not None and plan_id(plan(bundle)) not in {plan_id(plan(b)) for b in bundles}:
+            raise ColabError(CATALOG_UNAVAILABLE)
+        if owner is not None:
+            for state in self.rows(owner):
+                if state['phase']!='closed':self._require_current_session(state)
+
+    def _require_current_session(self,state):
+        from colab_runner_pins import require_match
+        uploads=state.get('uploads') or []
+        runner={entry['path'][7:]:{'bytes':entry.get('size'),'sha256':entry.get('sha256')}
+            for entry in uploads if isinstance(entry,dict) and isinstance(entry.get('path'),str)
+            and entry['path'].startswith('runner/') and '/' not in entry['path'][7:]}
+        if runner:require_match([{'runner_sources':runner}])
+
     def require_shipped_for_admission(self,owner,bundle=None):
-        """bind_admission() creates a session without open(); run open()'s check first."""
-        if any(s['phase']!='closed' for s in self.rows(owner)):return
+        """Bind once after checking the catalogue and the active session's frozen runner."""
+        active=next((s for s in self.rows(owner) if s['phase']!='closed'),None)
+        if active:
+            self.require_catalog_plan(bundle);self._require_current_session(active);return active['id']
         self._require_admission_sources(bundle)
+        return None
 
     def freeze(self,state):
         from colab_service import ROOT, private_write, digest, encoded

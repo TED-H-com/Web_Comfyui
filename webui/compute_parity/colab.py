@@ -39,8 +39,7 @@ class ColabNative:
             from colab_runner_pins import require_match
             require_match([bundle])
             sessions=self.service.sessions
-            if not any(s['phase']!='closed' for s in sessions.rows(owner)):
-                require_match(sessions.approved_catalog_bundles())
+            sessions.require_catalog_plan(bundle,owner=owner)
             self.service.claim_request(owner,request_id)
         job,new=self.journal.reserve(owner,request_id,'colab',account_id,bundle['case_id'],ident,quote,cap)
         if not new:return None

@@ -101,12 +101,38 @@ class SharedGpuLock:
                 if error.errno in {errno.EACCES, errno.EAGAIN}:
                     return False
                 raise
+            # A disconnected Ollama client can leave inference running even after
+            # its flock closes. Treat a pending receipt (including a broken
+            # symlink) as busy until completion has been independently verified.
+            if os.path.lexists(self.pending):
+                os.close(descriptor)
+                return False
             self._descriptor = descriptor
             return True
         except SceneArtError:
             raise
         except OSError as error:
             raise SceneArtError("gpu_lock_unavailable", "Shared GPU lock is unavailable") from error
+
+    @property
+    def pending(self) -> Path:
+        return self.path.with_name(self.path.name + ".ollama-pending")
+
+    def mark_inference(self, pending: bool) -> None:
+        """Persist admission before POST. Never store prompts or user data."""
+        if self._descriptor is None:
+            raise RuntimeError("GPU lock required")
+        directory = os.open(self.path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if pending:
+                fd = os.open(self.pending.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                             0o600, dir_fd=directory)
+                os.close(fd)
+            else:
+                os.unlink(self.pending.name, dir_fd=directory)
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
     def release(self) -> None:
         descriptor = self._descriptor

@@ -642,6 +642,7 @@ function parseRoute() {
     return { view: "library", characterId, kind };
   }
   if (parts[0] === "dance-library") return { view: "dance-library" };
+  if (parts[0] === "edit" && !window.WebComfyDocs) return { view: "edit" };
   if (parts[0] === "projects") return { view: "projects" };
   if (parts[0] === "workflows") return { view: "workflows" };
   if (window.WebComfyDocs && parts[0] === "workflow" && parts[1]) return { view: "workflows" };
@@ -718,6 +719,7 @@ function routePath(route) {
     return route.characterId || kindPart ? `#/manage/${characterPart}${kindPart}` : "#/manage";
   }
   if (route.view === "dance-library") return "#/dance-library";
+  if (route.view === "edit") return "#/edit";
   if (route.view === "projects") return "#/projects";
   if (route.view === "workflows") return "#/workflows";
   if (route.view === "resources") return "#/resources";
@@ -874,7 +876,7 @@ function applyRoute() {
   currentView = ["studio", "projects", "library", "resources", "workflows", "dance-library", "orchestrator", "admin-users", "admin"].includes(currentRoute.view)
     ? currentRoute.view
     : "characters";
-  if (currentRoute.view === "compute-production") currentView = "studio";
+  if (["compute-production", "edit"].includes(currentRoute.view)) currentView = "studio";
   const routeCharacterId = routeCharacterContextId(currentRoute);
   activeCharacterId = routeCharacterId;
   if (routeCharacterId) selectedCharacterId = routeCharacterId;
@@ -1510,7 +1512,7 @@ function renderAccountMenuContent({ managementOnly = false, opener } = {}) {
     wrap.appendChild(shellMenuButton("工作流監控", () => navigate({ view: "orchestrator" })));
     wrap.appendChild(h("a", { class: "shell-menu-row", href: "/admin", text: "管理中心" }));
     wrap.appendChild(shellMenuButton("使用者管理", () => navigate({ view: "admin-users" })));
-    if (window.WebComfyColab) wrap.appendChild(shellMenuButton("Google Colab 帳號", () => openColabAccounts(window.matchMedia("(max-width: 767px)").matches ? $("moreMenuBtn") : $("managementMenuBtn"))));
+    if (window.WebComfyColab) wrap.appendChild(shellMenuButton("Google Colab 帳號", () => openColabAccounts(opener)));
   }
   if (!managementOnly) {
     wrap.appendChild(h("hr", { class: "shell-menu-divider" }));
@@ -2216,6 +2218,11 @@ function statusDot(feature) {
 function renderSidebar() {
   const wrap = $("sidebarGroups");
   clear(wrap);
+  if (!window.WebComfyDocs && (isOperator() || isAdmin())) wrap.appendChild(h("button", {
+    class: "side-tool" + (currentRoute.view === "edit" ? " active" : ""), type: "button",
+    text: document.documentElement.lang === "en" ? "Edit & export" : "剪輯與成片",
+    onclick: () => navigate({view: "edit"}),
+  }));
   if (window.ComputePipeline) wrap.appendChild(h("button", {class: `side-tool${currentRoute.view === "compute-production" ? " active" : ""}`, type: "button", text: "多步製作", onclick: () => navigate({view:"compute-production"})}));
   for (const studio of studios) {
     const list = studioFeatures(studio.id);
@@ -2297,6 +2304,10 @@ function renderWorkspace() {
   else if (currentRoute.view === "character-library") renderCharacterLibraryRoute();
   else if (currentRoute.view === "character-wardrobe") renderCharacterWardrobeRoute();
   else if (currentRoute.view === "character-settings") renderCharacterSettingsRoute();
+  else if (currentRoute.view === "edit") {
+    if (!isOperator() && !isAdmin()) return renderOperatorRequiredView();
+    if (!$("workspace").querySelector("local-edit-studio")) beginWorkspaceRender().append(h("local-edit-studio"));
+  }
   else if (currentRoute.view === "compute-production" && window.ComputePipeline) {
     if ($("workspace").querySelector('.compute-production[data-compute-pipeline-mounted="true"]')) return;
     const host = beginWorkspaceRender();
@@ -3763,6 +3774,24 @@ function renderResultDetailSurface(item, options = {}) {
       },
     }),
   ]);
+  if (isHistoryItem && !window.WebComfyDocs && (isAdmin() || isOperator()) && ["audio","video","image"].includes(item.kind)) {
+    actions.append(h("button", {class:"ghost small", type:"button",
+      text:document.documentElement.lang === "en" ? "Continue editing" : "接續剪輯",
+      onclick: async event => {
+        const button = event.currentTarget;
+        const origin = location.hash;
+        button.disabled = true;
+        try {
+          await api("/api/production-studio/import-history", {method:"POST",body:JSON.stringify({
+            filename:item.filename, subfolder:item.subfolder || "", type:item.type || "output", promptId:item.promptId || item.prompt_id || "",
+          })});
+          if (!button.isConnected || origin !== location.hash) return;
+          dismissTopSheet();
+          navigate({view:"edit"});
+        } catch(error) { if (button.isConnected) showAlert(error.message, true); }
+        finally { button.disabled = false; }
+      }}));
+  }
   const nodesBox = isHistoryItem ? h("div", { class: "detail-nodes" }) : null;
   const generationSummary = isHistoryItem ? h("section", { class: "generation-summary" }) : null;
   const extras = isHistoryItem ? h("details", { class: "result-detail-more" }, [
@@ -8649,7 +8678,7 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
     const reason = missing ? computePhrase`請先提供「${missing.label}」` : count < (target.minimumUploads || 0) ? (target.minimumUploads === 2 ? "請選擇兩位角色的參考圖" : "至少選一個參考")
       : missingTheme ? "請先選擇角色造型" : missingScene ? "請先選擇動漫場景" : !customReady ? "請完成必要輸入" : "";
     btn.disabled = !placement.eligible || Boolean(reason);
-    btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? (target.kind === "audio" ? "生成語音" : "開始生成") : "請選擇可用的執行方式");
+    btn.textContent = placement.submitting ? "送出中…" : reason || (placement.eligible ? ({dance: "依影片動作生成", "video-replace": "開始替換人物"}[target.id] || (target.studio === "music" ? "生成音樂" : target.kind === "audio" ? "生成語音" : "開始生成")) : "請選擇可用的執行方式");
   };
   form.computeSync = sync;
   let prerequisiteTurn = 0;
@@ -8668,6 +8697,7 @@ function mountComputeForm(form, feature, {character = null, capability = null, s
         const submit = form.querySelector('button[type="submit"]');
         if (previous) previous.replaceWith(renderMissing(latest));
         else if (submit) submit.before(renderMissing(latest));
+        else form.appendChild(renderMissing(latest));
       }
       form.getBoundingClientRect();
       for (const [node, top, left] of scroll) { node.scrollTop = top; node.scrollLeft = left; }
@@ -10498,6 +10528,7 @@ function renderMissing(feature) {
       h("span", { dataset: { i18nIgnore: "" }, text: missingNodes.join("、") }),
     ]));
   }
+  if (!box.childElementCount) box.appendChild(h("div", {text: reason || "工具目前尚未就緒"}));
   return box;
 }
 
@@ -10627,6 +10658,17 @@ function renderTextForm(feature, capability = null) {
     sisterField,
   ]);
 
+  const localProvider = (feature.textProviders || []).find(provider => provider.id === "ollama");
+  const providerSel = localProvider && !exactRolePost ? h("select", {"aria-label": "文字執行方式"}, [
+    h("option", {value: "auto", text: "沿用既有文字服務"}),
+    h("option", {value: localProvider.id, text: localProvider.label, disabled: localProvider.ready !== true}),
+  ]) : null;
+  if (providerSel) {
+    providerSel.value = "auto";
+    shared.appendChild(labeledField("文字執行方式", providerSel));
+    if (localProvider.ready !== true && localProvider.reason) shared.appendChild(renderHint(localProvider.reason));
+  }
+
   function setMode(next) {
     mode = next;
     quickBtn.classList.toggle("active", next === "quick");
@@ -10645,6 +10687,7 @@ function renderTextForm(feature, capability = null) {
     length: lengthSel.value,
     platform: platformSel.value,
     sister: sisterSel.value,
+    ...(providerSel ? {provider: providerSel.value} : {}),
   });
 
   const form = h("form", { class: "gen-form", onsubmit: (e) => onGeneratePost(e, feature, collect) });
@@ -14473,7 +14516,7 @@ async function startAppData() {
 function primeRouteBeforePaint() {
   currentRoute = parseRoute();
   currentView = ["studio", "projects", "library", "resources", "workflows", "dance-library", "orchestrator", "admin-users", "admin"].includes(currentRoute.view) ? currentRoute.view : "characters";
-  if (currentRoute.view === "compute-production") currentView = "studio";
+  if (["compute-production", "edit"].includes(currentRoute.view)) currentView = "studio";
   activeCharacterId = routeCharacterContextId(currentRoute);
   if (activeCharacterId) selectedCharacterId = activeCharacterId;
   if (currentRoute.view === "studio" && currentRoute.featureId) currentFeatureId = currentRoute.featureId;

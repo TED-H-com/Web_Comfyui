@@ -410,6 +410,10 @@ def _dance():
 
 
 UNSUPPORTED = [
+    {'feature_id': 'music-minimax3', 'reason': 'No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.'},
+    {'feature_id': 'music-yue2', 'reason': 'No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.'},
+    {'feature_id': 'index-tts25', 'reason': 'No publishable execution receipt for this model is included. No substitute audio or hosted-provider recipe is offered.'},
+
     {'feature_id': 'anime-scene-card', 'reason': '需要伺服器綁定的透明角色與核准場景版位；尚未提供完整的版位／遮罩語意映射。'},
     {'feature_id': 'image-blend', 'reason': '去背模型、遮罩與合成版位有專屬處理；尚未建立逐項保留其參數的託管配方。'},
     {'feature_id': 'character-angles', 'reason': '需要 InsightFace 模型目錄與多角度身分處理；不能只用一般 prompt 映射替代。'},

@@ -20,7 +20,7 @@
   const label=(text,input)=>el('label',{class:'field'},[el('span',{text}),input]);
   const stamp=value=>value?(window.WebComfyEnglishPhrase?.date(new Date(value*1000),{hour12:false})??new Date(value*1000).toLocaleString('zh-TW',{hour12:false})):'尚未查詢';
   const errorText=error=>({revision_conflict:'設定已更新，請重新整理後再試。',test_rate_limited:'請稍候 30 秒再測試。',forbidden:'目前帳號沒有這項操作權限。',provider_unavailable:'平台暫時無法使用。',invalid_request:'設定格式不正確；金鑰請勿包含空白或換行。',connection_in_use:'仍需此連線確認原任務，完成後可移除。',migration_required:'舊金鑰等待安全遷移，無須重新輸入。'}[error?.errorCode]||'操作未完成，請重新整理後再試。');
-  function open(opener,{api,openSheet,isAdmin=false}){
+  function open(opener,{api,openSheet,isAdmin=false,initialSection='connections'}){
     let disposed=false,busy=false,snapshot=null,order=[],features=null,colabSession=null,sessionTimer=null;
     const root=el('div',{class:'compute-settings'}),notice=el('p',{class:'console-notice',role:'status','aria-live':'polite',tabindex:-1});
     const main=el('div'),admin=el('div',{hidden:true}),tabs=el('div',{class:'console-actions'});
@@ -84,7 +84,7 @@
       try{const data=await api('/api/compute/platform-admin');if(!live())return;
         admin.replaceChildren(el('h3',{text:'本機使用權與連線'}),el('p',{text:'查看誰已連接平台；每人自行管理金鑰與雲端費用。'}),
           ...data.users.map(user=>{const input=el('input',{type:'checkbox',checked:user.local_allowed,'aria-label':ui`${user.email} 本機使用權`});
-            input.addEventListener('change',async()=>{input.disabled=true;try{await api('/api/compute/platform-admin/local-grant',{method:'PATCH',body:JSON.stringify({email:user.email,allowed:input.checked})});await load();await loadAdmin();notice.textContent='本機使用權已更新。';}catch(error){input.checked=!input.checked;input.disabled=false;notice.textContent=errorText(error);}});
+            input.addEventListener('change',async()=>{input.disabled=true;notice.textContent='處理中…';notice.focus({preventScroll:true});try{await api('/api/compute/platform-admin/local-grant',{method:'PATCH',body:JSON.stringify({email:user.email,allowed:input.checked})});await load();await loadAdmin();notice.textContent='本機使用權已更新。';}catch(error){input.checked=!input.checked;input.disabled=false;notice.textContent=errorText(error);}});
             return el('article',{class:'console-admin-row'},[el('strong',{text:user.email}),label('本機使用權',input),el('p',{text:join(user.connections.filter(c=>c.credential_present).map(c=>ui`${providers[c.provider].name}${c.use_enabled?ui` · ${'使用中'}`:''}`),'、')||'尚未連接雲端平台'})]);}));
       }catch(error){if(live())admin.textContent=errorText(error);}
     }
@@ -142,11 +142,12 @@
         key.addEventListener('input',()=>{const valid=key.value.length>=16&&key.value===key.value.trim()&&!/\s/.test(key.value);save.disabled=!valid;
           test.disabled=editing||!data.test_available;testReason.textContent=editing?'請先儲存新金鑰。':data.test_disabled_reason;
           inputReason.textContent=valid?'儲存後會清空欄位。':'請貼上完整金鑰，勿包含空白或換行。';});
-        function showKey(){controls.replaceChildren();save.hidden=!editing;test.disabled=editing||!data.test_available;testReason.textContent=editing?'請先儲存新金鑰。':data.test_disabled_reason;
-          if(editing){controls.append(label('API 金鑰',key),inputReason,...data.credential_present?[button('取消更換',()=>{key.value='';editing=false;showKey();})]:[]);}
+        function showKey(restoreFocus=false){controls.replaceChildren();save.hidden=!editing;test.disabled=editing||!data.test_available;testReason.textContent=editing?'請先儲存新金鑰。':data.test_disabled_reason;
+          if(editing){controls.append(label('API 金鑰',key),inputReason,...data.credential_present?[button('取消更換',()=>{key.value='';editing=false;showKey(true);})]:[]);}
           else controls.append(el('div',{class:'console-actions'},[
-            button('更換金鑰',()=>{editing=true;showKey();key.focus();}),button('移除連線',()=>{controls.replaceChildren(el('p',{text:'移除後需重新輸入金鑰。'}),button('確認移除',()=>run(()=>api(`/api/compute/connections/${id}/credential`,{method:'DELETE',body:JSON.stringify({revision:data.revision})}),'連線已移除。')),button('保留連線',showKey));})]));
+            button('更換金鑰',()=>{editing=true;showKey();key.focus();}),button('移除連線',()=>{controls.replaceChildren(el('p',{text:'移除後需重新輸入金鑰。'}),button('確認移除',()=>run(()=>api(`/api/compute/connections/${id}/credential`,{method:'DELETE',body:JSON.stringify({revision:data.revision})}),'連線已移除。')),button('保留連線',()=>showKey(true)));controls.querySelector('button')?.focus({preventScroll:true});})]));
           controls.append(el('a',{href:info.link,target:'_blank',rel:'noopener noreferrer',text:info.linkText}));
+          if(restoreFocus)controls.querySelector('input,button')?.focus({preventScroll:true});
         }
         showKey();
       }
@@ -160,7 +161,7 @@
       content.append(controls,el('div',{class:'console-test'},[testActions,testReason]),details);return content;
     }
     async function login(target){
-      if(busy)return;busy=true;notice.textContent='正在準備 Google 登入…';
+      if(busy)return;busy=true;notice.textContent='正在準備 Google 登入…';notice.focus({preventScroll:true});
       const post=(path,body={})=>api('/api/colab/'+path,{method:'POST',body:JSON.stringify(body)});
       try{const state=await api('/api/colab');if(!state.installed)throw new Error();
         const account=state.accounts[0]||await post('accounts',{label:'我的 Google 帳號'});
@@ -168,7 +169,7 @@
         if(url.protocol!=='https:'||url.hostname!=='accounts.google.com')throw new Error();
         const code=el('input',{type:'password',autocomplete:'off','aria-label':'Google 授權碼'});
         const finish=button('完成登入',()=>{const value=code.value;code.value='';return run(async()=>{await post(`accounts/${account.id}/finish`,{flow_id:flow.flow_id,code:value});await post(`accounts/${account.id}/refresh`);},'Google 帳號已連接；可開啟使用。');});
-        if(live()){target.replaceChildren(el('a',{href:url.href,target:'_blank',rel:'noopener noreferrer',text:'開啟 Google 授權頁面'}),label('Google 授權碼',code),finish);notice.textContent='在 Google 選擇自己的帳號，再貼上授權碼。';}
+        if(live()){target.replaceChildren(el('a',{href:url.href,target:'_blank',rel:'noopener noreferrer',text:'開啟 Google 授權頁面'}),label('Google 授權碼',code),finish);notice.textContent='在 Google 選擇自己的帳號，再貼上授權碼。';if(document.activeElement===notice)code.focus({preventScroll:true});}
       }catch(_){if(live())notice.textContent='Google 登入暫時無法開啟，請稍後再試。';}finally{busy=false;}
     }
     function exceptions(prefs){
@@ -187,7 +188,7 @@
         }catch(_){notice.textContent='功能列表暫時無法讀取。';}});return details;
     }
     openSheet({id:'compute-settings',title:'我的運算平台',opener,content:root,className:'compute-settings-sheet',onOpen:()=>{
-      observer.observe(document.body,{childList:true,subtree:true});notice.textContent='正在讀取你的平台…';load().then(()=>{if(live())notice.textContent='';}).catch(()=>{if(live())notice.textContent='目前無法讀取設定，請稍後重新開啟。';});
+      observer.observe(document.body,{childList:true,subtree:true});notice.textContent='正在讀取你的平台…';load().then(()=>{if(live()){notice.textContent='';if(initialSection==='preferences')main.querySelector('.console-routing select')?.focus({preventScroll:true});}}).catch(()=>{if(live())notice.textContent='目前無法讀取設定，請稍後重新開啟。';});
     }});return {destroy};
   }
   window.ComputeSettings={open,reset:()=>{for(const destroy of [...sessions])destroy();}};
