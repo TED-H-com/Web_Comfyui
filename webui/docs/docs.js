@@ -269,8 +269,8 @@
   function openHelp(opener = document.activeElement) {
     const content = el('div', '', 'workflow-details');
     content.append(el('p', '這是 Web ComfyUI 的互動說明版，使用與本機版相同的頁面、按鈕和表單。', 'workflow-summary'));
-    const release = el('section', '', 'workflow-guide-section');release.dataset.releaseNotes = 'v1.1.0';
-    const releaseTitle = el('h3');releaseTitle.append(label('v1.1.0 · 版本更新', 'v1.1.0 · What’s new'));release.append(releaseTitle);
+    const release = el('section', '', 'workflow-guide-section');release.dataset.releaseNotes = 'v1.1.1';
+    const releaseTitle = el('h3');releaseTitle.append(label('v1.1.1 · 版本更新', 'v1.1.1 · What’s new'));release.append(releaseTitle);
     const editorNote = el('p');
     editorNote.append(label('本機剪輯台支援離線字幕、逐鏡採用與 MP4 輸出。', 'The local editor supports offline captions, per-shot review and MP4 export.'));
     release.append(editorNote);

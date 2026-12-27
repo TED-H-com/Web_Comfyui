@@ -1,75 +1,55 @@
 {
   "schema_version": 1,
-  "model": "Qwen/Qwen3-ASR-1.7B",
-  "revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
-  "source": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B",
+  "model": "Qwen/Qwen3-ASR-1.7B-hf",
+  "revision": "bcd2b5b7f32b480ab5790554cfa8347f246a14f3",
+  "source": "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf",
   "license": "Apache-2.0",
   "packages": {
-    "qwen-asr": "0.0.6",
-    "transformers": "4.57.6",
-    "torch": "2.8.0+cpu",
-    "torchaudio": "2.8.0+cpu"
+    "transformers": "5.27.1",
+    "torch": "2.15.0+cpu"
   },
   "files": [
     {
-      "path": "chat_template.json",
-      "bytes": 1161,
-      "sha256": null,
-      "git_blob_sha1": "c44736493efd71ec96218cc626904698cdb13235"
+      "path": "chat_template.jinja",
+      "bytes": 1434,
+      "sha256": "f50e6b694fbf4a683206e37869990d68333fe95d285730f084c838a34b0d98c2",
+      "git_blob_sha1": "491fff331513a97316daf53591c7b9b9da53ef8c"
     },
     {
       "path": "config.json",
-      "bytes": 6194,
-      "sha256": null,
-      "git_blob_sha1": "2bc16c9d4ca08963715cfb94d879799b9adbd0e9"
+      "bytes": 2399,
+      "sha256": "117ac8e63e2af7cae3665e5a632d6eb03f5f384915519ceb6403c15ec6533f63",
+      "git_blob_sha1": "331292992b1933c69fc83d77f0de560ab122a0d5"
     },
     {
       "path": "generation_config.json",
-      "bytes": 142,
-      "sha256": null,
-      "git_blob_sha1": "7382a4d347c0a865b76bb1b8277f66a5ac312854"
+      "bytes": 165,
+      "sha256": "9939fc9388b79bd70757f938b87381e817173d6a6158f5af6506c0b73e775c3c",
+      "git_blob_sha1": "3ed98c80087572bad932a83279c5602e58bbfc5c"
     },
     {
-      "path": "merges.txt",
-      "bytes": 1671853,
-      "sha256": null,
-      "git_blob_sha1": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+      "path": "model.safetensors",
+      "bytes": 4076193080,
+      "sha256": "2db53c7d81bd9b8cbc6a074e89be2c968a0d373fb4ee68bb1b1e14f7042dfee1",
+      "git_blob_sha1": "aff2ea06d80f72db77b687f299b460b80862df7e"
     },
     {
-      "path": "model-00001-of-00002.safetensors",
-      "bytes": 4220320824,
-      "sha256": "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6",
-      "git_blob_sha1": "1522f6592ff361cdc8b95692bbd8c513d68fc40a"
+      "path": "processor_config.json",
+      "bytes": 487,
+      "sha256": "bc0b230081b44e629dd5b9045b78495615c1831b4b9f4cffe97bd37e82a6156a",
+      "git_blob_sha1": "a07dff48032bed341260501d6688036c6fd7f3ef"
     },
     {
-      "path": "model-00002-of-00002.safetensors",
-      "bytes": 478200688,
-      "sha256": "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc",
-      "git_blob_sha1": "5a13bd2988d1368745384b4acb6e8bab73f98a75"
-    },
-    {
-      "path": "model.safetensors.index.json",
-      "bytes": 64821,
-      "sha256": null,
-      "git_blob_sha1": "1048a4eb4f21fef9aea06d8568a784b2b5595689"
-    },
-    {
-      "path": "preprocessor_config.json",
-      "bytes": 330,
-      "sha256": null,
-      "git_blob_sha1": "8f7f07346466d5d494ec0d4969d1c3d0190eed72"
+      "path": "tokenizer.json",
+      "bytes": 11429653,
+      "sha256": "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05",
+      "git_blob_sha1": "9684da909ac4869cee4a3b6a6679194964b22ac6"
     },
     {
       "path": "tokenizer_config.json",
-      "bytes": 12487,
-      "sha256": null,
-      "git_blob_sha1": "b93109843922a40c6654c5449d3bf95372267c66"
-    },
-    {
-      "path": "vocab.json",
-      "bytes": 2776833,
-      "sha256": null,
-      "git_blob_sha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+      "bytes": 998,
+      "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11",
+      "git_blob_sha1": "aa62b6c06ab8a704dc0895420fb1d2515954a49c"
     }
   ]
 }

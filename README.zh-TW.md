@@ -1,6 +1,8 @@
 # Web_Comfyui
 
-**v1.1.0** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [更新紀錄](CHANGELOG.md) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
+**v1.1.1** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [更新紀錄](CHANGELOG.md) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
+
+Qwen 離線語音辨識改用獨立 CPU 環境。升級時請[重新驗證模型與執行環境](docs/qwen-asr.md)。
 
 連接獨立安裝 ComfyUI 的本機 Web UI，在同一控制台管理角色、素材、工作流與生成任務。不附帶模型、自訂節點、帳號或個人素材。介面與說明站支援繁體中文及英文。
 
@@ -57,7 +59,7 @@ fi
 
 已驗證：原生 Linux 上的自動化 CPU 測試與瀏覽器測試。尚未驗證：WSL2，以及本版本在真實 GPU 上的完整執行。在後續版本說明更新之前，請將這兩項視為未驗證。
 
-歷史示範收據只描述當次記錄的引擎、裝置與工作流，不代表所有功能或 v1.1.0 的完整 GPU 執行已驗證。靜態圖檢查與模擬供應商測試無法證明 GPU 執行。
+歷史示範收據只描述當次記錄的引擎、裝置與工作流，不代表所有功能或 v1.1.1 的完整 GPU 執行已驗證。靜態圖檢查與模擬供應商測試無法證明 GPU 執行。
 
 ## 試演模式
 
