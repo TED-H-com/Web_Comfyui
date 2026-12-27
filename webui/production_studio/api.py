@@ -120,7 +120,7 @@ def handle(handler, method, path, query=""):
                 speech.ensure_worker(store)
             elif (m := re.fullmatch(r"/projects/([a-f0-9]{32})/speech-preview",route)):
                 p = store.project(owner,m[1])
-                if body.get("revision") != p["revision"]:
+                if type(body.get("revision")) is not int or body["revision"] != p["revision"]:
                     raise Conflict("作品已更新，請重新預覽")
                 job = speech.get_job(store,owner,body.get("analysis_id"))
                 doc,audit = speech.draft(p["document"],job,body.get("clip_id"),body.get("trim",False),store.assets(owner))
@@ -146,7 +146,7 @@ def handle(handler, method, path, query=""):
                 value = store.apply_plan(owner, m[1], body["plan_id"])
             elif (m := re.fullmatch(r"/projects/([a-f0-9]{32})/(save|preview|commands|restore|render)", route)):
                 p = store.project(owner, m[1])
-                if body.get("revision") != p["revision"]:
+                if type(body.get("revision")) is not int or body["revision"] != p["revision"]:
                     raise Conflict("作品已更新，請重新載入後重試")
                 action = m[2]
                 if action == "render":

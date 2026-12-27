@@ -49,6 +49,7 @@ class LocalEditStudio extends HTMLElement {
     this.catalog = catalog;
     this.jobs = jobs;
     if (id !== this.project?.id) this.speech = this.plan = this.captionText = null;
+    if (id !== this.project?.id || project?.revision !== this.project?.revision) this.trims = new Map();
     this.project = project;
   }
   async change(path, data) {
@@ -66,10 +67,18 @@ class LocalEditStudio extends HTMLElement {
     clearTimeout(this.timer);
     const active = job => job && ["running","queued"].includes(job.state);
     if (!active(this.speech) && !this.jobs?.some(active)) return;
-    this.timer = setTimeout(() => this.run(async () => {
+    this.timer = setTimeout(() => {
+      // A background refresh must not take focus from a field or interrupt playback.
+      if (this.querySelector("input:focus,textarea:focus,select:focus") ||
+          [...this.querySelectorAll("audio,video")].some(media => !media.paused)) {
+        this.poll();
+        return;
+      }
+      this.run(async () => {
       if (active(this.speech)) this.speech = (await this.call("/speech/"+this.speech.id)).value;
       if (this.project) this.jobs = (await this.call("/projects/"+this.project.id+"/jobs")).value;
-    }), 1600);
+      });
+    }, 1600);
   }
   draw() {
     if (!this.catalog) return;
@@ -84,10 +93,14 @@ class LocalEditStudio extends HTMLElement {
       this.run(() => this.load(id));
     }}, projects.map(v => option(v.title,v.id,v.id === p?.id)));
     const title = h("input",{placeholder:t("新作品名稱","New project title"),maxlength:"160","aria-label":t("作品名稱","Project title")});
+    title.value = this.draftTitle || "";
+    title.oninput = () => { this.draftTitle = title.value; };
     const create = button(t("建立作品","Create project"),async () => {
       const name = title.value.trim();
       if (!name) throw Error(t("請輸入作品名稱","Enter a project title"));
-      await this.load((await this.call("/projects",{title:name})).value.id);
+      const created = await this.call("/projects",{title:name});
+      this.draftTitle = "";
+      await this.load(created.value.id);
     },false,true);
     const file = h("input",{type:"file",accept:"image/*,video/*,audio/*","aria-label":t("匯入素材","Import media"),
       onchange:() => {
@@ -122,7 +135,11 @@ class LocalEditStudio extends HTMLElement {
     }
     doc?.clips.forEach((clip,index) => {
       const op = (action,values={}) => command({op:action,clip_id:clip.id,...values});
-      const time = (key,label) => h("input",{type:"number",step:".01",min:0,value:clip[key],"aria-label":label});
+      const time = (key,label) => {
+        const field = clip.id + "/" + key;
+        return h("input",{type:"number",step:".01",min:0,value:this.trims.get(field) ?? clip[key],
+          "aria-label":label,oninput:e => this.trims.set(field,e.target.value)});
+      };
       const start=time("in",t("開始秒數","In point")),end=time("out",t("結束秒數","Out point"));
       const card = h("article",{},[
         h("strong",{text:(index+1)+" · "+clip.label}),
