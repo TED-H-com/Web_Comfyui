@@ -15,6 +15,8 @@ import uuid
 from .model import Conflict, Missing, StudioError, digest, fresh, identifier, migrate, referenced_assets, validate
 
 EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3", ".m4a", ".flac", ".ogg"}
+# Physical names come only from this fixed set, including on metadata reload.
+SOURCE_FILES = {ext: "source" + ext for ext in EXTENSIONS}
 MAX_UPLOAD = 256 * 1024 * 1024
 
 
@@ -60,7 +62,7 @@ class Store:
             db.close()
 
     def asset_path(self, asset):
-        return self.root / "assets" / identifier(asset["id"]) / ("source" + asset["suffix"])
+        return self.root / "assets" / identifier(asset["id"]) / SOURCE_FILES[asset["suffix"]]
 
     @staticmethod
     def asset_record(metadata):
@@ -105,12 +107,12 @@ class Store:
         from .media import probe
         name = str(name).replace("\\", "/").split("/")[-1][:160]
         suffix = Path(name).suffix.lower()
-        if suffix not in EXTENSIONS or not data or len(data) > MAX_UPLOAD:
+        if any(ord(c) < 32 or ord(c) == 127 for c in name) or suffix not in SOURCE_FILES or not data or len(data) > MAX_UPLOAD:
             raise StudioError("請使用支援的圖片、影片或音訊，單檔最多 256 MB")
         aid = uuid.uuid4().hex
         folder = self.root / "assets" / aid
         folder.mkdir(parents=True, mode=0o700)
-        path = folder / ("source" + suffix)
+        path = folder / SOURCE_FILES[suffix]
         try:
             with path.open("xb") as handle:
                 handle.write(data)

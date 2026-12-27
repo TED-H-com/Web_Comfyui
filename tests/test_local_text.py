@@ -25,7 +25,7 @@ def endpoint():
             state["gets"].append(self.path)
             if state.get("redirect"):
                 self.send_response(307)
-                self.send_header("Location", state["redirect"])
+                self.send_header("Location", "/unexpected")
                 self.end_headers()
                 return
             if self.path == "/api/tags":
@@ -174,7 +174,7 @@ def test_missing_runtime_is_not_ready():
 
 def test_real_http_redirect_never_reaches_target(endpoint):
     url, state = endpoint
-    state["redirect"] = url + "/unexpected"
+    state["redirect"] = True
     assert local.readiness(url)["reason"] == "redirect_refused"
     assert state["gets"] == ["/api/tags"]
 

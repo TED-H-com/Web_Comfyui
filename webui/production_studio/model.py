@@ -470,6 +470,20 @@ def apply_commands(doc, commands, assets):
     return result, audit
 
 
+def _subtitle_body(value: str) -> str:
+    """Remove closed tags in one pass, preserving an unmatched final '<'."""
+    parts = []
+    offset = 0
+    while (start := value.find("<", offset)) >= 0:
+        end = value.find(">", start + 1)
+        if end < 0:
+            break
+        parts.append(value[offset:start])
+        offset = end + 1
+    parts.append(value[offset:])
+    return "".join(parts).strip()
+
+
 def parse_subtitles(source):
     text(source, 256000, "字幕檔")
     cues = []
@@ -483,7 +497,7 @@ def parse_subtitles(source):
             if len(times) != 2 or not all(times):
                 raise StudioError("字幕時間格式無效")
             vals = [int(m[1] or 0) * 3600 + int(m[2]) * 60 + int(m[3]) + int(m[4]) / 1000 for m in times]
-            body = re.sub(r"<[^>]*>", "", "\n".join(lines[i + 1:])).strip()
+            body = _subtitle_body("\n".join(lines[i + 1:]))
             if not body or vals[1] <= vals[0] or vals[1] > 1200:
                 raise StudioError("字幕內容或時間無效")
             cues.append({"start": vals[0], "end": vals[1], "text": body})
