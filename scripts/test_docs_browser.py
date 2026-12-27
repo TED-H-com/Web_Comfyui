@@ -343,7 +343,8 @@ def test_static_docs_browser(tmp_path, initial_page):
                         page.reload()
                         page.wait_for_function("window.WebComfyCharacterSession !== undefined")
                         assert page.evaluate("WebComfyCharacterSession.list().length") == 0
-        assert not any('/api/' in path or path.startswith('POST ') for path in requests)
+        unexpected = [path.split('?', 1)[0] for path in requests if '/api/' in path or path.startswith('POST ')]
+        assert not unexpected, unexpected
         assert any('/downloads/' in path for path in requests)
     finally:
         server.shutdown(); server.server_close()

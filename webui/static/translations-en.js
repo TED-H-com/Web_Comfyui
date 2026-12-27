@@ -559,6 +559,7 @@ LoRA + 乾淨 reference，不讓模型自由猜聲音|LoRA plus a clean referenc
 真人參考音 + 逐字稿（最像本人）|Reference voice plus transcript for closer voice matching
 自動（依文字內容）|Automatic (based on the text)
 自動 / 保持文字自然口音|Automatic / natural accent for the text
+中文|Chinese
 中文 / Mandarin|Chinese / Mandarin
 美式標準英文|Standard American English
 國際清晰英文|Clear international English
