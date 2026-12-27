@@ -13,7 +13,7 @@ def main():
     from asr_runtime import specification, verified_model
     import numpy as np
     import torch
-    from qwen_asr import Qwen3ASRModel
+    from transformers import Qwen3ASRForConditionalGeneration, Qwen3ASRProcessor
     pinned = specification()
     packages = {name: importlib.metadata.version(name) for name in pinned['packages']}
     if packages != pinned['packages']:
@@ -38,17 +38,27 @@ def main():
     language = languages[spec['language']]
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
-    model = Qwen3ASRModel.from_pretrained(str(root), dtype=torch.float32, device_map='cpu',
-                                        attn_implementation='sdpa', local_files_only=True, trust_remote_code=False,
-                                        max_inference_batch_size=1, max_new_tokens=2048)
-    result = model.transcribe(audio=(samples, 16000), language=language, return_time_stamps=False)
-    if len(result) != 1 or not isinstance(result[0].text, str) or len(result[0].text) > 10000:
+    processor = Qwen3ASRProcessor.from_pretrained(str(root), local_files_only=True)
+    model = Qwen3ASRForConditionalGeneration.from_pretrained(
+        str(root), dtype=torch.float32, attn_implementation='sdpa', local_files_only=True,
+        use_safetensors=True,
+    ).eval()
+    inputs = processor.apply_transcription_request(
+        audio=samples, language=spec['language'], return_tensors='pt',
+    )
+    # Only decode new tokens. Explicit language hints already appear in the prompt.
+    with torch.inference_mode():
+        output = model.generate(**inputs, max_new_tokens=2048, do_sample=False)
+    generated = output[0, inputs['input_ids'].shape[1]:]
+    result = processor.decode(generated, return_format='parsed')
+    text = result['transcription']
+    if not isinstance(text, str) or len(text) > 10000:
         raise ValueError('Invalid Qwen ASR result')
     # Qwen transcription without a qualified forced-aligner has no word times.
-    Path(spec['output']).write_text(json.dumps({'words': [], 'transcript': result[0].text,
+    Path(spec['output']).write_text(json.dumps({'words': [], 'transcript': text,
         'model': 'Qwen3-ASR-1.7B', 'model_revision': pinned['revision'],
-        'engine': 'qwen-asr', 'engine_version': packages['qwen-asr'], 'device': 'cpu',
-        'language': result[0].language, 'timestamps_available': False}, ensure_ascii=False))
+        'engine': 'qwen-asr', 'engine_version': packages['transformers'], 'device': 'cpu',
+        'language': language or result['language'], 'timestamps_available': False}, ensure_ascii=False))
 
 
 if __name__ == '__main__':

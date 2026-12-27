@@ -1,6 +1,8 @@
 # Web_Comfyui
 
-**v1.1.0** · [Releases](https://github.com/TED-H-com/Web_Comfyui/releases) · [Changelog](CHANGELOG.md) · [Guide site](https://ted-h-com.github.io/Web_Comfyui/) · [Interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) · [繁體中文](README.zh-TW.md)
+**v1.1.1** · [Releases](https://github.com/TED-H-com/Web_Comfyui/releases) · [Changelog](CHANGELOG.md) · [Guide site](https://ted-h-com.github.io/Web_Comfyui/) · [Interactive demo](https://ted-h-com.github.io/Web_Comfyui/demo/) · [繁體中文](README.zh-TW.md)
+
+Offline Qwen speech recognition uses a dedicated CPU environment. [Qualify the updated model and runtime](docs/qwen-asr.md) when upgrading.
 
 A local Web UI for a separately installed ComfyUI. Manage characters, media, workflows and generation jobs from one console. Models, custom nodes, accounts and personal media are not bundled. The interface and guide site support Traditional Chinese and English.
 
@@ -57,7 +59,7 @@ The version must be 3.11 or newer. Edit `COMFY_HOME` in `.env` to match your Com
 
 Verified on native Linux with the automated CPU test suite and browser tests. Not yet verified: WSL2, and end-to-end runs on a real GPU for this exact release. Treat both as unverified until a later release note says otherwise.
 
-Historical demo receipts describe only their recorded engines, devices and workflows. They do not qualify all features or an end-to-end GPU run of v1.1.0. Static graph checks and simulated provider tests do not prove GPU execution.
+Historical demo receipts describe only their recorded engines, devices and workflows. They do not qualify all features or an end-to-end GPU run of v1.1.1. Static graph checks and simulated provider tests do not prove GPU execution.
 
 ## Preview
 

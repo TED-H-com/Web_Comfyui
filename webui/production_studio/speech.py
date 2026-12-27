@@ -205,7 +205,7 @@ def analyze(store, owner, job):
         pinned = asr_runtime.specification()
         if (not isinstance(result, dict) or result.get("engine") != engine
                 or result.get("model") != model or result.get("model_revision") != pinned["revision"]
-                or result.get("engine_version") != pinned["packages"]["qwen-asr"]
+                or result.get("engine_version") != pinned["packages"]["transformers"]
                 or result.get("device") != "cpu" or result.get("words") != []
                 or result.get("timestamps_available") is not False
                 or not isinstance(result.get("transcript"), str)):

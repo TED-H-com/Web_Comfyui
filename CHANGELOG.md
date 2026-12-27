@@ -6,6 +6,14 @@ Notable changes to Web_Comfyui are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-27
+
+### Qwen ASR
+
+- Migrated offline Qwen ASR to native Transformers with a pinned CPU build. A new runtime receipt is required. Whisper and saved transcripts remain available.
+- 離線辨識改用原生 Transformers 與固定版本的 CPU 套件，移除獨立網頁服務等相依項。升級後需要重新驗證。既有轉錄與 Whisper 不受影響。
+
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -119,6 +127,7 @@ WSL2, and end-to-end runs on a real GPU for this exact release.
 - Approving the Colab runner changes every bundle id. Local measurements are kept. RunningHub,
   Comfy Cloud and AutoIP readiness and quote records need to be confirmed again.
 
-[Unreleased]: https://github.com/TED-H-com/Web_Comfyui/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/TED-H-com/Web_Comfyui/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.1.1
 [1.1.0]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.1.0
 [1.0.0]: https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0
