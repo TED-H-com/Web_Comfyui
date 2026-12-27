@@ -2,6 +2,153 @@
 (() => {
   'use strict';
   const pairs = `
+華服禮裝|Formal attire
+正式穿著|Business wear
+日常包覆|Everyday wear
+清涼穿著|Light clothing
+露肩造型|Off the shoulder
+泳裝造型|Swimwear
+素色上衣＋牛仔褲|Solid tee and jeans
+襯衫＋長褲|Shirt and trousers
+針織衫＋長褲|Sweater and trousers
+連帽上衣|Hoodie
+風衣造型|Trench coat
+皮衣造型|Leather jacket
+西裝套裝|Business suit
+正式洋裝|Business dress
+晚禮服|Evening gown
+旗袍|Qipao
+漢服|Hanfu
+和服|Kimono
+亞麻襯衫＋短褲|Linen shirt and shorts
+夏日洋裝|Summer dress
+運動上衣＋運動褲|Tracksuit
+露肩長洋裝|Off-the-shoulder gown
+露肩上衣＋長褲|Off-the-shoulder top and trousers
+連身泳裝|One-piece swimsuit
+泳褲＋泳衣上衣|Swim trunks and rash guard
+咖啡廳窗邊|Café window
+明亮辦公室|Bright office
+簡潔攝影棚|Minimal studio
+城市街道|City street
+城市夜景|City at night
+書店|Bookshop
+美術館|Art gallery
+居家客廳|Living room
+陽台|Balcony
+花園|Garden
+公園|Park
+森林|Forest
+海灘|Beach
+山景|Mountains
+湖畔|Lakeside
+雪景|Snow
+秋日步道|Autumn trail
+櫻花樹下|Cherry blossoms
+宮廷|Palace
+古風庭院|Traditional courtyard
+未來城市|Future city
+太空站|Space station
+人物與場景|Environmental portrait
+正面半身肖像|Front portrait
+自然站姿|Relaxed stance
+慢步行走|Walking slowly
+椅上端坐|Sitting upright
+長椅坐姿|Seated on a bench
+倚牆站姿|Leaning on a wall
+側身回眸|Looking back
+側面肖像|Profile
+雙手交叉|Arms crossed
+雙手插口袋|Hands in pockets
+抬手揮手|Waving
+手持書本|Holding a book
+手持咖啡|Holding coffee
+手捧花束|Holding flowers
+望向遠方|Looking into the distance
+服裝分級|Clothing style
+穿著|Outfit
+場景|Scene
+姿勢|Pose
+咖啡廳日常|Café break
+職場形象|Office portrait
+城市街拍|Street style
+夏日海邊|Summer beach
+花園洋裝|Garden dress
+櫻花和服|Kimono and blossoms
+日常穿搭|Everyday
+秋日穿搭|Autumn
+西裝穿搭|Suits
+春日穿搭|Spring
+夏日穿搭|Summer
+派對禮服|Party dresses
+冬日穿搭|Winter
+內衣|Lingerie
+幻想服飾|Fantasy
+泳裝|Swimwear
+魅力穿搭|Glamour
+坐姿|Seated
+站姿|Standing
+行走與跑步|Walking and running
+蹲姿|Crouching
+跪立|Kneeling
+手勢與表情動作|Gestures and expressions
+扭身|Twisting
+後仰|Leaning back
+側坐與 W 坐姿|Side and W sitting
+臥姿|Lying down
+前傾|Leaning forward
+跪姿與四肢支撐|Kneeling and all fours
+特殊姿勢|Other poses
+胸廓與手臂動作|Torso and arms
+上半身曲線|Upper body
+雙人站姿|Standing together
+靠近與互動|Close interaction
+雙人仰臥構圖|Lying face up together
+背向互動|Facing away
+雙人坐姿|Sitting together
+背向坐姿|Seated facing away
+雙人重疊構圖|Overlapping figures
+雙人側臥|Side by side lying down
+面對面坐姿|Sitting face to face
+站姿相擁|Standing embrace
+坐姿相擁|Seated embrace
+相擁|Embrace
+日常與季節|Everyday and seasonal
+正式與禮服|Business and formal
+傳統與幻想|Traditional and fantasy
+貼身與魅力|Intimate and glamour
+站立與行走|Standing and walking
+坐姿與蹲跪|Seated, crouching and kneeling
+臥姿與伸展|Lying down and stretching
+手勢與上半身|Gestures and upper body
+雙人互動|Pair poses
+快速拍攝搭配|Quick combinations
+不指定|No preference
+穿著大分類|Outfit category
+姿勢大分類|Pose category
+姿勢細分類|Pose subcategory
+穿著細分類|Outfit subcategory
+重新隨機挑選姿勢|Pick another pose
+重新隨機挑選穿著|Pick another outfit
+細分類|Subcategory
+全部細項|All options
+換一個|Shuffle
+清除拍攝選項|Clear presets
+用選項重建提示詞|Rebuild prompt
+還原上次提示詞|Restore previous prompt
+隨機選用|Random
+已固定|Pinned
+拍攝預設|Photo presets
+畫面搭配|Photo composition
+先選大分類，再挑細項；點小圖預覽後套用。|Choose a category and subcategory, then preview a thumbnail to apply it.
+正在從所選分類隨機挑選細項…|Choosing from this category…
+正在從所選細分類隨機挑選…|Choosing from this subcategory…
+已取消此分類。|Category cleared.
+剪輯與成片|Edit & export
+修改分鏡|Edit storyboard
+插入下一鏡|Insert shot after
+開啟空白分鏡|New storyboard
+修改後重新準備試做，不會自動送出。已建立的專案保留原有選片。|Prepare a new plan after editing. Nothing is submitted automatically. Existing projects retain their selected shots.
 依影片動作生成|Generate with reference motion
 這個工作流尚未完成可公開的實測，暫不展示成品。流程與模型說明仍可查看。|This workflow has no publishable recorded run yet. No result is shown; its workflow and model guide remain available.
 本機文字服務尚未完成執行驗證|Local text runtime verification is incomplete

@@ -1,6 +1,6 @@
 # Web_Comfyui
 
-**v1.0.0** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [更新紀錄](CHANGELOG.md) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
+**v1.1.0** · [版本發布](https://github.com/TED-H-com/Web_Comfyui/releases) · [更新紀錄](CHANGELOG.md) · [說明站](https://ted-h-com.github.io/Web_Comfyui/) · [互動示範](https://ted-h-com.github.io/Web_Comfyui/demo/) · [English](README.md)
 
 連接獨立安裝 ComfyUI 的本機 Web UI，在同一控制台管理角色、素材、工作流與生成任務。不附帶模型、自訂節點、帳號或個人素材。介面與說明站支援繁體中文及英文。
 
@@ -57,7 +57,7 @@ fi
 
 已驗證：原生 Linux 上的自動化 CPU 測試與瀏覽器測試。尚未驗證：WSL2，以及本版本在真實 GPU 上的完整執行。在後續版本說明更新之前，請將這兩項視為未驗證。
 
-歷史示範收據只描述當次記錄的引擎、裝置與工作流，不代表所有功能或 v1.0.0 的完整 GPU 執行已驗證。靜態圖檢查與模擬供應商測試無法證明 GPU 執行。
+歷史示範收據只描述當次記錄的引擎、裝置與工作流，不代表所有功能或 v1.1.0 的完整 GPU 執行已驗證。靜態圖檢查與模擬供應商測試無法證明 GPU 執行。
 
 ## 試演模式
 
@@ -138,3 +138,5 @@ WebUI 原始碼採 GPL-3.0：[LICENSE](LICENSE)。第三方工作流、模型權
 - `WEB_COMFYUI_STUDIO_DAILY_RENDER_SECONDS` 設定每日輸出秒數，未設定時不限。
 - `WEB_COMFYUI_STUDIO_ASR_PYTHON` 指定獨立的 Python 3.11+、OpenAI Whisper、CPU PyTorch 環境。`WEB_COMFYUI_STUDIO_ASR_CACHE` 指向預先下載的權重資料夾，`WEB_COMFYUI_STUDIO_ASR_MODEL` 選 tiny、base、small 或 medium。含時間資訊的台詞可預覽為字幕。
 - `WEB_COMFYUI_STUDIO_QWEN_ASR_PYTHON` 和 `WEB_COMFYUI_STUDIO_QWEN_ASR_MODEL_DIR` 分別指定獨立的 Qwen ASR 執行環境與已驗證模型資料夾。僅提供無時間軸逐字稿。詳見[本機處理說明](docs/local-editing.md)，未用的設定請保持註解。
+
+[本機執行驗證與 LTX 啟用](docs/local-runtimes.md)

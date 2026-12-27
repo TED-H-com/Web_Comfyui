@@ -139,7 +139,7 @@ def test_readme_release_sections(filename, headings, verification):
     text = (ROOT / filename).read_text()
     assert re.findall(r'^## (.+)$', text, re.M) == headings
     assert verification in text
-    for required in ('v1.0.0', 'https://github.com/TED-H-com/Web_Comfyui/releases',
+    for required in ('v1.1.0', 'https://github.com/TED-H-com/Web_Comfyui/releases',
                      'https://ted-h-com.github.io/Web_Comfyui/', 'https://ted-h-com.github.io/Web_Comfyui/demo/',
                      'Preview / 試演模式', '`Preview mode`', 'docs/development.md', 'make lint', 'make typecheck', 'make test', 'make check',
                      'run.py --check', 'requirements-webui.txt', 'NOTICE.md'):
@@ -151,10 +151,10 @@ def test_readme_release_sections(filename, headings, verification):
 
 def test_changelog_records_the_release_boundary():
     text = (ROOT / 'CHANGELOG.md').read_text()
-    assert re.findall(r'^## \[(.+?)\]', text, re.M) == ['Unreleased', '1.0.0']
+    assert re.findall(r'^## \[(.+?)\]', text, re.M) == ['Unreleased', '1.1.0', '1.0.0']
     for required in ('Preview / 試演模式', 'Not yet verified:', 'WSL2', '尚未驗證：WSL2', 'administrators only',
                      'has not been run on real Colab hardware', 'scripts/colab_runner_repin.py --apply',
-                     'https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.0.0'):
+                     'https://github.com/TED-H-com/Web_Comfyui/releases/tag/v1.1.0'):
         assert required in text, required
 
 
@@ -170,10 +170,10 @@ class ReleaseHTML(HTMLParser):
 
 def test_site_release_notes_and_navigation_are_bilingual():
     landing = ReleaseHTML(); landing.feed((ROOT / 'webui/docs/landing.html').read_text())
-    assert any('v1.0.0' in zh and 'v1.0.0' in en for zh, en in landing.messages)
+    assert any('v1.1.0' in zh and 'v1.1.0' in en for zh, en in landing.messages)
     assert any('尚未驗證：WSL2' in zh and 'Not yet verified: WSL2' in en for zh, en in landing.messages)
     assert any('僅管理員' in zh and 'admins only' in en and 'Preview / 試演模式' in en for zh, en in landing.messages)
     assert './demo/' in landing.links and './demo/#/about' in landing.links
     adapter = (ROOT / 'webui/docs/docs.js').read_text()
-    for required in ('v1.0.0', 'Not yet verified: WSL2', '尚未驗證：WSL2', 'Preview / 試演模式', 'admins only', "new URL('../', demoBase)", "new URL('./#/workflows', demoBase)"):
+    for required in ('v1.1.0', 'Not yet verified: WSL2', '尚未驗證：WSL2', 'Preview / 試演模式', 'admins only', "new URL('../', demoBase)", "new URL('./#/workflows', demoBase)"):
         assert required in adapter, required
